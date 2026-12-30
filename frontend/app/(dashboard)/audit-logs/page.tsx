@@ -1,133 +1,158 @@
 "use client";
 
-import { Button, Group, Paper, Select, Skeleton, Stack, Text, TextInput } from "@mantine/core";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 
-import { AdminOnly } from "@/components/admin-only";
-import { AuditLogTable } from "@/components/audit/audit-log-table";
-import { EmptyState } from "@/components/empty-state";
-import { ErrorState } from "@/components/error-state";
-import { apiFetch, ApiError } from "@/lib/api";
-import type { AuditLogListResponse } from "@/lib/types";
+import { AuditDetail } from "@/components/audit/audit-detail";
+import {
+  type AuditNames,
+  auditTone,
+  describeAction,
+  describeActor,
+  describeSubject,
+  resourceOptions
+} from "@/components/audit/audit-events";
+import { auditQuery, noFilters } from "@/components/audit/audit-search";
+import { ChainCheck } from "@/components/audit/chain-check";
+import { FilterButton } from "@/components/logs/filter-button";
+import { type LogColumn, LogList } from "@/components/logs/log-list";
+import styles from "@/components/logs/logs.module.css";
+import { useQuery } from "@/components/logs/use-query";
+import { useSettled } from "@/components/logs/use-settled";
+import { Button } from "@/components/ui/button";
+import { LoadingRows } from "@/components/ui/empty";
+import { FieldRow, SearchInput, TextField } from "@/components/ui/field";
+import { LoadError } from "@/components/ui/notice";
+import { PageStack, Panel, PanelFoot, PanelHead } from "@/components/ui/panel";
+import { Select } from "@/components/ui/select";
+import { apiFetch } from "@/lib/api";
+import type { AuditLog, AuditLogListResponse, Node, Service, User } from "@/lib/types";
+import { useResource } from "@/lib/use-resource";
 
 const PAGE_SIZE = 50;
+const methods = ["GET", "POST", "PATCH", "PUT", "DELETE"].map((value) => ({ value, label: value }));
 
-export default function AuditLogsPage() {
-  const [data, setData] = useState<AuditLogListResponse | null>(null);
-  const [userId, setUserId] = useState("");
-  const [resourceType, setResourceType] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [actionLike, setActionLike] = useState("");
-  const [method, setMethod] = useState("");
-  const [host, setHost] = useState("");
-  const [statusCode, setStatusCode] = useState("");
+const columnsFor = (names: AuditNames): LogColumn<AuditLog>[] => [
+  {
+    key: "event",
+    width: "minmax(0, 1fr)",
+    tone: auditTone,
+    render: (item) => (
+      <span className={styles.address}>
+        <span className={styles.lead}>{describeAction(item)}</span>
+        <span className={styles.quiet}>{describeSubject(item, names)}</span>
+      </span>
+    )
+  },
+  { key: "user", width: "28ch", roomy: true, quiet: true, render: (item) => describeActor(item, names) },
+  { key: "client", width: "15ch", roomy: true, quiet: true, render: (item) => item.remote_addr }
+];
+
+export default function AuditPage() {
+  const [filters, setFilters] = useState(noFilters);
   const [offset, setOffset] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<AuditLog | null>(null);
+  const known = useResource(
+    () =>
+      Promise.all([apiFetch<User[]>("/api/v1/users"), apiFetch<Service[]>("/api/v1/services"), apiFetch<Node[]>("/api/v1/nodes")]),
+    "Names could not be loaded."
+  );
+  const names = useMemo((): AuditNames => {
+    if (!known.data) return {};
+    const [users, services, nodes] = known.data;
+    return {
+      user: new Map(users.map((user) => [user.id, user.email])),
+      service: new Map(services.map((service) => [service.id, service.name])),
+      node: new Map(nodes.map((node) => [node.id, node.name]))
+    };
+  }, [known.data]);
+  const columns = useMemo(() => columnsFor(names), [names]);
 
-  const loadData = async (nextOffset = offset) => {
-    setIsLoading(true);
-    setError(null);
-    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(nextOffset) });
-    if (userId) params.set("user_id", userId);
-    if (resourceType) params.set("resource_type", resourceType);
-    if (actionLike) params.set("action_like", actionLike);
-    if (method) params.set("method", method);
-    if (host) params.set("host", host);
-    if (statusCode) params.set("status_code", statusCode);
-    if (fromDate) params.set("from", String(Math.floor(new Date(fromDate).getTime() / 1000)));
-    if (toDate) params.set("to", String(Math.floor(new Date(toDate).getTime() / 1000)));
+  const query = auditQuery(useSettled(filters), names.user ?? new Map(), offset, PAGE_SIZE);
+  const { data, error, reload } = useQuery<AuditLogListResponse>(`/api/v1/audit-logs?${query}`, "The audit log could not be loaded.");
 
-    try {
-      const response = await apiFetch<AuditLogListResponse>(`/api/v1/audit-logs?${params.toString()}`);
-      setData(response);
-      setOffset(nextOffset);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to load audit logs.");
-    } finally {
-      setIsLoading(false);
-    }
+  const update = (next: Partial<typeof filters>) => {
+    setFilters((current) => ({ ...current, ...next }));
+    setOffset(0);
   };
-
-  useEffect(() => {
-    void loadData(0);
-  }, []);
-
-  const applyFilters = () => void loadData(0);
-
-  const total = data?.total ?? 0;
-  const shown = data?.items.length ?? 0;
-  const pageStart = total === 0 ? 0 : offset + 1;
-  const pageEnd = offset + shown;
-  const hasPrev = offset > 0;
-  const hasNext = offset + PAGE_SIZE < total;
+  const extra = [filters.from, filters.to, filters.user, filters.method].filter(Boolean).length;
+  const end = data ? data.offset + data.items.length : 0;
 
   return (
-    <AdminOnly>
-      <Stack gap="lg">
-        <Group grow>
-          <TextInput placeholder="User ID" value={userId} onChange={(event) => setUserId(event.currentTarget.value)} />
-          <Select
-            data={[
-              { value: "", label: "All resources" },
-              { value: "service", label: "service" },
-              { value: "domain", label: "domain" },
-              { value: "node", label: "node" },
-              { value: "certificate", label: "certificate" },
-              { value: "user", label: "user" },
-              { value: "auth", label: "auth" },
-              { value: "audit_webhook", label: "audit_webhook" },
-              { value: "proxy_request", label: "proxy_request" }
-            ]}
-            value={resourceType}
-            onChange={(value) => setResourceType(value || "")}
-          />
-          <TextInput type="date" value={fromDate} onChange={(event) => setFromDate(event.currentTarget.value)} />
-          <TextInput type="date" value={toDate} onChange={(event) => setToDate(event.currentTarget.value)} />
-        </Group>
-
-        <Group grow>
-          <TextInput placeholder="Action contains (e.g. login)" value={actionLike} onChange={(event) => setActionLike(event.currentTarget.value)} />
-          <Select
-            placeholder="Method"
-            data={["", "GET", "POST", "PATCH", "DELETE", "PUT"].map((m) => ({ value: m, label: m || "Any method" }))}
-            value={method}
-            onChange={(value) => setMethod(value || "")}
-          />
-          <TextInput placeholder="Host" value={host} onChange={(event) => setHost(event.currentTarget.value)} />
-          <TextInput placeholder="Status code" value={statusCode} onChange={(event) => setStatusCode(event.currentTarget.value)} />
-        </Group>
-
-        <Group justify="flex-end">
-          <Button variant="default" onClick={applyFilters}>Apply Filters</Button>
-        </Group>
-
-        {error ? <ErrorState title="Failed to load audit logs" message={error} onRetry={() => void loadData()} /> : null}
-
-        {isLoading ? (
-          <Stack gap="sm"><Skeleton height={54} /><Skeleton height={54} /></Stack>
-        ) : !data || data.items.length === 0 ? (
-          <EmptyState title="No audit events found" description="Adjust the filters." />
-        ) : (
-          <Paper withBorder radius="md" p="sm">
-            <Stack gap="sm">
-              <Group justify="space-between">
-                <Text c="dimmed" size="sm">Showing {pageStart}–{pageEnd} of {total}</Text>
-                <Group gap="xs">
-                  <Button size="xs" variant="default" disabled={!hasPrev} onClick={() => void loadData(Math.max(0, offset - PAGE_SIZE))}>
+    <PageStack>
+      {error ? <LoadError message={error} onRetry={reload} /> : null}
+      <Panel className={styles.sheet}>
+        <PanelHead title="Audit">
+          <div className={styles.search}>
+            <SearchInput
+              label="Search the audit log"
+              placeholder="Action, email, host or status"
+              value={filters.search}
+              onChange={(search) => update({ search })}
+            />
+            <Select
+              bare
+              label="Concerns"
+              clearLabel="Everything"
+              value={filters.resource}
+              options={resourceOptions}
+              onChange={(resource) => update({ resource })}
+            />
+          </div>
+          <FilterButton active={extra} onReset={() => update({ from: "", to: "", user: null, method: null })}>
+            <FieldRow>
+              <TextField type="date" label="From" value={filters.from} max={filters.to} onChange={(from) => update({ from })} />
+              <TextField type="date" label="To" value={filters.to} min={filters.from} onChange={(to) => update({ to })} />
+            </FieldRow>
+            <Select
+              label="User"
+              clearLabel="All users"
+              value={filters.user}
+              options={(known.data?.[0] ?? []).map((user) => ({ value: String(user.id), label: user.email }))}
+              onChange={(user) => update({ user })}
+            />
+            <Select
+              label="Method"
+              clearLabel="Any method"
+              value={filters.method}
+              options={methods}
+              onChange={(method) => update({ method })}
+            />
+          </FilterButton>
+          <ChainCheck />
+        </PanelHead>
+        {data ? (
+          <>
+            <LogList
+              items={data.items}
+              rowKey={(item) => String(item.id)}
+              time={(item) => item.timestamp}
+              timeOnPhone
+              columns={columns}
+              selected={selected}
+              onSelect={setSelected}
+              detail={(item) => ({ title: describeAction(item), body: <AuditDetail item={item} names={names} /> })}
+              empty="No entry matches."
+            />
+            {data.total > 0 ? (
+              <PanelFoot>
+                <span>
+                  {data.offset + 1} to {end} of {data.total}
+                </span>
+                <div className={styles.pager}>
+                  <Button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
                     Previous
                   </Button>
-                  <Button size="xs" variant="default" disabled={!hasNext} onClick={() => void loadData(offset + PAGE_SIZE)}>
+                  <Button disabled={end >= data.total} onClick={() => setOffset(offset + PAGE_SIZE)}>
                     Next
                   </Button>
-                </Group>
-              </Group>
-              <AuditLogTable items={data.items} />
-            </Stack>
-          </Paper>
+                </div>
+              </PanelFoot>
+            ) : null}
+          </>
+        ) : error ? null : (
+          <LoadingRows rows={8} />
         )}
-      </Stack>
-    </AdminOnly>
+      </Panel>
+    </PageStack>
   );
 }
