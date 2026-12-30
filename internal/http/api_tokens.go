@@ -94,7 +94,7 @@ func (s *Server) handleCreateAPIToken(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "create", "api_token", &item.ID, map[string]any{"name": item.Name, "role": item.Role})
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "api_token", &item.ID, map[string]any{"name": item.Name, "role": item.Role})
 	writeJSON(w, stdhttp.StatusCreated, createAPITokenResponse{apiTokenResponse: toAPITokenResponse(*item), Token: token})
 }
 
@@ -107,6 +107,6 @@ func (s *Server) handleRevokeAPIToken(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		s.handleStoreError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "revoke", "api_token", &id, map[string]any{})
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "revoke", "api_token", &id, map[string]any{})
 	w.WriteHeader(stdhttp.StatusNoContent)
 }

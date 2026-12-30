@@ -35,11 +35,11 @@ func (s *Server) handleCreateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "create", "domain", &item.ID, item)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "domain", &item.ID, item)
 
 	autoCert := req.AutoCertificate == nil || *req.AutoCertificate
 	if cert := s.autoIssueCertificateForDomain(r.Context(), item, req.DNSProviderID, autoCert); cert != nil {
-		_ = s.audit.Log(r.Context(), s.currentUserID(r), "auto_create", "certificate", &cert.ID, map[string]any{
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "auto_create", "certificate", &cert.ID, map[string]any{
 			"certificate_id": cert.ID,
 			"domain":         item.Name,
 			"trigger":        "domain_create",
@@ -100,7 +100,7 @@ func (s *Server) handleUpdateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "update", "domain", &item.ID, item)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "domain", &item.ID, item)
 	writeJSON(w, stdhttp.StatusOK, item)
 }
 
@@ -124,7 +124,7 @@ func (s *Server) handleDeleteDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "delete", "domain", &id, map[string]any{"id": id})
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "domain", &id, map[string]any{"id": id})
 	w.WriteHeader(stdhttp.StatusNoContent)
 }
 
@@ -197,7 +197,7 @@ func (s *Server) handleCreateCertificate(w stdhttp.ResponseWriter, r *stdhttp.Re
 	if item != nil {
 		item.DNSProvider = sanitizeDNSProvider(s.dataSecrets(), item.DNSProvider)
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "create", "certificate", &item.ID, item)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "certificate", &item.ID, item)
 	writeJSON(w, stdhttp.StatusCreated, item)
 }
 
@@ -280,7 +280,7 @@ func (s *Server) handleUpdateCertificate(w stdhttp.ResponseWriter, r *stdhttp.Re
 	if item != nil {
 		item.DNSProvider = sanitizeDNSProvider(s.dataSecrets(), item.DNSProvider)
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "update", "certificate", &item.ID, item)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "certificate", &item.ID, item)
 	writeJSON(w, stdhttp.StatusOK, item)
 }
 
@@ -302,7 +302,7 @@ func (s *Server) handleDeleteCertificate(w stdhttp.ResponseWriter, r *stdhttp.Re
 	if err := s.acme.PurgeCertificateData(r.Context(), names); err != nil {
 		s.logger.Warn("certificate delete: purging stored and certmagic data failed", "id", id, "error", err)
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "delete", "certificate", &id, map[string]any{"id": id})
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "certificate", &id, map[string]any{"id": id})
 	w.WriteHeader(stdhttp.StatusNoContent)
 }
 

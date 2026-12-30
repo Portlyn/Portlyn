@@ -66,7 +66,7 @@ func (s *Server) handleCreateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	}
 	s.auth.InvalidateUser(user.ID)
 
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "create", "user", &user.ID, map[string]any{
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "user", &user.ID, map[string]any{
 		"email":  user.Email,
 		"role":   user.Role,
 		"active": user.Active,
@@ -134,18 +134,18 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	s.auth.InvalidateUser(user.ID)
 
 	if originalRole != user.Role {
-		_ = s.audit.Log(r.Context(), s.currentUserID(r), "role_change", "user", &user.ID, map[string]any{
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "role_change", "user", &user.ID, map[string]any{
 			"from": originalRole,
 			"to":   user.Role,
 		})
 	}
 	if originalActive && !user.Active {
-		_ = s.audit.Log(r.Context(), s.currentUserID(r), "deactivate", "user", &user.ID, map[string]any{
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "deactivate", "user", &user.ID, map[string]any{
 			"email": user.Email,
 		})
 	}
 	if !originalActive && user.Active {
-		_ = s.audit.Log(r.Context(), s.currentUserID(r), "activate", "user", &user.ID, map[string]any{
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "activate", "user", &user.ID, map[string]any{
 			"email": user.Email,
 		})
 	}
@@ -180,7 +180,7 @@ func (s *Server) handleCompleteAccountSetup(w stdhttp.ResponseWriter, r *stdhttp
 		return
 	}
 
-	_ = s.audit.Log(r.Context(), &user.ID, "account_setup_completed", "user", &user.ID, map[string]any{
+	_ = s.audit.LogRequest(r.Context(), r, &user.ID, "account_setup_completed", "user", &user.ID, map[string]any{
 		"email": updated.Email,
 	})
 	writeJSON(w, stdhttp.StatusOK, updated)
@@ -226,7 +226,7 @@ func (s *Server) handleDeleteUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	}
 	s.auth.InvalidateUser(user.ID)
 
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "delete", "user", &user.ID, map[string]any{
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "user", &user.ID, map[string]any{
 		"email": user.Email,
 	})
 	w.WriteHeader(stdhttp.StatusNoContent)

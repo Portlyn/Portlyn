@@ -64,7 +64,7 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 			s.internalError(w, err)
 			return
 		}
-		_ = s.audit.Log(r.Context(), s.currentUserID(r), "upsert", "domain", &existing.ID, existing)
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "domain", &existing.ID, existing)
 		writeJSON(w, stdhttp.StatusOK, existing)
 		return
 	}
@@ -81,10 +81,10 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "upsert", "domain", &item.ID, item)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "domain", &item.ID, item)
 	autoCert := req.AutoCertificate == nil || *req.AutoCertificate
 	if cert := s.autoIssueCertificateForDomain(r.Context(), item, req.DNSProviderID, autoCert); cert != nil {
-		_ = s.audit.Log(r.Context(), s.currentUserID(r), "auto_create", "certificate", &cert.ID, map[string]any{
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "auto_create", "certificate", &cert.ID, map[string]any{
 			"certificate_id": cert.ID,
 			"domain":         item.Name,
 			"trigger":        "domain_upsert",
@@ -173,7 +173,7 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "upsert", "service", &deployed.ID, deployed)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "service", &deployed.ID, deployed)
 
 	status := stdhttp.StatusOK
 	if created {

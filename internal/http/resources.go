@@ -312,7 +312,7 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "create", "service", &deployed.ID, deployed)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "service", &deployed.ID, deployed)
 
 	writeJSON(w, stdhttp.StatusCreated, serviceResponse(*deployed, s.evaluateServiceHealth(r.Context(), *deployed), s.certInfoForService(r.Context(), *deployed)))
 }
@@ -510,7 +510,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 			return
 		}
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "update", "service", &deployed.ID, deployed)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "service", &deployed.ID, deployed)
 
 	writeJSON(w, stdhttp.StatusOK, serviceResponse(*deployed, s.evaluateServiceHealth(r.Context(), *deployed), s.certInfoForService(r.Context(), *deployed)))
 }
@@ -535,7 +535,7 @@ func (s *Server) handleDeleteService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if s.exposureReports != nil {
 		_ = s.exposureReports.DeleteByServiceID(r.Context(), id)
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "delete", "service", &id, map[string]any{"id": id})
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "service", &id, map[string]any{"id": id})
 	w.WriteHeader(stdhttp.StatusNoContent)
 }
 
