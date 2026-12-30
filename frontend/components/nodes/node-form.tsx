@@ -1,76 +1,105 @@
 "use client";
 
-import { Button, Select, Stack, TagsInput, TextInput, Textarea } from "@mantine/core";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import type { Node, NodePayload } from "@/lib/types";
+import { parseSubnet, subnetsOf } from "@/components/nodes/nodes";
+import { FieldRow, Form, TextArea, TextField } from "@/components/ui/field";
+import { Select, TagsField } from "@/components/ui/select";
+import { hasDate } from "@/lib/format";
+import type { Node } from "@/lib/types";
 
-const defaults: NodePayload = {
-  name: "",
-  description: "",
-  status: "unknown",
-  version: "",
-  advertised_subnets: ""
-};
-
-function toSubnetList(value?: string): string[] {
-  return (value || "")
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
+export interface NodeChanges {
+  name: string;
+  description: string;
+  advertised_subnets: string;
+  heartbeat_auth_mode: string;
+  mtls_cert_sha256?: string;
+  status?: string;
+  version?: string;
 }
 
-export function NodeForm({
-  initialValues,
-  onSubmit,
-  submitLabel,
-  isLoading
-}: {
-  initialValues?: Partial<Node>;
-  onSubmit: (values: NodePayload) => Promise<void>;
-  submitLabel: string;
-  isLoading?: boolean;
-}) {
-  const getInitialState = (): NodePayload => ({
-    name: initialValues?.name || defaults.name,
-    description: initialValues?.description || defaults.description,
-    status: initialValues?.status || defaults.status,
-    version: initialValues?.version || defaults.version,
-    advertised_subnets: initialValues?.advertised_subnets || defaults.advertised_subnets
+export function NodeForm({ id, node, onSubmit }: { id: string; node: Node; onSubmit: (changes: NodeChanges) => void }) {
+  const [draft, setDraft] = useState({
+    name: node.name,
+    description: node.description,
+    auth: node.heartbeat_auth_mode === "mtls" ? "mtls" : "token",
+    fingerprint: node.mtls_cert_sha256,
+    status: node.status,
+    version: node.version
   });
-  const [values, setValues] = useState<NodePayload>(getInitialState);
-  const [subnets, setSubnets] = useState<string[]>(toSubnetList(initialValues?.advertised_subnets));
+  const [subnets, setSubnets] = useState(() => subnetsOf(node));
+  const [checked, setChecked] = useState(false);
+  const update = (next: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...next }));
 
-  useEffect(() => {
-    setValues(getInitialState());
-    setSubnets(toSubnetList(initialValues?.advertised_subnets));
-  }, [initialValues]);
+  const reportsItself = hasDate(node.last_heartbeat_at);
+  const mtls = draft.auth === "mtls";
+  const fingerprint = draft.fingerprint.replace(/[\s:]/g, "").toLowerCase();
+  const errors = {
+    name: draft.name.trim().length < 2 ? "At least 2 characters" : null,
+    fingerprint: mtls && !/^[0-9a-f]{64}$/.test(fingerprint) ? "64 hexadecimal characters" : null
+  };
 
   const submit = () => {
-    void onSubmit({ ...values, advertised_subnets: subnets.join(",") });
+    if (errors.name || errors.fingerprint) {
+      setChecked(true);
+      return;
+    }
+    onSubmit({
+      name: draft.name.trim(),
+      description: draft.description.trim(),
+      advertised_subnets: subnets.join(","),
+      heartbeat_auth_mode: draft.auth,
+      ...(mtls ? { mtls_cert_sha256: fingerprint } : {}),
+      ...(reportsItself ? {} : { status: draft.status, version: draft.version.trim() })
+    });
   };
 
   return (
-    <Stack gap="md">
-      <TextInput label="Name" value={values.name} onChange={(event) => setValues({ ...values, name: event.currentTarget.value })} />
-      <Textarea label="Description" value={values.description} onChange={(event) => setValues({ ...values, description: event.currentTarget.value })} minRows={4} />
-      <Select
-        label="Status"
-        data={["unknown", "online", "offline"]}
-        value={values.status}
-        onChange={(value) => setValues({ ...values, status: value || "unknown" })}
-      />
-      <TextInput label="Version" value={values.version} onChange={(event) => setValues({ ...values, version: event.currentTarget.value })} />
-      <TagsInput
-        label="Advertised LAN subnets"
-        description="CIDRs of the local networks this node exposes to the mesh, e.g. 192.168.1.0/24. Press Enter to add."
+    <Form id={id} onSubmit={submit}>
+      <TextField label="Name" value={draft.name} onChange={(name) => update({ name })} error={checked && errors.name} />
+      <TextArea label="Description" rows={3} value={draft.description} onChange={(description) => update({ description })} />
+      <TagsField
+        label="Subnets"
+        hint="Local networks that services and devices can reach through this node"
         placeholder="192.168.1.0/24"
-        value={subnets}
+        values={subnets}
         onChange={setSubnets}
+        parse={parseSubnet}
       />
-      <Button loading={isLoading} onClick={submit} disabled={!values.name}>
-        {submitLabel}
-      </Button>
-    </Stack>
+      {reportsItself ? null : (
+        <FieldRow>
+          <Select
+            label="Status"
+            value={draft.status}
+            options={[
+              { value: "unknown", label: "Unknown" },
+              { value: "online", label: "Online" },
+              { value: "offline", label: "Offline" }
+            ]}
+            onChange={(status) => update({ status: status ?? "unknown" })}
+          />
+          <TextField label="Version" value={draft.version} onChange={(version) => update({ version })} maxLength={64} />
+        </FieldRow>
+      )}
+      <Select
+        label="Signs in with"
+        value={draft.auth}
+        options={[
+          { value: "token", label: "Token" },
+          { value: "mtls", label: "Client certificate" }
+        ]}
+        onChange={(auth) => update({ auth: auth ?? "token" })}
+      />
+      {mtls ? (
+        <TextField
+          label="Certificate fingerprint"
+          placeholder="SHA-256"
+          mono
+          value={draft.fingerprint}
+          onChange={(value) => update({ fingerprint: value })}
+          error={checked && errors.fingerprint}
+        />
+      ) : null}
+    </Form>
   );
 }
