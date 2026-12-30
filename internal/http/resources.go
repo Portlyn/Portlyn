@@ -5,7 +5,6 @@ import (
 	"fmt"
 	stdhttp "net/http"
 	"net/netip"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -109,7 +108,7 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 		}
 	}
 
-	probeURL := item.TargetURL
+	probeURL, probeHost := item.TargetURL, ""
 	noRedirect := func(_ *stdhttp.Request, _ []*stdhttp.Request) error { return stdhttp.ErrUseLastResponse }
 	transport := &stdhttp.Transport{DisableKeepAlives: true}
 	defer transport.CloseIdleConnections()
@@ -118,16 +117,9 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	}
 	client := &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: transport}
 	if item.NodeID != nil && item.Node != nil && s.tunnel != nil {
-		tunnelIP := strings.TrimSpace(item.Node.WGTunnelIP)
-		if srv := s.tunnel.Server(); tunnelIP != "" && srv != nil && srv.Started() {
-			if u, parseErr := url.Parse(item.TargetURL); parseErr == nil && u.Host != "" {
-				if port := u.Port(); port != "" {
-					u.Host = tunnelIP + ":" + port
-				} else {
-					u.Host = tunnelIP
-				}
-				probeURL = u.String()
-			}
+		nodeTarget, viaNode := domain.ResolveNodeTarget(item, item.TargetURL)
+		if srv := s.tunnel.Server(); viaNode && srv != nil && srv.Started() {
+			probeURL, probeHost = nodeTarget.URL, nodeTarget.Host
 			tunnelTransport := &stdhttp.Transport{DialContext: srv.DialContext, DisableKeepAlives: true}
 			defer tunnelTransport.CloseIdleConnections()
 			if tlsConfig := upstreamTLSClientConfig(item); tlsConfig != nil {
@@ -137,7 +129,6 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 		}
 	}
 
-	probeHost := ""
 	if item.PassHostHeader {
 		probeHost = domain.ServiceHost(item)
 	}

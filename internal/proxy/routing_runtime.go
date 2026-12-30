@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"portlyn/internal/domain"
 )
 
 func clientCertSHA256(r *http.Request) string {
@@ -105,12 +107,15 @@ func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Rout
 }
 
 func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
-	targetURL, viaNode := rewriteTargetForTunnel(config.TargetURL, config.Service)
+	targetURL := config.TargetURL
+	nodeTarget, viaNode := domain.ResolveNodeTarget(config.Service, config.TargetURL)
+	if viaNode {
+		targetURL = nodeTarget.URL
+	}
 	target, err := url.Parse(targetURL)
 	if err != nil {
 		return Route{}, fmt.Errorf("parse target url for service %d: %w", config.ServiceID, err)
 	}
-	_ = viaNode
 
 	allowPrefixes, err := compileCIDRs(config.AllowCIDRs)
 	if err != nil {
@@ -151,6 +156,13 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		chosenTransport = serverNameUpstreamTransport(chosenTransport, upstreamServerName)
 	}
 	proxy := reverseProxyForTarget(target, chosenTransport, routePath, m.forwardedProto, m.authoritativeClientIP, config.Service.PassHostHeader)
+	if viaNode && !config.Service.PassHostHeader {
+		director := proxy.Director
+		proxy.Director = func(req *http.Request) {
+			director(req)
+			req.Host = nodeTarget.Host
+		}
+	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		m.recordTargetFailure(config.TargetURL, err)
 		writeProxyError(w, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed")
