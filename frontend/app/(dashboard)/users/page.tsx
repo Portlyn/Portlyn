@@ -1,168 +1,102 @@
 "use client";
 
-import { Button, Drawer, Group, Paper, Select, Skeleton, Stack, TextInput } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
-import { useDisclosure } from "@mantine/hooks";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 
-import { AdminOnly } from "@/components/admin-only";
-import { ConfirmDialog } from "@/components/confirm-dialog";
-import { EmptyState } from "@/components/empty-state";
-import { ErrorState } from "@/components/error-state";
-import { PageHeader } from "@/components/layout/page-header";
-import { useAuth } from "@/components/providers";
-import { UserForm } from "@/components/users/user-form";
-import { UserTable } from "@/components/users/user-table";
-import { apiFetch, ApiError } from "@/lib/api";
-import type { User, UserPayload, UserRole } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { LoadingRows } from "@/components/ui/empty";
+import { SearchInput } from "@/components/ui/field";
+import { RowMenu } from "@/components/ui/menu";
+import { LoadError } from "@/components/ui/notice";
+import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
+import { Select } from "@/components/ui/select";
+import { Status } from "@/components/ui/status";
+import { type Column, DataTable } from "@/components/ui/table";
+import { useUserActions } from "@/components/users/use-user-actions";
+import { displayName, roleLabel, signInLabel } from "@/components/users/users";
+import { apiFetch } from "@/lib/api";
+import { formatDateTime, formatRelative } from "@/lib/format";
+import type { User } from "@/lib/types";
+import { useResource } from "@/lib/use-resource";
+
+const filters: Record<string, { label: string; matches: (user: User) => boolean }> = {
+  admin: { label: "Admins", matches: (user) => user.role === "admin" },
+  viewer: { label: "Viewers", matches: (user) => user.role === "viewer" },
+  active: { label: "Active", matches: (user) => user.active },
+  inactive: { label: "Deactivated", matches: (user) => !user.active }
+};
+
+const columns: Column<User>[] = [
+  { key: "role", label: "Role", width: "minmax(0, 0.6fr)", show: "tablet", render: roleLabel },
+  { key: "signin", label: "Signs in with", width: "minmax(0, 1fr)", show: "desktop", render: signInLabel },
+  {
+    key: "login",
+    label: "Last login",
+    width: "minmax(0, 0.8fr)",
+    show: "tablet",
+    render: (user) => <span title={formatDateTime(user.last_login_at)}>{formatRelative(user.last_login_at)}</span>
+  },
+  {
+    key: "status",
+    label: "Status",
+    width: "minmax(110px, 0.7fr)",
+    render: (user) => <Status tone={user.active ? "ok" : "off"}>{user.active ? "Active" : "Deactivated"}</Status>
+  }
+];
 
 export default function UsersPage() {
-  const [users, setUsers] = useState<User[]>([]);
+  const { data: users, error, reload } = useResource(() => apiFetch<User[]>("/api/v1/users"), "Users could not be loaded.");
   const [query, setQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [selectedUser, setSelectedUser] = useState<User | null>(null);
-  const [userToDelete, setUserToDelete] = useState<User | null>(null);
-  const [userToToggle, setUserToToggle] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [isToggling, setIsToggling] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [opened, { open, close }] = useDisclosure(false);
-  const { user: currentUser } = useAuth();
+  const [filter, setFilter] = useState<string | null>(null);
+  const actions = useUserActions({ reload });
 
-  const filteredUsers = useMemo(
-    () =>
-      users.filter((user) => {
-        const matchesQuery = !query || user.email.toLowerCase().includes(query.toLowerCase());
-        const matchesRole = !roleFilter || user.role === roleFilter;
-        const matchesStatus = !statusFilter || (statusFilter === "active" ? user.active : !user.active);
-        return matchesQuery && matchesRole && matchesStatus;
-      }),
-    [query, roleFilter, statusFilter, users]
+  const wanted = query.trim().toLowerCase();
+  const found = users?.filter(
+    (user) =>
+      (!filter || filters[filter].matches(user)) &&
+      [user.email, user.display_name, user.username].some((value) => value.toLowerCase().includes(wanted))
   );
 
-  const loadUsers = async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      setUsers(await apiFetch<User[]>("/api/v1/users"));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to load users.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadUsers();
-  }, []);
-
-  const handleSubmit = async (values: UserPayload) => {
-    setIsSaving(true);
-    try {
-      const payload: Record<string, unknown> = {
-        email: values.email,
-        role: values.role,
-        active: values.active
-      };
-      if (values.password) payload.password = values.password;
-
-      if (selectedUser) {
-        await apiFetch<User>(`/api/v1/users/${selectedUser.id}`, { method: "PATCH", body: JSON.stringify(payload) });
-        notifications.show({ color: "success", message: "User updated" });
-      } else {
-        await apiFetch<User>("/api/v1/users", { method: "POST", body: JSON.stringify(payload) });
-        notifications.show({ color: "success", message: "User created" });
-      }
-      close();
-      await loadUsers();
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Unable to save user." });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleToggleActive = async () => {
-    if (!userToToggle) return;
-    setIsToggling(true);
-    try {
-      await apiFetch<User>(`/api/v1/users/${userToToggle.id}`, { method: "PATCH", body: JSON.stringify({ active: !userToToggle.active }) });
-      notifications.show({ color: "success", message: userToToggle.active ? "User deactivated" : "User activated" });
-      setUserToToggle(null);
-      await loadUsers();
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Unable to change user status." });
-    } finally {
-      setIsToggling(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!userToDelete) return;
-    setIsDeleting(true);
-    try {
-      await apiFetch<void>(`/api/v1/users/${userToDelete.id}`, { method: "DELETE" });
-      notifications.show({ color: "success", message: "User deleted" });
-      setUserToDelete(null);
-      await loadUsers();
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Unable to delete user." });
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
   return (
-    <AdminOnly>
-      <Stack gap="lg">
-        <PageHeader
-          action={<Button onClick={() => { setSelectedUser(null); open(); }}>New User</Button>}
-        >
-          <Group grow>
-            <TextInput placeholder="Search by email" value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
-            <Select
-              data={[
-                { value: "", label: "All roles" },
-                { value: "admin", label: "admin" },
-                { value: "viewer", label: "viewer" }
-              ]}
-              value={roleFilter}
-              onChange={(value) => setRoleFilter((value || "") as UserRole | "")}
-            />
-            <Select
-              data={[
-                { value: "", label: "All statuses" },
-                { value: "active", label: "active" },
-                { value: "inactive", label: "inactive" }
-              ]}
-              value={statusFilter}
-              onChange={(value) => setStatusFilter(value || "")}
-            />
-          </Group>
-        </PageHeader>
-
-        {error ? <ErrorState title="Failed to load users" message={error} onRetry={() => void loadUsers()} /> : null}
-
-        {isLoading ? (
-          <Stack gap="sm"><Skeleton height={54} /><Skeleton height={54} /></Stack>
-        ) : filteredUsers.length === 0 ? (
-          <EmptyState title={users.length === 0 ? "No users found" : "No matching users"} description={users.length === 0 ? "Create a user." : "Adjust the filters."} />
-        ) : (
-          <Paper withBorder radius="md" p="sm">
-            <UserTable users={filteredUsers} currentUserId={currentUser?.id} onEdit={(user) => { setSelectedUser(user); open(); }} onToggleActive={setUserToToggle} onDelete={setUserToDelete} />
-          </Paper>
+    <PageStack>
+      {error ? <LoadError message={error} onRetry={reload} /> : null}
+      <Panel>
+        <PanelHead title="Users">
+          <SearchInput value={query} onChange={setQuery} label="Search users" />
+          <Select
+            bare
+            label="Filter"
+            clearLabel="All users"
+            value={filter}
+            onChange={setFilter}
+            options={Object.entries(filters).map(([value, { label }]) => ({ value, label }))}
+          />
+          <Button variant="primary" onClick={() => actions.openForm(null)}>
+            New user
+          </Button>
+        </PanelHead>
+        {found ? (
+          <DataTable
+            items={found}
+            rowKey={(user) => user.id}
+            main={(user) => ({
+              title: (
+                <>
+                  {displayName(user)}
+                  {actions.own(user) ? <span className="muted"> (you)</span> : null}
+                </>
+              ),
+              sub: user.display_name ? user.email : user.username,
+              href: `/users/detail?id=${user.id}`
+            })}
+            columns={columns}
+            actions={(user) => <RowMenu label={`Actions for ${displayName(user)}`} entries={actions.entries(user)} />}
+            empty="No user matches."
+          />
+        ) : error ? null : (
+          <LoadingRows />
         )}
-
-        <Drawer opened={opened} onClose={close} title={selectedUser ? "Edit user" : "Create user"} position="right">
-          <UserForm initialValues={selectedUser || undefined} onSubmit={handleSubmit} submitLabel={selectedUser ? "Save Changes" : "Create User"} isLoading={isSaving} requirePassword={!selectedUser} />
-        </Drawer>
-
-        <ConfirmDialog isOpen={Boolean(userToToggle)} onClose={() => setUserToToggle(null)} onConfirm={handleToggleActive} title={userToToggle?.active ? "Deactivate user?" : "Activate user?"} description={userToToggle?.active ? `This prevents ${userToToggle.email} from signing in.` : `This allows ${userToToggle?.email} to sign in again.`} confirmLabel={userToToggle?.active ? "Deactivate" : "Activate"} isLoading={isToggling} />
-        <ConfirmDialog isOpen={Boolean(userToDelete)} onClose={() => setUserToDelete(null)} onConfirm={handleDelete} title="Delete user?" description={`This permanently removes ${userToDelete?.email || "this user"}.`} isLoading={isDeleting} />
-      </Stack>
-    </AdminOnly>
+      </Panel>
+      {actions.layers}
+    </PageStack>
   );
 }

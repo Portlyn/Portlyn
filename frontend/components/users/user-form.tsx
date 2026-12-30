@@ -1,60 +1,82 @@
 "use client";
 
-import { Button, Checkbox, Select, Stack, TextInput } from "@mantine/core";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
+import { Form, PasswordField, Segments, Switch, TextField } from "@/components/ui/field";
 import type { User, UserPayload, UserRole } from "@/lib/types";
 
-const defaults: UserPayload = {
-  email: "",
-  password: "",
-  role: "viewer",
-  active: true
-};
+const MIN_PASSWORD = 8;
 
+/** `own` hides what would lock the signed-in user out of the dashboard. */
 export function UserForm({
-  initialValues,
-  onSubmit,
-  submitLabel,
-  isLoading,
-  requirePassword
+  id,
+  user,
+  own,
+  onSubmit
 }: {
-  initialValues?: Partial<User>;
-  onSubmit: (values: UserPayload) => Promise<void>;
-  submitLabel: string;
-  isLoading?: boolean;
-  requirePassword?: boolean;
+  id: string;
+  user: User | null;
+  own: boolean;
+  onSubmit: (payload: Partial<UserPayload>) => void;
 }) {
-  const getInitialState = (): UserPayload => ({
-    email: initialValues?.email || defaults.email,
-    password: "",
-    role: (initialValues?.role as UserRole) || defaults.role,
-    active: initialValues?.active ?? defaults.active
-  });
+  const [email, setEmail] = useState(user?.email ?? "");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState<UserRole>(user?.role ?? "viewer");
+  const [active, setActive] = useState(user?.active ?? true);
+  const [checked, setChecked] = useState(false);
+  const passwordNeeded = user === null || password !== "";
+  const errors = {
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? null : "An email address",
+    password: passwordNeeded && password.length < MIN_PASSWORD ? `At least ${MIN_PASSWORD} characters` : null
+  };
 
-  const [values, setValues] = useState<UserPayload>(getInitialState);
-
-  useEffect(() => {
-    setValues(getInitialState());
-  }, [initialValues]);
+  const submit = () => {
+    if (errors.email || errors.password) {
+      setChecked(true);
+      return;
+    }
+    onSubmit({
+      email: email.trim(),
+      ...(own ? {} : { role, active }),
+      ...(password ? { password } : {})
+    });
+  };
 
   return (
-    <Stack gap="md">
-      <TextInput label="Email" value={values.email} onChange={(event) => setValues({ ...values, email: event.currentTarget.value })} />
-      <TextInput label={requirePassword ? "Password" : "Password (optional)"} type="password" value={values.password || ""} onChange={(event) => setValues({ ...values, password: event.currentTarget.value })} />
-      <Select
-        label="Role"
-        data={[
-          { value: "viewer", label: "viewer" },
-          { value: "admin", label: "admin" }
-        ]}
-        value={values.role}
-        onChange={(value) => setValues({ ...values, role: (value || "viewer") as UserRole })}
+    <Form id={id} onSubmit={submit}>
+      <TextField
+        label="Email"
+        type="email"
+        autoComplete="off"
+        value={email}
+        onChange={setEmail}
+        error={checked && errors.email}
       />
-      <Checkbox checked={values.active} onChange={(event) => setValues({ ...values, active: event.currentTarget.checked })} label="Active account" />
-      <Button loading={isLoading} onClick={() => void onSubmit(values)} disabled={!values.email || (requirePassword && !values.password)}>
-        {submitLabel}
-      </Button>
-    </Stack>
+      <PasswordField
+        label={user ? "New password" : "Password"}
+        placeholder={user ? "Unchanged" : undefined}
+        hint={user && !password ? undefined : "Has to be changed at the next login"}
+        autoComplete="new-password"
+        value={password}
+        onChange={setPassword}
+        error={checked && errors.password}
+      />
+      {own ? null : (
+        <>
+          <div>
+            <Segments
+              label="Role"
+              value={role}
+              onChange={setRole}
+              options={[
+                { value: "viewer", label: "Viewer" },
+                { value: "admin", label: "Admin" }
+              ]}
+            />
+          </div>
+          <Switch label="Can sign in" checked={active} onChange={setActive} />
+        </>
+      )}
+    </Form>
   );
 }
