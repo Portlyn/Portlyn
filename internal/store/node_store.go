@@ -177,12 +177,12 @@ func (s *NodeStore) UpdateHeartbeat(ctx context.Context, node *domain.Node) erro
 }
 
 func (s *NodeStore) Delete(ctx context.Context, id uint) error {
-	result := s.db.WithContext(ctx).Delete(&domain.Node{}, id)
-	if result.Error != nil {
-		return result.Error
+	db := s.db.WithContext(ctx)
+	if err := inUse(db, &domain.Service{}, "name", "node_id", id); err != nil {
+		return err
 	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
+	if err := inUse(db, &domain.PortForward{}, "name", "node_id", id); err != nil {
+		return err
 	}
-	return nil
+	return deleteRow(db, &domain.Node{}, id, "")
 }
