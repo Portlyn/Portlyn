@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+
+import { problemsOf } from "@/components/system/problems";
+import type { Certificate, Node, SystemOverview } from "@/lib/types";
+
+const now = Date.parse("2026-12-30T12:00:00Z");
+const certificate = (id: number, expires_at: string, more: Partial<Certificate> = {}) =>
+  ({ id, primary_domain: `${id}.example`, status: "expiring_soon", last_error: "", is_auto_renew: true, expires_at, ...more }) as Certificate;
+
+function overview(warnings: Partial<SystemOverview["warnings"]>, health: Partial<SystemOverview["health"]> = {}) {
+  return {
+    warnings: { expiring_certificates: [], failed_certificates: [], offline_nodes: [], risky_services: [], config: [], ...warnings },
+    health: { readyz: [], services: [], cluster: [], ...health }
+  } as unknown as SystemOverview;
+}
+
+describe("problemsOf", () => {
+  it("lists a certificate that failed and expired once", () => {
+    const broken = certificate(3, "2026-12-28T12:00:00Z", { last_error: "no DNS record" });
+    const problems = problemsOf(
+      overview({
+        expiring_certificates: [certificate(2, "2027-01-11T12:00:00Z"), broken],
+        failed_certificates: [{ ...broken, status: "failed" }]
+      }),
+      now
+    );
+    expect(problems.map(({ tone, title, text }) => [tone, title, text])).toEqual([
+      ["bad", "Certificate for 3.example has expired", "no DNS record"],
+      ["warn", "Certificate for 2.example expires in 12 days", "Not renewed yet"]
+    ]);
+  });
+
+  it("does not repeat offline nodes and leaves out what is not a problem", () => {
+    const node = { id: 1, name: "garage-pi", last_heartbeat_at: null, last_heartbeat_error: "" } as Node;
+    const condition = { scope: "cluster", level: "warn", summary: "1 node(s) offline", checked_at: "" };
+    const problems = problemsOf(
+      overview(
+        { offline_nodes: [node], config: [{ code: "admin_mfa_required", message: "Admin MFA enforcement is enabled." }] },
+        { cluster: [{ ...condition, name: "nodes", reason: "offline_nodes" }] }
+      ),
+      now
+    );
+    expect(problems.map((item) => item.title)).toEqual(["garage-pi is offline"]);
+  });
+});

@@ -1,131 +1,175 @@
 "use client";
 
-import { Badge, Button, Card, Group, Loader, Progress, Stack, Table, Text } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { IconExternalLink, IconRefresh } from "@tabler/icons-react";
+import { useState } from "react";
 
-import { AdminOnly } from "@/components/admin-only";
-import { PageHeader } from "@/components/layout/page-header";
-import { apiFetch, ApiError } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import styles from "@/components/exposure/exposure.module.css";
+import { ExposureDrawer } from "@/components/exposure/exposure-drawer";
+import { findingsOf, resultOf } from "@/components/exposure/findings";
+import { AppIcon } from "@/components/ui/app-icon";
+import { Button } from "@/components/ui/button";
+import { LoadingRows } from "@/components/ui/empty";
+import { RowMenu } from "@/components/ui/menu";
+import { LoadError } from "@/components/ui/notice";
+import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
+import { Status } from "@/components/ui/status";
+import { type Column, DataTable } from "@/components/ui/table";
+import { toast } from "@/components/ui/toast";
+import { apiFetch } from "@/lib/api";
+import { formatRelative } from "@/lib/format";
+import { isWildcardHost, serviceHostname } from "@/lib/service-host";
 import type { ExposureReport, Service } from "@/lib/types";
+import { useResource } from "@/lib/use-resource";
 
-function scoreColor(score: number): string {
-  if (score >= 80) return "success";
-  if (score >= 60) return "warning";
-  if (score >= 30) return "warning";
-  return "danger";
+const AT_ONCE = 3;
+
+interface Row {
+  service: Service;
+  report?: ExposureReport;
 }
 
-export default function ExposureOverviewPage() {
-  const [reports, setReports] = useState<ExposureReport[]>([]);
-  const [services, setServices] = useState<Record<number, Service>>({});
-  const [loading, setLoading] = useState(true);
-  const [scanningAll, setScanningAll] = useState(false);
+function scan(service: Service) {
+  return apiFetch<ExposureReport>(`/api/v1/services/${service.id}/exposure-scan`, { method: "POST" });
+}
 
-  const load = async () => {
-    setLoading(true);
+export default function ExposurePage() {
+  const { data, error, reload, setData } = useResource(
+    () => Promise.all([apiFetch<Service[]>("/api/v1/services"), apiFetch<ExposureReport[]>("/api/v1/exposure-reports")]),
+    "The results could not be loaded."
+  );
+  const [open, setOpen] = useState<number | null>(null);
+  const [checking, setChecking] = useState<ReadonlySet<number>>(new Set());
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+
+  const rows = (data?.[0] ?? [])
+    .map((service): Row => ({ service, report: data?.[1].find((report) => report.service_id === service.id) }))
+    .sort((a, b) => (a.report?.score ?? 101) - (b.report?.score ?? 101));
+  const checkable = rows.map((row) => row.service).filter((service) => !isWildcardHost(serviceHostname(service)));
+  const current = rows.find((row) => row.service.id === open);
+
+  const check = async (service: Service) => {
+    setChecking((now) => new Set(now).add(service.id));
     try {
-      const [reportList, serviceList] = await Promise.all([
-        apiFetch<ExposureReport[]>("/api/v1/exposure-reports"),
-        apiFetch<Service[]>("/api/v1/services")
-      ]);
-      setReports(reportList);
-      const map: Record<number, Service> = {};
-      for (const s of serviceList) map[s.id] = s;
-      setServices(map);
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Failed to load exposure reports." });
+      const report = await scan(service);
+      setData((now) => now && [now[0], [...now[1].filter((item) => item.service_id !== service.id), report]]);
     } finally {
-      setLoading(false);
+      setChecking((now) => new Set([...now].filter((id) => id !== service.id)));
     }
   };
 
-  useEffect(() => {
-    void load();
-  }, []);
+  const checkOne = (service: Service) => check(service).catch((err) => toast.error(err, `${service.name} could not be checked.`));
 
-  const scanAll = async () => {
-    setScanningAll(true);
-    try {
-      const serviceList = Object.values(services);
-      for (const s of serviceList) {
-        try {
-          await apiFetch<ExposureReport>(`/api/v1/services/${s.id}/exposure-scan`, { method: "POST" });
-        } catch {
-          // continue scanning the rest
-        }
+  const checkAll = async () => {
+    const queue = [...checkable];
+    const failed: string[] = [];
+    setProgress({ done: 0, total: queue.length });
+    const worker = async () => {
+      for (let service = queue.shift(); service; service = queue.shift()) {
+        const { name } = service;
+        await check(service).catch(() => failed.push(name));
+        setProgress((now) => now && { ...now, done: now.done + 1 });
       }
-      await load();
-      notifications.show({ color: "success", message: "Scan complete." });
-    } finally {
-      setScanningAll(false);
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, worker));
+    setProgress(null);
+    if (failed.length > 0) {
+      toast.error(null, `Could not be checked: ${failed.join(", ")}`);
+    } else {
+      toast.success("All services checked.");
     }
   };
 
-  const sorted = reports
-    .filter((report) => services[report.service_id])
-    .sort((a, b) => a.score - b.score);
+  const columns: Column<Row>[] = [
+    {
+      key: "result",
+      label: "Result",
+      width: "190px",
+      render: ({ service, report }) => {
+        if (checking.has(service.id)) return <Status tone="wait">Checking</Status>;
+        if (isWildcardHost(serviceHostname(service))) return <span className="muted">Not possible</span>;
+        if (!report) return <span className="muted">Not checked</span>;
+        const result = resultOf(findingsOf(report));
+        return (
+          <>
+            <Status tone={result.tone}>{result.label}</Status>
+            <span className={`muted ${styles.score}`}>, {report.score} of 100</span>
+          </>
+        );
+      }
+    },
+    {
+      key: "findings",
+      label: "Findings",
+      width: "minmax(0, 1.6fr)",
+      show: "tablet",
+      render: ({ report }) => {
+        const labels = report ? findingsOf(report).map((finding) => finding.label) : [];
+        return (
+          <span title={labels.join(", ")}>
+            {labels.slice(0, 2).join(", ")}
+            {labels.length > 2 ? <span className="muted"> and {labels.length - 2} more</span> : null}
+          </span>
+        );
+      }
+    },
+    {
+      key: "checked",
+      label: "Last check",
+      width: "120px",
+      show: "desktop",
+      render: ({ report }) => <span className="muted">{formatRelative(report?.checked_at)}</span>
+    }
+  ];
 
   return (
-    <AdminOnly>
-      <Stack gap="lg">
-        <PageHeader
-          action={
-            <Button variant="light" loading={scanningAll} onClick={() => void scanAll()} disabled={Object.keys(services).length === 0}>
-              Scan all services
-            </Button>
-          }
-        />
-
-        {loading ? (
-          <Stack align="center" py="md"><Loader color="brand" /></Stack>
-        ) : sorted.length === 0 ? (
-          <Card withBorder>
-            <Text c="dimmed">No exposure reports yet. Run a scan from a service's Exposure tab or use "Scan all services".</Text>
-          </Card>
-        ) : (
-          <Card withBorder>
-            <Table striped>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Service</Table.Th>
-                  <Table.Th>Score</Table.Th>
-                  <Table.Th>HTTPS</Table.Th>
-                  <Table.Th>Auth</Table.Th>
-                  <Table.Th>Findings</Table.Th>
-                  <Table.Th>Checked</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {sorted.map((report) => {
-                  const service = services[report.service_id];
-                  return (
-                    <Table.Tr key={report.service_id}>
-                      <Table.Td>
-                        <Text component={Link} href={`/services/detail?id=${report.service_id}`} fw={600}>
-                          {service?.name || `#${report.service_id}`}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Group gap="xs" wrap="nowrap">
-                          <Badge color={scoreColor(report.score)}>{report.score}</Badge>
-                          <Progress value={report.score} color={scoreColor(report.score)} w={80} />
-                        </Group>
-                      </Table.Td>
-                      <Table.Td><Badge color={report.https_valid ? "success" : "danger"}>{report.https_valid ? "valid" : "invalid"}</Badge></Table.Td>
-                      <Table.Td><Badge color={report.auth_enforced ? "success" : "danger"}>{report.auth_enforced ? "enforced" : "open"}</Badge></Table.Td>
-                      <Table.Td><Text size="sm" c="dimmed">{report.findings.length} findings</Text></Table.Td>
-                      <Table.Td><Text size="sm">{formatDateTime(report.checked_at)}</Text></Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
-          </Card>
+    <PageStack>
+      {error ? <LoadError message={error} onRetry={reload} /> : null}
+      <Panel>
+        <PanelHead title="Exposure">
+          <Button variant="primary" disabled={progress !== null || checkable.length === 0} onClick={() => void checkAll()}>
+            {progress ? `Checked ${progress.done} of ${progress.total}` : "Check all"}
+          </Button>
+        </PanelHead>
+        {data ? (
+          <DataTable
+            items={rows}
+            rowKey={(row) => row.service.id}
+            mainLabel="Service"
+            mainWidth="minmax(0, 1.2fr)"
+            main={({ service }) => ({
+              title: service.name,
+              sub: `${serviceHostname(service)}${service.path === "/" ? "" : service.path}`,
+              icon: <AppIcon hints={[service.name, service.target_url]} />,
+              onClick: () => setOpen(service.id)
+            })}
+            columns={columns}
+            actions={({ service }) => (
+              <RowMenu
+                label={`Actions for ${service.name}`}
+                entries={[
+                  {
+                    label: "Check now",
+                    icon: <IconRefresh />,
+                    disabled: checking.has(service.id) || !checkable.includes(service),
+                    onSelect: () => void checkOne(service)
+                  },
+                  { label: "Open service", icon: <IconExternalLink />, href: `/services/detail?id=${service.id}` }
+                ]}
+              />
+            )}
+            empty="Shows how your services look from the outside once there are some."
+          />
+        ) : error ? null : (
+          <LoadingRows />
         )}
-      </Stack>
-    </AdminOnly>
+      </Panel>
+      <ExposureDrawer
+        service={current?.service ?? null}
+        report={current?.report}
+        checking={current ? checking.has(current.service.id) : false}
+        onCheck={(service) => void checkOne(service)}
+        onClose={() => setOpen(null)}
+      />
+    </PageStack>
   );
 }

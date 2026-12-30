@@ -1,0 +1,162 @@
+/* Without this the panel is a scroll container and the preview does not stick. */
+section.area {
+  overflow: clip;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.nav {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  gap: 2px;
+}
+
+.nav a {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-s);
+  color: var(--text-2);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.nav a:hover {
+  color: var(--text);
+}
+
+.nav a[aria-current] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.picker {
+  display: none;
+}
+
+.body {
+  max-width: 560px;
+}
+
+.withAside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 24px;
+  align-items: start;
+  max-width: none;
+}
+
+.group {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 18px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.group:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.group legend {
+  float: left;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.groupAction {
+  position: absolute;
+  top: 18px;
+  inset-inline-end: 0;
+}
+
+.colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px 12px;
+}
+
+.color {
+  display: grid;
+  grid-template-columns: var(--control) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.color input[type="color"] {
+  width: var(--control);
+  height: var(--control);
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  cursor: pointer;
+}
+
+.color input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: 4px;
+}
+
+.preview {
+  position: sticky;
+  top: 16px;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  overflow: hidden;
+}
+
+.preview > main {
+  min-height: 470px;
+}
+
+.test {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  max-width: 560px;
+}
+
+.test > button {
+  margin-top: 26px;
+}
+
+@media (max-width: 1240px) {
+  .withAside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .preview {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .nav {
+    display: none;
+  }
+
+  .picker {
+    display: block;
+  }
+}
