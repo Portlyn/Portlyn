@@ -10,7 +10,7 @@ import { type Bucket, requestHistory, stepLabel } from "./request-buckets";
 const BAR = 26;
 const clock = new Intl.DateTimeFormat("de-DE", { timeStyle: "short" });
 
-export function RequestChart({ entries, complete }: { entries: AccessLogEntry[]; complete: boolean }) {
+export function RequestChart({ entries, complete, wide }: { entries: AccessLogEntry[]; complete: boolean; wide?: boolean }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const history = requestHistory(entries, complete);
   if (!history) return null;
@@ -25,7 +25,7 @@ export function RequestChart({ entries, complete }: { entries: AccessLogEntry[];
   const failed = buckets.reduce((sum, bucket) => sum + bucket.failed, 0);
 
   return (
-    <div className={styles.chart} style={{ maxWidth: buckets.length * BAR + 32 }}>
+    <div className={styles.chart} style={wide ? undefined : { maxWidth: buckets.length * BAR + 32 }}>
       <div
         className={styles.bars}
         role="img"

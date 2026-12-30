@@ -9,16 +9,9 @@ export interface Problem {
   text?: string;
   area: string;
   href?: string;
+  /** ID or name of the service it is about. */
+  service?: number | string;
 }
-
-const riskReasons: Record<string, string> = {
-  "public access": "open to everyone",
-  "shared pin access": "protected by a shared PIN only",
-  "email code access": "opens with a code by email",
-  "admin-like target": "looks like an admin page",
-  "oidc_only without active oidc": "needs single sign-on, which is turned off",
-  "email code without smtp/otp": "codes cannot be sent without an email server"
-};
 
 const settingsWarnings: Record<string, { title: string; area: string }> = {
   otp_without_smtp: { title: "Email codes are on, but no email server is set up", area: "email" },
@@ -38,9 +31,18 @@ const serviceReasons: Record<string, string> = {
   invalid_target_url: "The target address is not valid"
 };
 
-function sentence(parts: string[]) {
-  const text = parts.join(", ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
+/** Being public or behind a PIN is a choice. Only what is likely a mistake counts. */
+function accessMistake({ name, reasons }: SystemOverview["warnings"]["risky_services"][number]) {
+  if (reasons.includes("oidc_only without active oidc")) {
+    return { title: `Nobody can open ${name}`, text: "It needs single sign-on, which is turned off" };
+  }
+  if (reasons.includes("email code without smtp/otp")) {
+    return { title: `Nobody can open ${name}`, text: "It needs codes by email, which cannot be sent" };
+  }
+  if (reasons.includes("public access") && reasons.includes("admin-like target")) {
+    return { title: `${name} is open to everyone`, text: "It looks like an admin page" };
+  }
+  return null;
 }
 
 function certificateProblems({ warnings }: SystemOverview, now: number): Problem[] {
@@ -70,8 +72,8 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
     (node): Problem => ({
       key: `node-${node.id}`,
       tone: "bad",
-      title: `${node.name} is offline`,
-      text: node.last_heartbeat_error || (node.last_heartbeat_at ? `Last seen ${formatRelative(node.last_heartbeat_at, "", now)}` : "Never connected"),
+      title: hasDate(node.last_heartbeat_at) ? `${node.name} is offline` : `${node.name} has not connected yet`,
+      text: node.last_heartbeat_error || (hasDate(node.last_heartbeat_at) ? `Last seen ${formatRelative(node.last_heartbeat_at, "", now)}` : undefined),
       area: "Node",
       href: "/nodes"
     })
@@ -85,7 +87,8 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
         title: item.reason === "not_deployed" ? `${item.name} is not deployed` : `${item.name} does not answer`,
         text: serviceReasons[item.reason ?? ""] ?? item.summary,
         area: "Service",
-        href: "/services"
+        href: "/services",
+        service: item.name
       })
     );
   const cluster = health.cluster
@@ -107,16 +110,11 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
         href: known ? `/settings?area=${known.area}` : "/settings"
       };
     });
-  const risks = warnings.risky_services.map(
-    (service): Problem => ({
-      key: `risk-${service.id}`,
-      tone: "warn",
-      title: `${service.name} is weakly protected`,
-      text: sentence(service.reasons.map((reason) => riskReasons[reason] ?? reason)),
-      area: "Service",
-      href: `/services/detail?id=${service.id}`
-    })
-  );
-  const all = [...dependencies, ...certificateProblems(overview, now), ...nodes, ...services, ...cluster, ...settings, ...risks];
+  const mistakes = warnings.risky_services.flatMap((service): Problem[] => {
+    const mistake = accessMistake(service);
+    if (!mistake) return [];
+    return [{ ...mistake, key: `access-${service.id}`, tone: "warn", area: "Service", href: `/services/detail?id=${service.id}`, service: service.id }];
+  });
+  const all = [...dependencies, ...certificateProblems(overview, now), ...nodes, ...services, ...cluster, ...settings, ...mistakes];
   return [...all.filter((item) => item.tone === "bad"), ...all.filter((item) => item.tone === "warn")];
 }

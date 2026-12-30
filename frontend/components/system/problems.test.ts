@@ -40,6 +40,21 @@ describe("problemsOf", () => {
       ),
       now
     );
-    expect(problems.map((item) => item.title)).toEqual(["garage-pi is offline"]);
+    expect(problems.map((item) => item.title)).toEqual(["garage-pi has not connected yet"]);
+  });
+
+  it("does not complain about services that are public on purpose", () => {
+    const service = { domain_name: "", path: "/", access_mode: "public", access_method: "session", risk_score: "high", use_group_policy: false } as const;
+    const problems = problemsOf(
+      overview({
+        risky_services: [
+          { ...service, id: 1, name: "Blog", reasons: ["public access"] },
+          { ...service, id: 2, name: "pgAdmin", reasons: ["public access", "admin-like target"] },
+          { ...service, id: 3, name: "Paperless", access_mode: "authenticated", reasons: ["email code access", "email code without smtp/otp"] }
+        ]
+      }),
+      now
+    );
+    expect(problems.map((item) => item.title)).toEqual(["pgAdmin is open to everyone", "Nobody can open Paperless"]);
   });
 });

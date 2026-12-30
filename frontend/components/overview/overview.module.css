@@ -1,0 +1,38 @@
+.item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: var(--row);
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.item:last-child {
+  border-bottom: 0;
+}
+
+.item > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.item strong,
+.item > div > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.item strong {
+  font-weight: 500;
+}
+
+.item > div > span {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.item time {
+  flex: none;
+  color: var(--text-2);
+}
