@@ -7,7 +7,7 @@ COPY frontend/ ./
 ENV PORTLYN_STATIC_EXPORT=1
 RUN npm run build
 
-FROM golang:1.27.3-alpine AS backend
+FROM golang:1.27.5-alpine AS backend
 
 RUN apk add --no-cache git
 WORKDIR /src
