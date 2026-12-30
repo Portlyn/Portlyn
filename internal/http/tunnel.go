@@ -281,7 +281,7 @@ func (s *Server) handleNodeTunnelTargets(w stdhttp.ResponseWriter, r *stdhttp.Re
 		}
 		targets = append(targets, tunnelTargetItem{
 			ServiceID:  svc.ID,
-			ListenPort: port,
+			ListenPort: domain.ServiceTunnelPort(svc.ID),
 			LocalAddr:  net.JoinHostPort(host, portStr),
 		})
 	}
