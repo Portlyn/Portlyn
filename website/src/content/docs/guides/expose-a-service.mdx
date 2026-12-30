@@ -40,7 +40,7 @@ This is the reason Portlyn exists. You have something running at home, say a das
 
 4. **Add your home box as a node.**
 
-   Go to **Nodes → Install node**. It hands you a one-time command. Run it on the home machine:
+   Open **Network** and click **Add node**. It hands you a one-time command. Run it on the home machine:
 
    ```bash
    curl -fsSL https://portlyn.example.com/install.sh | sudo sh -s -- --token <ENROLL_TOKEN>
@@ -50,12 +50,12 @@ This is the reason Portlyn exists. You have something running at home, say a das
 
 5. **Add the service.**
 
-   **Services → New**. The fields that matter:
+   Open **Services** and click **New service**. The fields that matter:
 
-   - **Root domain** and **Subdomain**: `example.com` and `app`, so the public URL is `app.example.com`.
-   - **Target URL**: `http://192.168.1.20:8096`, the address of the service on your home LAN.
-   - **Route via tunnel node**: pick the node you just enrolled. This is what sends the upstream traffic back through the tunnel, so the hub can reach a LAN address it otherwise couldn't.
-   - **Authentication flow**: pick a Route-PIN and set one. A shared PIN is the least friction for handing a link to someone.
+   - **Subdomain** and **Domain**: `app` and `example.com`, so the public URL is `app.example.com`.
+   - **Host** and **Port**: `192.168.1.20` and `8096`, the address of the service on your home LAN.
+   - **Runs on**: pick the node you just enrolled. This is what sends the upstream traffic back through the tunnel, so the hub can reach a LAN address it otherwise couldn't.
+   - **Who gets in**: pick **People who know a PIN** and set one. A shared PIN is the least friction for handing a link to someone.
 
    <img src={serviceDetail.src} alt="A service configured in Portlyn" style="border-radius:10px;width:100%;margin:0.5rem 0;" />
 
@@ -70,7 +70,7 @@ This is the reason Portlyn exists. You have something running at home, say a das
 ## If something's off
 
 - **The node shows offline.** Check the agent on the home box: `systemctl status portlyn-nodeagent`. It needs outbound access to the hub.
-- **The service returns 502.** The hub can't reach the target. Confirm the Target URL is right and that you picked the tunnel node, and that the service is actually up on the home box.
+- **The service returns 502.** The hub can't reach the target. Confirm that host and port are right and that **Runs on** names the node, and that the service is actually up on the home box.
 - **The certificate is stuck pending.** For HTTP-01 the VPS needs port 80 reachable. For DNS-01 the token needs permission to edit records for the zone. `portlyn doctor` on the VPS catches most config mistakes.
 
 ## Next

@@ -29,4 +29,4 @@ Supported providers and their variables:
 
 If you'd rather not touch env files, the first-run wizard asks for your domain, DNS provider, and token after you log in. It creates the provider, registers the domain, and requests a DNS-01 certificate for you. `FRONTEND_BASE_URL` is a start-up value, so switching the dashboard onto the new domain needs a restart. The wizard tells you when.
 
-You can also do it any time under **Certificates → DNS providers**.
+You can also do it any time under **Domains**, tab **DNS providers**.

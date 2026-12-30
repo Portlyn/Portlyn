@@ -114,7 +114,7 @@ Portlyn is reachable immediately after start, before any real certificate exists
 
 1. **Install and start.** The hub generates a short-lived self-signed bootstrap certificate on demand for whichever hostname (or server IP) it is asked for.
 2. **Open the dashboard** at `https://<your-domain>` and accept the temporary certificate warning. Log in with the admin account from `init`.
-3. **Configure a DNS-01 provider** under **Certificates → DNS providers** (or seed it from the environment, below).
+3. **Configure a DNS-01 provider** under **Domains**, tab **DNS providers** (or seed it from the environment, below).
 4. **Request a certificate.** Once issued, the hub serves the real certificate automatically and the warning disappears.
 
 ### Reaching the dashboard by IP (no DNS yet)
@@ -283,7 +283,7 @@ See [PRODUCTION-HARDENING.md](PRODUCTION-HARDENING.md) for the full hardening gu
 
 ## API tokens (CI and automation)
 
-Human logins use a session cookie plus CSRF and MFA. For scripts and CI, create an **API token** under **Access → API Tokens** (admin only). A token is shown once, carries a role (`viewer` = read-only, `admin` = full access), and can be given an expiry. Send it as a bearer token; it is exempt from CSRF and MFA and can be revoked at any time:
+Human logins use a session cookie plus CSRF and MFA. For scripts and CI, create an **API token** under **Settings**, tab **API tokens** (admin only). A token is shown once, carries a role (`viewer` = read-only, `admin` = full access), and can be given an expiry. Send it as a bearer token; it is exempt from CSRF and MFA and can be revoked at any time:
 
 ```bash
 curl -H "Authorization: Bearer plyn_..." https://portlyn.example.com/api/v1/services
