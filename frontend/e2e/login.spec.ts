@@ -31,7 +31,7 @@ test.describe("authentication", () => {
     await signInExpectingSuccess(page);
     await expect(mainNavigation(page)).toBeVisible();
     await page.goto("/services");
-    await expect(page.getByRole("button", { name: /new service/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Services" })).toBeVisible();
   });
 
   test("rejects a wrong password without leaving the login page", async ({ page }) => {

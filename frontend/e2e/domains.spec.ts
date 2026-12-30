@@ -21,7 +21,7 @@ async function createDomainIfMissing(page: Page) {
 
 test.describe("domains and routing", () => {
   test.skip(liveOnly, liveReason);
-  test.setTimeout(90_000);
+  test.setTimeout(15_000);
 
   test("creates a domain and keeps it after a reload", async ({ page }) => {
     await signInExpectingSuccess(page);
@@ -46,16 +46,38 @@ test.describe("domains and routing", () => {
     await expect(page.getByRole("button", { name: "Remove 203.0.113.0/24", exact: true })).toBeVisible();
   });
 
-  test("opens the service wizard once a domain exists", async ({ page }) => {
+  test("publishes a service, limits it to admins and deletes it", async ({ page }) => {
     await signInExpectingSuccess(page);
     await createDomainIfMissing(page);
 
     await page.goto("/services");
-    const newService = page.getByRole("button", { name: "New Service" });
-    await expect(newService).toBeEnabled({ timeout: 15_000 });
-    await newService.click();
-    await expect(page.getByText("Create service")).toBeVisible();
-    await expect(page.getByText("Application")).toBeVisible();
+    await page.getByRole("button", { name: "New service" }).click();
+    await page.getByLabel("Name", { exact: true }).fill("E2E notes");
+    await page.getByLabel("Subdomain", { exact: true }).fill("notes");
+    await page.getByRole("combobox", { name: "Domain" }).click();
+    await page.getByRole("option", { name: DOMAIN }).click();
+    await page.getByLabel("Host", { exact: true }).fill("127.0.0.1");
+    await page.getByLabel("Port", { exact: true }).fill("9");
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+
+    await expect(page.getByRole("heading", { name: "E2E notes" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(`notes.${DOMAIN}`)).toBeVisible();
+    await expect(page.getByText("Everyone with an account")).toBeVisible();
+
+    await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+    await page.getByRole("radio", { name: "Only some groups" }).click();
+    await page.getByRole("combobox", { name: "Groups" }).click();
+    await page.getByRole("option", { name: "Admins" }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0, { timeout: 15_000 });
+    await page.reload();
+    await expect(page.getByRole("definition").filter({ hasText: /^Admins$/ })).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Actions for E2E notes" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByText("No services yet.")).toBeVisible({ timeout: 15_000 });
   });
 
   test("deletes the domain again", async ({ page }) => {
