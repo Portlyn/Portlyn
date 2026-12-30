@@ -13,6 +13,7 @@ import { type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, 
 import { cx } from "@/lib/cx";
 import styles from "./field.module.css";
 
+/** Does not submit while a tags field still holds an entry it could not read. */
 export function Form({ children, onSubmit, id }: { children: ReactNode; onSubmit?: () => void; id?: string }) {
   return (
     <form
@@ -21,6 +22,11 @@ export function Form({ children, onSubmit, id }: { children: ReactNode; onSubmit
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        const unread = event.currentTarget.querySelector<HTMLInputElement>("[data-tags][data-invalid] input");
+        if (unread) {
+          unread.focus();
+          return;
+        }
         onSubmit?.();
       }}
     >
@@ -254,19 +260,24 @@ export function Choices<V extends string>({
   options: Choice<V>[];
 }) {
   return (
-    <RadioGroup className={styles.choices} aria-label={label} value={value} onValueChange={(next) => onChange(next as V)}>
-      {options.map((option) => (
-        <label key={option.value} className={styles.choice}>
-          <Radio.Root className={styles.radio} value={option.value}>
-            <Radio.Indicator />
-          </Radio.Root>
-          <span>
-            {option.label}
-            {option.hint ? <small>{option.hint}</small> : null}
-          </span>
-        </label>
-      ))}
-    </RadioGroup>
+    <div className={styles.field}>
+      <div className={styles.label} aria-hidden>
+        {label}
+      </div>
+      <RadioGroup className={styles.choices} aria-label={label} value={value} onValueChange={(next) => onChange(next as V)}>
+        {options.map((option) => (
+          <label key={option.value} className={styles.choice}>
+            <Radio.Root className={styles.radio} value={option.value}>
+              <Radio.Indicator />
+            </Radio.Root>
+            <span>
+              {option.label}
+              {option.hint ? <small>{option.hint}</small> : null}
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+    </div>
   );
 }
 

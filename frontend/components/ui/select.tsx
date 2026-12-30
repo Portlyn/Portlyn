@@ -3,7 +3,7 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { Select as BaseSelect } from "@base-ui/react/select";
 import { IconCheck, IconSelector, IconX } from "@tabler/icons-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Field, type FieldProps } from "@/components/ui/field";
 import type { TagParseResult } from "@/lib/access-rules";
@@ -96,6 +96,7 @@ export function MultiSelect({
   placeholder: string;
 }) {
   const labels = new Map(options.map((option) => [option.value, option.label]));
+  const box = useRef<HTMLDivElement>(null);
   return (
     <Field label={label} hint={hint} error={error}>
       {({ id, describedBy }) => (
@@ -106,7 +107,7 @@ export function MultiSelect({
           value={values}
           onValueChange={onChange}
         >
-          <Combobox.Chips className={styles.box}>
+          <Combobox.Chips ref={box} className={styles.box}>
             {values.map((value) => (
               <Combobox.Chip key={value} className={styles.chip} aria-label={labels.get(value) ?? value}>
                 {labels.get(value) ?? value}
@@ -118,7 +119,7 @@ export function MultiSelect({
             <Combobox.Input id={id} aria-describedby={describedBy} placeholder={values.length === 0 ? placeholder : ""} />
           </Combobox.Chips>
           <Combobox.Portal>
-            <Combobox.Positioner className={styles.layer} sideOffset={4}>
+            <Combobox.Positioner className={styles.layer} anchor={box} sideOffset={4}>
               <Combobox.Popup className={styles.popup}>
                 <Combobox.Empty className={styles.none}>Nothing found</Combobox.Empty>
                 <Combobox.List>
@@ -184,7 +185,7 @@ export function TagsField({
   return (
     <Field label={label} hint={hint} error={error}>
       {({ id, describedBy, invalid }) => (
-        <div className={styles.box} data-invalid={invalid}>
+        <div className={styles.box} data-tags data-invalid={invalid}>
           {values.map((value) => (
             <span key={value} className={cx(styles.chip, styles.mono)}>
               {value}

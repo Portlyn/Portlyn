@@ -6,7 +6,7 @@ import styles from "@/components/audit-webhooks/audit-webhooks.module.css";
 import { DeliveryCell, DeliveryFacts } from "@/components/audit-webhooks/delivery";
 import { WebhookForm, type WebhookPayload } from "@/components/audit-webhooks/webhook-form";
 import { eventSummary, formatLabels, parseURL } from "@/components/audit-webhooks/webhooks";
-import { useLayer } from "@/components/domains/use-layer";
+import { useLayer } from "@/lib/use-layer";
 import { IconTile } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
@@ -167,6 +167,7 @@ export default function AuditWebhooksPage() {
       </Drawer>
 
       <Dialog
+        sticky
         open={secret.open}
         onClose={secret.close}
         title={`Secret for ${secret.item?.name}`}

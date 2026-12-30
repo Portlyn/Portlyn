@@ -180,6 +180,10 @@ textarea.input {
   color: var(--text-3);
 }
 
+.trigger > span:last-child {
+  display: grid;
+}
+
 .trigger svg {
   width: 15px;
   height: 15px;

@@ -8,7 +8,7 @@ import { CertificateStatus } from "@/components/certificates/certificate-status"
 import { DomainForm, type DomainRequest } from "@/components/domains/domain-form";
 import { InUseDialog } from "@/components/domains/in-use-dialog";
 import { plural } from "@/components/domains/plural";
-import { useLayer } from "@/components/domains/use-layer";
+import { useLayer } from "@/lib/use-layer";
 import { IconTile } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Drawer, DrawerButtons } from "@/components/ui/dialog";

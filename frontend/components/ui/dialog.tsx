@@ -16,11 +16,13 @@ interface LayerProps {
   children: ReactNode;
   /** Buttons at the bottom. Submit a form from here with `form` and `type="submit"`. */
   footer?: ReactNode;
+  /** Stays open when someone clicks next to it, for secrets that are shown only once. */
+  sticky?: boolean;
 }
 
-function Layer({ open, onClose, title, children, footer, className }: LayerProps & { className: string }) {
+function Layer({ open, onClose, title, children, footer, sticky, className }: LayerProps & { className: string }) {
   return (
-    <BaseDialog.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+    <BaseDialog.Root open={open} disablePointerDismissal={sticky} onOpenChange={(next) => (next ? undefined : onClose())}>
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={styles.backdrop} />
         <BaseDialog.Popup className={className}>

@@ -21,7 +21,23 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
   return <Notice action={<Button onClick={onRetry}>Try again</Button>}>{message}</Notice>;
 }
 
-export function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
+/** Browsers only offer the clipboard on HTTPS, a dashboard in the local network may not have it. */
+async function copyText(value: string) {
+  if (navigator.clipboard) {
+    await navigator.clipboard.writeText(value);
+    return;
+  }
+  const area = document.createElement("textarea");
+  area.value = value;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  (document.activeElement?.closest('[role="dialog"]') ?? document.body).append(area);
+  area.select();
+  document.execCommand("copy");
+  area.remove();
+}
+
+function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -33,7 +49,7 @@ export function CopyButton({ value, label = "Copy" }: { value: string; label?: s
       iconOnly
       aria-label={copied ? "Copied" : label}
       onClick={() => {
-        void navigator.clipboard.writeText(value).then(() => setCopied(true));
+        void copyText(value).then(() => setCopied(true));
       }}
     >
       {copied ? <IconCheck /> : <IconCopy />}

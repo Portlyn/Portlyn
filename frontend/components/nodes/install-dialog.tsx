@@ -31,6 +31,7 @@ export function InstallDialog({
   const [method, setMethod] = useState<InstallMethod>("script");
   return (
     <Dialog
+      sticky
       open={open}
       onClose={onClose}
       title={token?.single_use ? `Install ${token.name}` : "Install nodes"}

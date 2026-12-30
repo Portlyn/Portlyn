@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 
-import { hasUnreadTags } from "@/components/domains/unread-tags";
 import { Form, Segments, Switch, TextArea, TextField } from "@/components/ui/field";
 import { Select, TagsField } from "@/components/ui/select";
 import { parseSource, type TagParseResult } from "@/lib/access-rules";
@@ -56,7 +55,7 @@ export function DomainForm({
   };
 
   const submit = () => {
-    if (errors.name || errors.provider || hasUnreadTags(id)) {
+    if (errors.name || errors.provider) {
       setChecked(true);
       return;
     }

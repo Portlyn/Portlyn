@@ -20,7 +20,7 @@ import { CertificateStatus } from "@/components/certificates/certificate-status"
 import styles from "@/components/certificates/certificates.module.css";
 import type { PemPayload } from "@/components/certificates/import-form";
 import { plural } from "@/components/domains/plural";
-import { useLayer } from "@/components/domains/use-layer";
+import { useLayer } from "@/lib/use-layer";
 import { IconTile } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";

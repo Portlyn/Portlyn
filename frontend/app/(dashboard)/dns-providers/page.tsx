@@ -7,7 +7,7 @@ import { ProviderForm, type ProviderRequest } from "@/components/dns-providers/p
 import { providerTypes } from "@/components/dns-providers/providers";
 import { InUseDialog } from "@/components/domains/in-use-dialog";
 import { plural } from "@/components/domains/plural";
-import { useLayer } from "@/components/domains/use-layer";
+import { useLayer } from "@/lib/use-layer";
 import { IconTile } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, Drawer, DrawerButtons } from "@/components/ui/dialog";

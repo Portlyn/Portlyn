@@ -1,15 +1,19 @@
 .viewport {
   position: fixed;
   z-index: 80;
-  inset-inline-end: 16px;
   bottom: 16px;
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column-reverse;
   gap: 8px;
-  width: min(360px, calc(100% - 32px));
+  width: min(380px, calc(100% - 32px));
+  margin-inline: auto;
+  pointer-events: none;
 }
 
 .toast {
+  pointer-events: auto;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -63,6 +67,8 @@
 
 @media (max-width: 640px) {
   .viewport {
-    bottom: calc(var(--bottom-nav) + 12px + env(safe-area-inset-bottom));
+    top: calc(12px + env(safe-area-inset-top));
+    bottom: auto;
+    flex-direction: column;
   }
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { IconPencil, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
-import { useState } from "react";
 
 import { PortForm } from "@/components/ports/port-form";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -17,6 +16,7 @@ import { apiFetch } from "@/lib/api";
 import { formatBytes, formatPortRange, protocolLabel } from "@/lib/port-forwards";
 import type { Node, PortForward, PortForwardPayload, PortForwardStatus } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
+import { useLayer } from "@/lib/use-layer";
 import { useResource } from "@/lib/use-resource";
 
 const FORM = "port-form";
@@ -72,23 +72,22 @@ export default function PortsPage() {
     "Ports could not be loaded.",
     10_000
   );
-  const [editing, setEditing] = useState<PortForward | "new" | null>(null);
-  const [deleting, setDeleting] = useState<PortForward | null>(null);
+  const form = useLayer<PortForward>();
+  const removal = useLayer<PortForward>();
   const { busy, run } = useAction();
   const [items, nodes] = data ?? [null, []];
-  const current = editing === "new" ? null : editing;
 
   const save = async (payload: PortForwardPayload) => {
     const saved = await run(
       () =>
-        apiFetch(current ? `/api/v1/port-forwards/${current.id}` : "/api/v1/port-forwards", {
-          method: current ? "PATCH" : "POST",
+        apiFetch(form.item ? `/api/v1/port-forwards/${form.item.id}` : "/api/v1/port-forwards", {
+          method: form.item ? "PATCH" : "POST",
           body: JSON.stringify(payload)
         }),
       "The port could not be saved."
     );
     if (saved) {
-      setEditing(null);
+      form.close();
       await reload();
     }
   };
@@ -102,9 +101,8 @@ export default function PortsPage() {
   };
 
   const remove = async () => {
-    if (!deleting) return;
-    if (await run(() => apiFetch(`/api/v1/port-forwards/${deleting.id}`, { method: "DELETE" }), "The port could not be deleted.")) {
-      setDeleting(null);
+    if (await run(() => apiFetch(`/api/v1/port-forwards/${removal.item?.id}`, { method: "DELETE" }), "The port could not be deleted.")) {
+      removal.close();
       await reload();
     }
   };
@@ -114,7 +112,7 @@ export default function PortsPage() {
       {error ? <LoadError message={error} onRetry={reload} /> : null}
       <Panel>
         <PanelHead title="Ports">
-          <Button variant="primary" onClick={() => setEditing("new")}>
+          <Button variant="primary" onClick={() => form.show(null)}>
             New port
           </Button>
         </PanelHead>
@@ -126,21 +124,21 @@ export default function PortsPage() {
               title: item.name,
               sub: `${formatPortRange(item.listen_port, item.port_count)} ${protocolLabel(item.protocol)}`,
               icon: <AppIcon hints={[item.name]} />,
-              onClick: () => setEditing(item)
+              onClick: () => form.show(item)
             })}
             columns={columns}
             actions={(item) => (
               <RowMenu
                 label={`Actions for ${item.name}`}
                 entries={[
-                  { label: "Edit", icon: <IconPencil />, onSelect: () => setEditing(item) },
+                  { label: "Edit", icon: <IconPencil />, onSelect: () => form.show(item) },
                   {
                     label: item.enabled ? "Pause" : "Resume",
                     icon: item.enabled ? <IconPlayerPause /> : <IconPlayerPlay />,
                     onSelect: () => void toggle(item)
                   },
                   "line",
-                  { label: "Delete", icon: <IconTrash />, danger: true, onSelect: () => setDeleting(item) }
+                  { label: "Delete", icon: <IconTrash />, danger: true, onSelect: () => removal.show(item) }
                 ]}
               />
             )}
@@ -152,19 +150,19 @@ export default function PortsPage() {
       </Panel>
 
       <Drawer
-        open={editing !== null}
-        onClose={() => setEditing(null)}
-        title={current ? current.name : "New port"}
-        footer={<DrawerButtons form={FORM} busy={busy} onCancel={() => setEditing(null)} submitLabel={current ? "Save" : "Create"} />}
+        open={form.open}
+        onClose={form.close}
+        title={form.item ? form.item.name : "New port"}
+        footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel={form.item ? "Save" : "Create"} />}
       >
-        <PortForm key={current?.id ?? "new"} id={FORM} item={current} nodes={nodes} onSubmit={(payload) => void save(payload)} />
+        <PortForm key={form.item?.id ?? "new"} id={FORM} item={form.item} nodes={nodes} onSubmit={(payload) => void save(payload)} />
       </Drawer>
 
       <ConfirmDialog
-        open={deleting !== null}
-        onClose={() => setDeleting(null)}
+        open={removal.open}
+        onClose={removal.close}
         onConfirm={() => void remove()}
-        title={`Delete ${deleting?.name}?`}
+        title={`Delete ${removal.item?.name}?`}
         busy={busy}
       >
         <p>Open connections are dropped.</p>

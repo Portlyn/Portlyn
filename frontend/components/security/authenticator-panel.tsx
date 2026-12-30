@@ -118,6 +118,7 @@ export function AuthenticatorPanel({ status, error, reload }: { status: MFAStatu
       </ConfirmDialog>
 
       <Dialog
+        sticky
         open={codes !== null}
         onClose={() => setCodes(null)}
         title="Recovery codes"

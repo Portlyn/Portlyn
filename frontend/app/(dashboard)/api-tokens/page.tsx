@@ -4,7 +4,7 @@ import { IconBan, IconKey } from "@tabler/icons-react";
 
 import styles from "@/components/api-tokens/api-tokens.module.css";
 import { TokenForm, type TokenRequest } from "@/components/api-tokens/token-form";
-import { useLayer } from "@/components/domains/use-layer";
+import { useLayer } from "@/lib/use-layer";
 import { IconTile } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
@@ -134,6 +134,7 @@ export default function ApiTokensPage() {
       </Drawer>
 
       <Dialog
+        sticky
         open={created.open}
         onClose={created.close}
         title={`Token for ${created.item?.name}`}

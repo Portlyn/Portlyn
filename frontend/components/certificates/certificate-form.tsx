@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 
-import { hasUnreadTags } from "@/components/domains/unread-tags";
 import { Form, Segments, Switch, TextField } from "@/components/ui/field";
 import { Select, TagsField } from "@/components/ui/select";
 import type { TagParseResult } from "@/lib/access-rules";
@@ -91,7 +90,7 @@ export function CertificateForm({
   };
 
   const submit = () => {
-    if (Object.values(errors).some(Boolean) || hasUnreadTags(id)) {
+    if (Object.values(errors).some(Boolean)) {
       setChecked(true);
       return;
     }

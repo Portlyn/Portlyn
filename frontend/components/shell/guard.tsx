@@ -20,7 +20,7 @@ export function DashboardGuard({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isLoading) return;
     if (!isAuthenticated) {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      router.replace(`/login?next=${encodeURIComponent(`${pathname}${window.location.search}`)}`);
     } else if (!allowed) {
       router.replace("/services");
     }

@@ -29,6 +29,7 @@ export function ConfigDialog({ open, config, onClose }: { open: boolean; config:
 
   return (
     <Dialog
+        sticky
       open={open}
       onClose={onClose}
       title={`WireGuard config for ${config?.client.name}`}
