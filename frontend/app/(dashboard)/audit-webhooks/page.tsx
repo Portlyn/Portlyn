@@ -1,248 +1,214 @@
 "use client";
 
-import {
-  ActionIcon,
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Code,
-  Drawer,
-  Group,
-  Loader,
-  MultiSelect,
-  Select,
-  Stack,
-  Switch,
-  Table,
-  Text,
-  TextInput,
-} from "@mantine/core";
-import { notifications } from "@mantine/notifications";
-import { IconPlus, IconTrash } from "@tabler/icons-react";
-import { useEffect, useState } from "react";
+import { IconKey, IconPencil, IconPlayerPause, IconPlayerPlay, IconSend, IconTrash, IconWebhook } from "@tabler/icons-react";
 
-import { AdminOnly } from "@/components/admin-only";
-import { PageHeader } from "@/components/layout/page-header";
-import { apiFetch, ApiError } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import styles from "@/components/audit-webhooks/audit-webhooks.module.css";
+import { DeliveryCell, DeliveryFacts } from "@/components/audit-webhooks/delivery";
+import { WebhookForm, type WebhookPayload } from "@/components/audit-webhooks/webhook-form";
+import { eventSummary, formatLabels, parseURL } from "@/components/audit-webhooks/webhooks";
+import { useLayer } from "@/components/domains/use-layer";
+import { IconTile } from "@/components/ui/app-icon";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog, Dialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
+import { LoadingRows } from "@/components/ui/empty";
+import { RowMenu } from "@/components/ui/menu";
+import { CopyLine, LoadError, Notice } from "@/components/ui/notice";
+import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
+import { Status } from "@/components/ui/status";
+import { type Column, DataTable } from "@/components/ui/table";
+import { apiFetch } from "@/lib/api";
 import type { AuditWebhook } from "@/lib/types";
+import { useAction } from "@/lib/use-action";
+import { useResource } from "@/lib/use-resource";
 
-const EVENT_TYPES = [
-  { value: "*", label: "All events" },
-  { value: "login_succeeded", label: "Login succeeded" },
-  { value: "login_failed", label: "Login failed" },
-  { value: "create", label: "Resource created" },
-  { value: "update", label: "Resource updated" },
-  { value: "delete", label: "Resource deleted" },
-  { value: "proxy_access", label: "Proxy access" },
-  { value: "magic_link_issued", label: "Magic link issued" },
-  { value: "tunnel_bootstrap", label: "Tunnel bootstrap" },
-  { value: "tunnel_revoke", label: "Tunnel revoke" },
-  { value: "passkey_registered", label: "Passkey registered" },
-  { value: "passkey_deleted", label: "Passkey deleted" },
-];
+const FORM = "webhook-form";
+const API = "/api/v1/audit-webhooks";
 
-const FORMATS = [
-  { value: "generic", label: "Generic JSON" },
-  { value: "slack", label: "Slack" },
-  { value: "discord", label: "Discord" },
-  { value: "ntfy", label: "ntfy" },
+interface TestResult {
+  ok: boolean;
+  status: number;
+  error?: string;
+}
+
+const columns: Column<AuditWebhook>[] = [
+  {
+    key: "events",
+    label: "Events",
+    width: "minmax(0, 1.2fr)",
+    show: "tablet",
+    render: (item) => eventSummary(item.event_types ?? [])
+  },
+  { key: "delivery", label: "Last delivery", width: "minmax(150px, 1fr)", render: (item) => <DeliveryCell item={item} /> }
 ];
 
 export default function AuditWebhooksPage() {
-  const [items, setItems] = useState<AuditWebhook[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [editing, setEditing] = useState<AuditWebhook | null>(null);
+  const { data: items, error, reload } = useResource(
+    () => apiFetch<AuditWebhook[]>(API),
+    "The webhooks could not be loaded.",
+    15_000
+  );
+  const form = useLayer<AuditWebhook>();
+  const deletion = useLayer<AuditWebhook>();
+  const rotation = useLayer<AuditWebhook>();
+  const secret = useLayer<{ name: string; value: string }>();
+  const test = useLayer<{ name: string; result: TestResult }>();
+  const { busy, run } = useAction();
 
-  const [name, setName] = useState("");
-  const [url, setURL] = useState("");
-  const [format, setFormat] = useState<string>("generic");
-  const [eventTypes, setEventTypes] = useState<string[]>(["*"]);
-  const [active, setActive] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [createdSecret, setCreatedSecret] = useState<string | null>(null);
+  const patch = (id: number, changes: Partial<WebhookPayload>) =>
+    apiFetch<AuditWebhook>(`${API}/${id}`, { method: "PATCH", body: JSON.stringify(changes) });
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const response = await apiFetch<AuditWebhook[]>("/api/v1/audit-webhooks");
-      setItems(response);
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Failed to load." });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  const openCreate = () => {
-    setEditing(null);
-    setName("");
-    setURL("");
-    setFormat("generic");
-    setEventTypes(["*"]);
-    setActive(true);
-    setCreatedSecret(null);
-    setDrawerOpen(true);
-  };
-
-  const openEdit = (hook: AuditWebhook) => {
-    setEditing(hook);
-    setName(hook.name);
-    setURL(hook.url);
-    setFormat(hook.format);
-    setEventTypes(hook.event_types.length > 0 ? hook.event_types : ["*"]);
-    setActive(hook.active);
-    setCreatedSecret(null);
-    setDrawerOpen(true);
-  };
-
-  const save = async () => {
-    setSaving(true);
-    try {
-      if (editing) {
-        const updated = await apiFetch<AuditWebhook>(`/api/v1/audit-webhooks/${editing.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ name, url, format, event_types: eventTypes, active }),
-        });
-        setItems((current) => current.map((c) => (c.id === updated.id ? updated : c)));
-        notifications.show({ color: "success", message: "Webhook updated." });
-        setDrawerOpen(false);
-      } else {
-        const response = await apiFetch<{ webhook: AuditWebhook; secret: string }>("/api/v1/audit-webhooks", {
-          method: "POST",
-          body: JSON.stringify({ name, url, format, event_types: eventTypes, active }),
-        });
-        setItems((current) => [...current, response.webhook]);
-        setCreatedSecret(response.secret);
-        notifications.show({ color: "success", message: "Webhook created." });
+  const save = async (payload: WebhookPayload) => {
+    const saved = await run(async () => {
+      if (form.item) {
+        await patch(form.item.id, payload);
+        form.close();
+        return;
       }
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Save failed." });
-    } finally {
-      setSaving(false);
+      const created = await apiFetch<{ webhook: AuditWebhook; secret: string }>(API, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      form.close();
+      secret.show({ name: created.webhook.name, value: created.secret });
+    }, "The webhook could not be saved.");
+    if (saved) {
+      await reload();
     }
   };
 
-  const remove = async (id: number) => {
-    try {
-      await apiFetch(`/api/v1/audit-webhooks/${id}`, { method: "DELETE" });
-      setItems((current) => current.filter((c) => c.id !== id));
-      notifications.show({ color: "success", message: "Webhook removed." });
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Delete failed." });
+  const toggle = async (item: AuditWebhook) => {
+    await run(() => patch(item.id, { active: !item.active }), "The webhook could not be changed.");
+    await reload();
+  };
+
+  const send = async (item: AuditWebhook) => {
+    await run(async () => {
+      const result = await apiFetch<TestResult>(`${API}/${item.id}/test`, { method: "POST" });
+      test.show({ name: item.name, result });
+    }, "The test could not be sent.");
+  };
+
+  const rotate = async () => {
+    const { item } = rotation;
+    if (!item) return;
+    const done = await run(async () => {
+      const result = await apiFetch<{ secret: string }>(`${API}/${item.id}/rotate-secret`, { method: "POST" });
+      rotation.close();
+      secret.show({ name: item.name, value: result.secret });
+    }, "The secret could not be replaced.");
+    if (done) {
+      await reload();
     }
   };
 
-  const test = async (id: number) => {
-    try {
-      const result = await apiFetch<{ ok: boolean; status: number; error?: string }>(`/api/v1/audit-webhooks/${id}/test`, { method: "POST" });
-      if (result.ok) {
-        notifications.show({ color: "success", message: `Test delivered (HTTP ${result.status}).` });
-      } else {
-        notifications.show({ color: "danger", message: `Test failed: ${result.error || `HTTP ${result.status}`}` });
-      }
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Test failed." });
-    }
-  };
-
-  const rotateSecret = async () => {
-    if (!editing) return;
-    try {
-      const result = await apiFetch<{ secret: string }>(`/api/v1/audit-webhooks/${editing.id}/rotate-secret`, { method: "POST" });
-      setCreatedSecret(result.secret);
-      notifications.show({ color: "success", message: "Secret rotated. Update your receiver." });
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Rotation failed." });
+  const remove = async () => {
+    if (await run(() => apiFetch(`${API}/${deletion.item?.id}`, { method: "DELETE" }), "The webhook could not be deleted.")) {
+      deletion.close();
+      await reload();
     }
   };
 
   return (
-    <AdminOnly>
-      <Stack gap="lg">
-        <PageHeader
-          action={<Button leftSection={<IconPlus size={14} />} onClick={openCreate}>New webhook</Button>}
-        />
-
-        {loading ? (
-          <Stack align="center" py="md"><Loader color="brand" /></Stack>
-        ) : items.length === 0 ? (
-          <Alert color="brand" variant="light">No webhooks configured yet.</Alert>
-        ) : (
-          <Card withBorder>
-            <Table striped>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Name</Table.Th>
-                  <Table.Th>URL</Table.Th>
-                  <Table.Th>Format</Table.Th>
-                  <Table.Th>Events</Table.Th>
-                  <Table.Th>Last fire</Table.Th>
-                  <Table.Th>Status</Table.Th>
-                  <Table.Th></Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {items.map((hook) => (
-                  <Table.Tr key={hook.id} style={{ cursor: "pointer" }} onClick={() => openEdit(hook)}>
-                    <Table.Td>{hook.name}</Table.Td>
-                    <Table.Td><Code>{hook.url}</Code></Table.Td>
-                    <Table.Td>{hook.format}</Table.Td>
-                    <Table.Td>{hook.event_types.length > 0 ? hook.event_types.join(", ") : "all"}</Table.Td>
-                    <Table.Td>{formatDateTime(hook.last_fired_at)}</Table.Td>
-                    <Table.Td>
-                      <Badge color={hook.active ? "success" : "gray"}>{hook.active ? "active" : "paused"}</Badge>
-                      {hook.last_status > 0 ? <Text size="xs" c="dimmed">{hook.last_status} {hook.last_error}</Text> : null}
-                    </Table.Td>
-                    <Table.Td>
-                      <Group gap="xs" justify="flex-end">
-                        <Button size="xs" variant="light" onClick={(event) => { event.stopPropagation(); void test(hook.id); }}>
-                          Test
-                        </Button>
-                        <ActionIcon variant="subtle" color="danger" onClick={(event) => { event.stopPropagation(); void remove(hook.id); }}>
-                          <IconTrash size={16} />
-                        </ActionIcon>
-                      </Group>
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Card>
+    <PageStack>
+      {error ? <LoadError message={error} onRetry={reload} /> : null}
+      <Panel>
+        <PanelHead title="Webhooks">
+          <Button variant="primary" onClick={() => form.show(null)}>
+            New webhook
+          </Button>
+        </PanelHead>
+        {items ? (
+          <DataTable
+            items={items}
+            rowKey={(item) => item.id}
+            main={(item) => ({
+              title: item.name,
+              sub: `${formatLabels[item.format] ?? item.format} to ${parseURL(item.url)?.host ?? item.url}`,
+              icon: (
+                <IconTile>
+                  <IconWebhook />
+                </IconTile>
+              ),
+              onClick: () => form.show(item)
+            })}
+            columns={columns}
+            actions={(item) => (
+              <RowMenu
+                label={`Actions for ${item.name}`}
+                entries={[
+                  { label: "Edit", icon: <IconPencil />, onSelect: () => form.show(item) },
+                  { label: "Send test", icon: <IconSend />, disabled: busy, onSelect: () => void send(item) },
+                  { label: "Replace secret", icon: <IconKey />, onSelect: () => rotation.show(item) },
+                  {
+                    label: item.active ? "Pause" : "Resume",
+                    icon: item.active ? <IconPlayerPause /> : <IconPlayerPlay />,
+                    onSelect: () => void toggle(item)
+                  },
+                  "line",
+                  { label: "Delete", icon: <IconTrash />, danger: true, onSelect: () => deletion.show(item) }
+                ]}
+              />
+            )}
+            empty="Webhooks send logins, changes and alerts to a chat or another program."
+          />
+        ) : error ? null : (
+          <LoadingRows />
         )}
+      </Panel>
 
-        <Drawer opened={drawerOpen} onClose={() => setDrawerOpen(false)} title={editing ? `Edit webhook — ${editing.name}` : "New webhook"} size="lg" position="right">
-          <Stack gap="md">
-            {createdSecret ? (
-              <Alert color="warning" variant="light">
-                Save this secret now. It is shown only once.
-                <Code block>{createdSecret}</Code>
-              </Alert>
-            ) : null}
-            <TextInput label="Name" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
-            <TextInput label="URL" value={url} onChange={(event) => setURL(event.currentTarget.value)} required placeholder="https://hooks.slack.com/..." />
-            <Select label="Format" data={FORMATS} value={format} onChange={(value) => setFormat(value || "generic")} />
-            <MultiSelect label="Event types" data={EVENT_TYPES} value={eventTypes} onChange={setEventTypes} searchable />
-            <Switch label="Active" checked={active} onChange={(event) => setActive(event.currentTarget.checked)} />
-            {editing ? (
-              <Group justify="space-between">
-                <Button variant="light" onClick={() => void test(editing.id)}>Send test</Button>
-                <Button variant="light" color="warning" onClick={() => void rotateSecret()}>Rotate secret</Button>
-              </Group>
-            ) : null}
-            <Group justify="flex-end">
-              <Button variant="default" onClick={() => setDrawerOpen(false)}>Cancel</Button>
-              <Button onClick={() => void save()} loading={saving}>{editing ? "Save changes" : "Create"}</Button>
-            </Group>
-          </Stack>
-        </Drawer>
-      </Stack>
-    </AdminOnly>
+      <Drawer
+        open={form.open}
+        onClose={form.close}
+        title={form.item?.name ?? "New webhook"}
+        footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel={form.item ? "Save" : "Create"} />}
+      >
+        <WebhookForm key={form.item?.id ?? "new"} id={FORM} item={form.item} onSubmit={(payload) => void save(payload)} />
+        {form.item ? <DeliveryFacts item={form.item} /> : null}
+      </Drawer>
+
+      <Dialog
+        open={secret.open}
+        onClose={secret.close}
+        title={`Secret for ${secret.item?.name}`}
+        footer={
+          <Button variant="primary" onClick={secret.close}>
+            Done
+          </Button>
+        }
+      >
+        <div className={styles.result}>
+          <p>Copy it now, it is not shown again. The receiver checks the header X-Portlyn-Signature with it.</p>
+          <CopyLine value={secret.item?.value ?? ""} label="Copy secret" />
+        </div>
+      </Dialog>
+
+      <Dialog open={test.open} onClose={test.close} title={`Test of ${test.item?.name}`} footer={<Button onClick={test.close}>Close</Button>}>
+        {test.item?.result.ok ? (
+          <Status tone="ok">Delivered, the receiver answered with HTTP {test.item.result.status}</Status>
+        ) : test.item?.result.status ? (
+          <Notice>The receiver answered with HTTP {test.item.result.status}.</Notice>
+        ) : (
+          <Notice>{test.item?.result.error || "The receiver did not answer."}</Notice>
+        )}
+      </Dialog>
+
+      <ConfirmDialog
+        open={rotation.open}
+        onClose={rotation.close}
+        onConfirm={() => void rotate()}
+        title={`Replace the secret of ${rotation.item?.name}?`}
+        confirmLabel="Replace"
+        busy={busy}
+      >
+        <p>The old secret stops working at once.</p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={deletion.open}
+        onClose={deletion.close}
+        onConfirm={() => void remove()}
+        title={`Delete ${deletion.item?.name}?`}
+        busy={busy}
+      />
+    </PageStack>
   );
 }
