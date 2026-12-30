@@ -1,12 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { ADMIN_EMAIL, ADMIN_PASSWORD, liveOnly, liveReason, signInExpectingSuccess } from "./helpers";
+import { ADMIN_EMAIL, ADMIN_PASSWORD, liveOnly, liveReason, signIn, signInExpectingSuccess, typeCode } from "./helpers";
 import { unusedTotp } from "./totp";
 
 test.describe.configure({ mode: "serial" });
 
+const setupButton = (page: Page) => page.getByRole("button", { name: "Set up authenticator" });
+const turnOffButton = (page: Page) => page.getByRole("button", { name: "Turn off", exact: true });
+
 async function startSetupAndReadSecret(page: Page): Promise<string> {
-  await page.getByRole("button", { name: "Set up authenticator" }).click();
+  await setupButton(page).click();
   const secret = page.locator("code").filter({ hasText: /^[A-Z2-7]{16,}$/ });
   await expect(secret).toBeVisible({ timeout: 15_000 });
   return (await secret.innerText()).trim();
@@ -14,15 +17,15 @@ async function startSetupAndReadSecret(page: Page): Promise<string> {
 
 async function disableMfa(page: Page, secret: string, used: Set<string>) {
   await page.goto("/security");
-  const field = page.getByLabel("Current code");
-  const setup = page.getByRole("button", { name: "Set up authenticator" });
-  await expect(field.or(setup)).toBeVisible({ timeout: 10_000 });
-  if (!(await field.isVisible())) {
+  await expect(turnOffButton(page).or(setupButton(page))).toBeVisible({ timeout: 10_000 });
+  if (!(await turnOffButton(page).isVisible())) {
     return;
   }
-  await field.fill(await unusedTotp(secret, used));
-  await page.getByRole("button", { name: "Disable MFA" }).click();
-  await expect(page.getByText("disabled", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await turnOffButton(page).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByLabel("Current code").fill(await unusedTotp(secret, used));
+  await dialog.getByRole("button", { name: "Turn off", exact: true }).click();
+  await expect(setupButton(page)).toBeVisible({ timeout: 15_000 });
 }
 
 test.describe("totp second factor", () => {
@@ -34,30 +37,25 @@ test.describe("totp second factor", () => {
 
     await signInExpectingSuccess(page);
     await page.goto("/security");
-    await expect(page.getByText("Authenticator app (TOTP)")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Authenticator app" })).toBeVisible();
 
     const secret = await startSetupAndReadSecret(page);
     expect(secret).toMatch(/^[A-Z2-7]+$/);
 
     try {
-      await page.getByLabel("Code", { exact: true }).fill(await unusedTotp(secret, used));
-      await page.getByRole("button", { name: "Enable", exact: true }).click();
-      await expect(page.getByText("enabled", { exact: true })).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByText(/store these now/i)).toBeVisible();
+      await typeCode(page, await unusedTotp(secret, used));
+      await expect(page.getByText(/save these now/i)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("list", { name: "Recovery codes" }).getByRole("listitem")).not.toHaveCount(0);
+      await page.getByRole("button", { name: "Done", exact: true }).click();
+      await expect(turnOffButton(page)).toBeVisible();
 
       await page.context().clearCookies();
-      await page.goto("/login");
-      await page.getByLabel("Email", { exact: true }).fill(ADMIN_EMAIL);
-      await page.getByLabel("Password", { exact: true }).fill(ADMIN_PASSWORD);
-      await page.getByRole("button", { name: "Login", exact: true }).click();
+      await signIn(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+      await expect(page.getByRole("heading", { name: "Enter your code" })).toBeVisible({ timeout: 15_000 });
+      await expect(page).toHaveURL(/\/login/);
 
-      await expect(page.getByText(/6-digit code from your authenticator/i)).toBeVisible({ timeout: 15_000 });
-
-      const code = await unusedTotp(secret, used);
-      for (let i = 0; i < code.length; i++) {
-        await page.locator("input[inputmode='numeric']").nth(i).fill(code[i]);
-      }
-      await expect(page).toHaveURL(/\/services/, { timeout: 15_000 });
+      await typeCode(page, await unusedTotp(secret, used));
+      await expect(page).toHaveURL(/\/overview/, { timeout: 15_000 });
     } finally {
       await disableMfa(page, secret, used).catch((err) => console.warn("mfa cleanup failed:", err));
     }
@@ -72,9 +70,12 @@ test.describe("totp second factor", () => {
     const secret = await startSetupAndReadSecret(page);
 
     try {
-      await page.getByLabel("Code", { exact: true }).fill("000000");
-      await page.getByRole("button", { name: "Enable", exact: true }).click();
-      await expect(page.getByText("enabled", { exact: true })).toHaveCount(0);
+      await typeCode(page, "000000");
+      await expect(page.getByText("This code is not valid.")).toBeVisible({ timeout: 15_000 });
+      await page.reload();
+      await expect(page).toHaveURL(/\/security/);
+      await expect(setupButton(page)).toBeVisible({ timeout: 15_000 });
+      await expect(turnOffButton(page)).toHaveCount(0);
     } finally {
       await disableMfa(page, secret, used).catch(() => undefined);
     }

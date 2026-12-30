@@ -12,7 +12,7 @@ export const liveReason = "set PORTLYN_E2E_LIVE=1 to run against a live instance
 export async function fillLoginForm(page: Page, email: string, password: string) {
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Login", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
 export async function signIn(page: Page, email = ADMIN_EMAIL, password = ADMIN_PASSWORD) {
@@ -22,22 +22,30 @@ export async function signIn(page: Page, email = ADMIN_EMAIL, password = ADMIN_P
 
 export async function signInExpectingSuccess(page: Page) {
   await signIn(page);
-  await expect(page).toHaveURL(/\/services/, { timeout: 15_000 });
-  await dismissSetupWizard(page);
+  await expect(page).toHaveURL(/\/overview/, { timeout: 15_000 });
+  await skipSetup(page);
 }
 
-export function setupWizardTitle(page: Page) {
-  return page.getByText("Finish setting up Portlyn");
+/** Codes are typed key by key, the form sends itself after the last one. */
+export async function typeCode(page: Page, code: string) {
+  await page.getByRole("textbox", { name: "Code", exact: true }).click();
+  await page.keyboard.type(code);
 }
 
-export async function dismissSetupWizard(page: Page) {
-  const wizard = setupWizardTitle(page);
-  if (!(await wizard.isVisible().catch(() => false))) {
-    return;
-  }
+export function mainNavigation(page: Page) {
+  return page.getByRole("navigation", { name: "Main" });
+}
+
+export function setupHeading(page: Page) {
+  return page.getByRole("heading", { name: /^(Set up your account|Add a second factor|Add your domain)$/ });
+}
+
+export async function skipSetup(page: Page) {
+  const setup = setupHeading(page);
+  await expect(setup.or(mainNavigation(page))).toBeVisible({ timeout: 15_000 });
   const skip = page.getByRole("button", { name: "Skip for now" });
-  if (await skip.isVisible().catch(() => false)) {
+  if (await skip.isVisible()) {
     await skip.click();
-    await expect(wizard).toBeHidden({ timeout: 15_000 });
   }
+  await expect(mainNavigation(page)).toBeVisible({ timeout: 15_000 });
 }

@@ -32,7 +32,7 @@ Without `PORTLYN_E2E_LIVE` only the tests that work against a bare frontend run.
 ## State
 
 The suite changes the admin password on first run: `portlyn init` writes an
-initial password and the setup wizard forces a new one. `e2e/global-setup.ts`
+initial password and the first setup asks for a new one. `e2e/global-setup.ts`
 does that once and every test then logs in with `PORTLYN_TEST_ADMIN_PASSWORD_AFTER_SETUP`.
 Start from a fresh data directory if a run leaves the instance half configured.
 

@@ -8,12 +8,14 @@ const DOMAIN = "e2e-suite.example.test";
 
 async function createDomainIfMissing(page: Page) {
   await page.goto("/domains");
+  const newDomain = page.getByRole("button", { name: "New domain" });
+  await expect(newDomain).toBeEnabled({ timeout: 15_000 });
   if (await page.getByText(DOMAIN).isVisible().catch(() => false)) {
     return;
   }
-  await page.getByRole("button", { name: "New Domain" }).click();
-  await page.getByLabel("Hostname").fill(DOMAIN);
-  await page.getByRole("button", { name: "Create Domain" }).click();
+  await newDomain.click();
+  await page.getByLabel("Domain", { exact: true }).fill(DOMAIN);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByText(DOMAIN)).toBeVisible({ timeout: 15_000 });
 }
 
@@ -33,14 +35,15 @@ test.describe("domains and routing", () => {
     await signInExpectingSuccess(page);
     await createDomainIfMissing(page);
 
-    await page.getByRole("button", { name: `Edit ${DOMAIN}` }).click();
-    await page.getByLabel("IP allowlist").fill("203.0.113.0/24");
-    await page.getByRole("button", { name: "Save Changes" }).click();
-    await expect(page.getByRole("button", { name: "Save Changes" })).toHaveCount(0, { timeout: 15_000 });
+    await page.getByRole("button", { name: DOMAIN, exact: true }).click();
+    await page.getByLabel("Allowed networks").fill("203.0.113.0/24");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0, { timeout: 15_000 });
 
     await page.reload();
-    await page.getByRole("button", { name: `Edit ${DOMAIN}` }).click();
-    await expect(page.getByLabel("IP allowlist")).toHaveValue("203.0.113.0/24");
+    await page.getByRole("button", { name: DOMAIN, exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Remove 203.0.113.0/24", exact: true })).toBeVisible();
   });
 
   test("opens the service wizard once a domain exists", async ({ page }) => {
@@ -59,7 +62,8 @@ test.describe("domains and routing", () => {
     await signInExpectingSuccess(page);
     await createDomainIfMissing(page);
 
-    await page.getByRole("button", { name: `Delete ${DOMAIN}` }).click();
+    await page.getByRole("button", { name: `Actions for ${DOMAIN}` }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByText(DOMAIN)).toHaveCount(0, { timeout: 15_000 });
   });
