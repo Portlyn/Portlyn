@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"portlyn/internal/domain"
 )
@@ -589,6 +590,17 @@ func (m *Manager) applyPeersLocked(ctx context.Context) {
 	}
 	m.server.SetForwardRules(rules)
 	_ = m.server.ApplyPeerSpecs(specs)
+}
+
+// PeerHandshakes returns when each public key last completed a handshake.
+func (m *Manager) PeerHandshakes() map[string]time.Time {
+	m.mu.Lock()
+	server := m.server
+	m.mu.Unlock()
+	if server == nil {
+		return nil
+	}
+	return server.PeerHandshakes()
 }
 
 func (m *Manager) ApplyPeers(ctx context.Context) error {
