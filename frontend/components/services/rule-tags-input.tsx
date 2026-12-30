@@ -17,7 +17,7 @@ export function RuleTagsInput({
   isNegative
 }: {
   label: string;
-  description: string;
+  description?: string;
   emptyPlaceholder: string;
   value: string[];
   onChange: (next: string[]) => void;
