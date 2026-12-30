@@ -472,7 +472,7 @@ func (m *Manager) Handler() http.Handler {
 			case domain.AccessRuleDeny:
 				outcome = "denied"
 				reason = "access_rule_deny"
-				writeAccessDenied(writer, r)
+				refuse(writer, r, http.StatusForbidden, "forbidden", "access denied", visitorPage{Title: "Access denied", Text: "You are not allowed to open this page."})
 				return
 			case domain.AccessRuleAuthenticate:
 				if route.EffectivePolicy.AccessMode == "" || route.EffectivePolicy.AccessMode == domain.AccessModePublic {
@@ -483,7 +483,11 @@ func (m *Manager) Handler() http.Handler {
 		allowedByRule := matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
 
 		var groupIDs []uint
+		sharedLink := !allowedByRule && m.openedBySharedLink(r, route)
 		if allowedByRule {
+			ok = true
+		} else if sharedLink {
+			user, groupIDs, _, _ = m.authenticateProxyRequest(r)
 			ok = true
 		} else {
 			user, groupIDs, ok = m.authorizeRequest(writer, r, route)
@@ -497,13 +501,13 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 
-		if ok := m.enforceAccessWindows(writer, route); !ok {
+		if ok := m.enforceAccessWindows(writer, r, route); !ok {
 			outcome = "denied"
 			reason = "access_window"
 			return
 		}
 
-		if route.EffectivePolicy.AccessMode == domain.AccessModeRestricted && !allowedByRule {
+		if route.EffectivePolicy.AccessMode == domain.AccessModeRestricted && !allowedByRule && !sharedLink {
 			if !isAllowedByRestrictedPolicy(user, groupIDs, route.EffectivePolicy) {
 				outcome = "denied"
 				reason = "restricted_policy"
@@ -529,7 +533,7 @@ func (m *Manager) Handler() http.Handler {
 		if degraded, degradedReason := m.isTargetDegraded(route.TargetURL); degraded {
 			outcome = "degraded"
 			reason = degradedReason
-			writeProxyError(writer, http.StatusServiceUnavailable, "target_degraded", "target temporarily degraded after repeated upstream failures")
+			refuse(writer, r, http.StatusServiceUnavailable, "target_degraded", "target temporarily degraded after repeated upstream failures", notAnswering(route))
 			return
 		}
 		m.stripPortlynCredentials(r)
@@ -789,15 +793,16 @@ func writeBootstrapAdminHint(w http.ResponseWriter) {
 }
 
 const bootstrapAdminHintHTML = `<!doctype html>
+<html lang="en">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Portlyn</title>
-<style>
-body{background:#0f1117;color:#e6e9ef;font:15px/1.6 system-ui,sans-serif;margin:0;padding:48px 20px}
-main{max-width:620px;margin:0 auto}
-h1{font-size:20px;margin:0 0 18px}
-code{background:#1a1d26;padding:2px 6px;border-radius:4px;font-size:13px}
-pre{background:#1a1d26;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px}
-p{color:#b6bdcc}
+<style>` + visitorPageStyle + `
+main{max-width:560px}
+p{margin-top:16px}
+code,pre{border-radius:6px;background:#212124;font-size:13px}
+code{padding:2px 6px}
+pre{margin:16px 0 0;padding:12px 14px;overflow-x:auto}
 </style>
 <main>
 <h1>Portlyn is running, but the dashboard is not served here.</h1>
@@ -958,33 +963,6 @@ func clientIPFromForwardedChain(header string, trustedCIDRs []string) (netip.Add
 func wantsHTML(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
-
-func writeAccessDenied(w http.ResponseWriter, r *http.Request) {
-	if !wantsHTML(r) {
-		writeProxyError(w, http.StatusForbidden, "forbidden", "access denied")
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusForbidden)
-	_, _ = w.Write([]byte(accessDeniedHTML))
-}
-
-const accessDeniedHTML = `<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>403 Forbidden</title>
-<style>
-body{background:#0f1117;color:#e6e9ef;font:15px/1.6 system-ui,sans-serif;margin:0;padding:48px 20px}
-main{max-width:520px;margin:0 auto}
-h1{font-size:20px;margin:0 0 12px}
-p{color:#b6bdcc}
-</style>
-<main>
-<h1>Access denied</h1>
-<p>You are not allowed to open this page.</p>
-</main>
-`
 
 func expectsTokenAuth(r *http.Request) bool {
 	return strings.TrimSpace(r.Header.Get("Authorization")) != ""

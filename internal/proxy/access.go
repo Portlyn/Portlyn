@@ -131,7 +131,7 @@ func (m *Manager) authenticateProxyRequest(r *http.Request) (*domain.User, []uin
 
 func (m *Manager) redirectToRouteLogin(w http.ResponseWriter, r *http.Request, route Route) {
 	if !domain.LoginAllowedOnHost(route.Service, normalizeHost(r.Host)) {
-		writeProxyError(w, http.StatusForbidden, "login_not_enabled", "login is not enabled for this subdomain")
+		refuse(w, r, http.StatusForbidden, "login_not_enabled", "login is not enabled for this subdomain", visitorPage{Title: "No sign-in at this address"})
 		return
 	}
 	location := m.auth.BuildRouteLoginURL(r.Context(), route.ServiceID, m.requestURL(r))
@@ -153,12 +153,12 @@ func (m *Manager) enforceNetworkRules(w http.ResponseWriter, r *http.Request, ro
 	}
 
 	if matchesAnyPrefix(clientIP, route.BlockPrefixes) {
-		writeProxyError(w, http.StatusForbidden, "forbidden", "client ip is blocked")
+		refuse(w, r, http.StatusForbidden, "forbidden", "client ip is blocked", notFromHere(route, clientIP.String()))
 		return false
 	}
 
 	if len(route.AllowPrefixes) > 0 && !matchesAnyPrefix(clientIP, route.AllowPrefixes) {
-		writeProxyError(w, http.StatusForbidden, "forbidden", "client ip is not allowed")
+		refuse(w, r, http.StatusForbidden, "forbidden", "client ip is not allowed", notFromHere(route, clientIP.String()))
 		return false
 	}
 
@@ -174,7 +174,7 @@ func (m *Manager) enforceNetworkRules(w http.ResponseWriter, r *http.Request, ro
 					m.logger.Warn("reputation decisions unavailable or stale; denying request (fail-closed)",
 						"service_id", route.ServiceID, "host", route.Host)
 				}
-				writeProxyError(w, http.StatusServiceUnavailable, "reputation_unavailable", "reputation cannot be evaluated")
+				refuse(w, r, http.StatusServiceUnavailable, "reputation_unavailable", "reputation cannot be evaluated", notAvailable(route))
 				return false
 			}
 		}
@@ -182,7 +182,7 @@ func (m *Manager) enforceNetworkRules(w http.ResponseWriter, r *http.Request, ro
 			if m.metrics != nil {
 				m.metrics.ObserveReputationBlock()
 			}
-			writeProxyError(w, http.StatusForbidden, "forbidden", "reputation block: "+reason)
+			refuse(w, r, http.StatusForbidden, "forbidden", "reputation block: "+reason, notFromHere(route, clientIP.String()))
 			return false
 		}
 	}
@@ -200,7 +200,7 @@ func (m *Manager) enforceNetworkRules(w http.ResponseWriter, r *http.Request, ro
 					m.logger.Warn("geoip rules configured but database not loaded; denying request (fail-closed)",
 						"service_id", route.ServiceID, "host", route.Host)
 				}
-				writeProxyError(w, http.StatusServiceUnavailable, "geoip_unavailable", "geo restriction cannot be evaluated")
+				refuse(w, r, http.StatusServiceUnavailable, "geoip_unavailable", "geo restriction cannot be evaluated", notAvailable(route))
 				return false
 			}
 		default:
@@ -211,7 +211,7 @@ func (m *Manager) enforceNetworkRules(w http.ResponseWriter, r *http.Request, ro
 			}
 			ok, reason := countryAllowedByRoute(country, route.AllowedCountries, route.BlockedCountries)
 			if !ok {
-				writeProxyError(w, http.StatusForbidden, "forbidden", "geoip: "+reason)
+				refuse(w, r, http.StatusForbidden, "forbidden", "geoip: "+reason, notFromHere(route, clientIP.String()))
 				return false
 			}
 		}
@@ -240,7 +240,7 @@ func countryAllowedByRoute(country string, allowed, blocked []string) (bool, str
 	return false, "country_not_allowed"
 }
 
-func (m *Manager) enforceAccessWindows(w http.ResponseWriter, route Route) bool {
+func (m *Manager) enforceAccessWindows(w http.ResponseWriter, r *http.Request, route Route) bool {
 	if len(route.CompiledWindows) == 0 {
 		return true
 	}
@@ -250,7 +250,7 @@ func (m *Manager) enforceAccessWindows(w http.ResponseWriter, route Route) bool 
 			return true
 		}
 	}
-	writeProxyError(w, http.StatusForbidden, "outside_access_window", "service is outside its configured access window")
+	refuse(w, r, http.StatusForbidden, "outside_access_window", "service is outside its configured access window", closedPage(route, now))
 	return false
 }
 

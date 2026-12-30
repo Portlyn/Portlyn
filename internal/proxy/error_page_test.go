@@ -1,0 +1,50 @@
+package proxy
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRefuseAnswersBrowsersWithAPage(t *testing.T) {
+	serve := func(accept string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept", accept)
+		rec := httptest.NewRecorder()
+		refuse(rec, req, http.StatusForbidden, "forbidden", "client ip is blocked", notFromHere(Route{ServiceName: "<b>Photos</b>"}, "203.0.113.5"))
+		return rec
+	}
+	page := serve("text/html,*/*")
+	if page.Code != http.StatusForbidden || !strings.Contains(page.Body.String(), "&lt;b&gt;Photos&lt;/b&gt; is not available from here") || !strings.Contains(page.Body.String(), "203.0.113.5") {
+		t.Fatalf("unexpected page %d: %s", page.Code, page.Body.String())
+	}
+	if api := serve("*/*"); api.Code != http.StatusForbidden || !strings.Contains(api.Body.String(), `"code":"forbidden"`) {
+		t.Fatalf("unexpected answer for clients %d: %s", api.Code, api.Body.String())
+	}
+}
+
+func TestClosedPageNamesTheNextOpening(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip(err)
+	}
+	route := Route{ServiceName: "Notes", CompiledWindows: []compiledAccessWindow{{
+		Weekdays:     map[time.Weekday]struct{}{time.Monday: {}, time.Friday: {}},
+		StartMinutes: 7*60 + 30,
+		EndMinutes:   18 * 60,
+		Location:     berlin,
+	}}}
+	cases := map[string]string{
+		"2027-01-01T05:00:00Z": "Opens at 07:30 CET",
+		"2027-01-01T20:00:00Z": "Opens Monday at 07:30 CET",
+		"2027-01-04T18:00:00Z": "Opens Friday at 07:30 CET",
+	}
+	for raw, want := range cases {
+		now, _ := time.Parse(time.RFC3339, raw)
+		if got := closedPage(route, now).Text; got != want {
+			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
+	}
+}

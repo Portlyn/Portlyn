@@ -44,29 +44,40 @@ func (s *Service) IssueMagicLink(ctx context.Context, serviceID uint, ttl time.D
 	return &MagicLinkIssueResult{Token: token, ExpiresAt: expires}, nil
 }
 
+// CheckMagicLink tells whether a link still works, without using it up.
+func (s *Service) CheckMagicLink(ctx context.Context, serviceID uint, token, remoteAddr string) error {
+	_, err := s.usableMagicLink(ctx, serviceID, token, remoteAddr)
+	return err
+}
+
 func (s *Service) ConsumeMagicLink(ctx context.Context, serviceID uint, token, remoteAddr string) error {
-	if serviceID == 0 || strings.TrimSpace(token) == "" {
-		return ErrInvalidToken
+	item, err := s.usableMagicLink(ctx, serviceID, token, remoteAddr)
+	if err != nil {
+		return err
 	}
-	if s.isRateLimited(ctx, "magic-consume:"+rateLimitRemoteAddr(remoteAddr), time.Now().UTC()) {
-		return ErrRateLimited
+	return s.loginTokens.MarkUsed(ctx, item.ID, time.Now().UTC())
+}
+
+func (s *Service) usableMagicLink(ctx context.Context, serviceID uint, token, remoteAddr string) (*domain.LoginToken, error) {
+	if serviceID == 0 || strings.TrimSpace(token) == "" {
+		return nil, ErrInvalidToken
+	}
+	now := time.Now().UTC()
+	if s.isRateLimited(ctx, "magic-consume:"+rateLimitRemoteAddr(remoteAddr), now) {
+		return nil, ErrRateLimited
 	}
 	item, err := s.loginTokens.GetMagicLink(ctx, serviceID, token)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return ErrInvalidToken
+			return nil, ErrInvalidToken
 		}
-		return err
+		return nil, err
 	}
-	now := time.Now().UTC()
 	if item.UsedAt != nil {
-		return fmt.Errorf("magic link already used")
+		return nil, fmt.Errorf("magic link already used")
 	}
 	if item.ExpiresAt.Before(now) {
-		return fmt.Errorf("magic link expired")
+		return nil, fmt.Errorf("magic link expired")
 	}
-	if err := s.loginTokens.MarkUsed(ctx, item.ID, now); err != nil {
-		return err
-	}
-	return nil
+	return item, nil
 }

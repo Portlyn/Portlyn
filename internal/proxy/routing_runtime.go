@@ -165,7 +165,7 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		m.recordTargetFailure(config.TargetURL, err)
-		writeProxyError(w, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed")
+		refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", visitorPage{Title: config.ServiceName + " is not answering", Text: "Try again in a few minutes.", Retry: true})
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		if resp.StatusCode >= http.StatusBadGateway {
