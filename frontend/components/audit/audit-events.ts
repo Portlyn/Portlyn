@@ -11,7 +11,7 @@ interface Resource {
 
 export const resources: Record<string, Resource> = {
   service: { label: "service", detail: "/services/detail?id=" },
-  service_group: { label: "service group", detail: "/service-groups/detail?id=" },
+  service_group: { label: "service group", list: "/service-groups" },
   port_forward: { label: "port", list: "/ports" },
   domain: { label: "domain", list: "/domains" },
   certificate: { label: "certificate", list: "/certificates" },

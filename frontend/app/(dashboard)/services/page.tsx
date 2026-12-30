@@ -1,266 +1,202 @@
 "use client";
 
-import { Badge, Button, Card, Drawer, Group, Paper, Select, SimpleGrid, Skeleton, Stack, Text, TextInput } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
-import { useDisclosure } from "@mantine/hooks";
-import { useEffect, useMemo, useState } from "react";
+import { IconExternalLink, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 
-import { ConfirmDialog } from "@/components/confirm-dialog";
-import { EmptyState } from "@/components/empty-state";
-import { ErrorState } from "@/components/error-state";
 import { useAuth } from "@/components/providers";
-import { ServiceTable } from "@/components/services/service-table";
-import { ServiceWizard } from "@/components/services/service-wizard";
-import { PageHeader } from "@/components/layout/page-header";
-import { accessMethodLabel, buildServiceRequestPayload, legacyAuthPolicyFromAccessMode } from "@/lib/access-control";
-import { apiFetch, ApiError } from "@/lib/api";
-import { serviceHostname } from "@/lib/service-host";
-import type { AccessMode, Domain, Group as UserGroup, Node as PortlynNode, Service, ServiceGroup, ServicePayload } from "@/lib/types";
+import { NewServiceForm } from "@/components/services/new-service-form";
+import { answerProblem, serviceState, splitTarget } from "@/components/services/service-state";
+import { ViewerServices } from "@/components/services/viewer-services";
+import { AppIcon } from "@/components/ui/app-icon";
+import { Button, LinkButton } from "@/components/ui/button";
+import { ConfirmDialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
+import { Empty, LoadingRows } from "@/components/ui/empty";
+import { SearchInput } from "@/components/ui/field";
+import { RowMenu } from "@/components/ui/menu";
+import { LoadError } from "@/components/ui/notice";
+import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
+import { Status } from "@/components/ui/status";
+import { type Column, DataTable } from "@/components/ui/table";
+import { apiFetch } from "@/lib/api";
+import { effectiveSource, whoText } from "@/lib/service-access";
+import { serviceHostname, servicePublicURL } from "@/lib/service-host";
+import type { Domain, Group, Node, Service } from "@/lib/types";
+import { useAction } from "@/lib/use-action";
+import { useLayer } from "@/lib/use-layer";
+import { useResource } from "@/lib/use-resource";
+
+const FORM = "new-service-form";
 
 export default function ServicesPage() {
-  const [services, setServices] = useState<Service[]>([]);
-  const [domains, setDomains] = useState<Domain[]>([]);
-  const [groups, setGroups] = useState<UserGroup[]>([]);
-  const [serviceGroups, setServiceGroups] = useState<ServiceGroup[]>([]);
-  const [nodes, setNodes] = useState<PortlynNode[]>([]);
-  const [search, setSearch] = useState("");
-  const [accessMode, setAccessMode] = useState<"all" | AccessMode>("all");
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const [serviceToDelete, setServiceToDelete] = useState<Service | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [opened, { open, close }] = useDisclosure(false);
   const { user } = useAuth();
-  const canManage = user?.role === "admin";
+  return user?.role === "admin" ? <AdminServices /> : <ViewerServices />;
+}
 
-  const openViewerService = (service: Service) => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const domainName = serviceHostname(service);
-    const returnTo = domainName ? `${window.location.protocol}//${domainName}${service.path}` : undefined;
-    const params = new URLSearchParams({ serviceId: String(service.id) });
-    if (returnTo) {
-      params.set("returnTo", returnTo);
-    }
-    window.open(`/route-login?${params.toString()}`, "_blank", "noopener,noreferrer");
-  };
-
-  const loadData = async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const [serviceItems, domainItems, groupItems, serviceGroupItems, nodeItems] = await Promise.all([
-        apiFetch<Service[]>("/api/v1/services"),
-        canManage ? apiFetch<Domain[]>("/api/v1/domains") : Promise.resolve([]),
-        canManage ? apiFetch<UserGroup[]>("/api/v1/groups") : Promise.resolve([]),
-        canManage ? apiFetch<ServiceGroup[]>("/api/v1/service-groups") : Promise.resolve([]),
-        canManage ? apiFetch<PortlynNode[]>("/api/v1/nodes") : Promise.resolve([])
-      ]);
-      setServices(serviceItems);
-      setDomains(domainItems);
-      setGroups(groupItems);
-      setServiceGroups(serviceGroupItems);
-      setNodes(nodeItems);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to load services.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadData();
-  }, [canManage]);
-
-  const filteredServices = useMemo(
+function AdminServices() {
+  const router = useRouter();
+  const { data, error, reload } = useResource(
     () =>
-      services.filter((service) => {
-        const matchesSearch =
-          !search ||
-          [service.name, service.path, service.target_url, serviceHostname(service)].some((value) =>
-            value.toLowerCase().includes(search.toLowerCase())
-          );
-        const matchesPolicy = accessMode === "all" || (service.effective_access_mode || service.access_mode) === accessMode;
-        return matchesSearch && matchesPolicy;
-      }),
-    [accessMode, search, services]
+      Promise.all([
+        apiFetch<Service[]>("/api/v1/services"),
+        apiFetch<Domain[]>("/api/v1/domains"),
+        apiFetch<Node[]>("/api/v1/nodes"),
+        apiFetch<Group[]>("/api/v1/groups")
+      ]),
+    "Services could not be loaded.",
+    20_000
+  );
+  const [services, domains, nodes, groups] = data ?? [null, [], [], []];
+  const [search, setSearch] = useState("");
+  const create = useLayer<true>();
+  const remove = useLayer<Service>();
+  const { busy, run } = useAction();
+
+  const nodeNames = new Map(nodes.map((node) => [node.id, node.name]));
+  const groupNames = new Map(groups.map((group) => [group.id, group.name]));
+  const place = (service: Service) => (service.node_id ? (nodeNames.get(service.node_id) ?? "Unknown node") : "This server");
+  const access = (service: Service) => {
+    const networks = service.ip_allowlist?.length ?? 0;
+    return `${whoText(effectiveSource(service), groupNames)}${networks ? `, ${networks} ${networks === 1 ? "network" : "networks"}` : ""}`;
+  };
+  const term = search.trim().toLowerCase();
+  const shown = services?.filter((service) =>
+    [service.name, serviceHostname(service), service.target_url, place(service), access(service)].some((text) => text.toLowerCase().includes(term))
   );
 
-  const handleCreate = async (values: ServicePayload) => {
-    setIsSaving(true);
-    try {
-      await apiFetch<Service>("/api/v1/services", {
-        method: "POST",
-        body: JSON.stringify({
-          ...buildServiceRequestPayload(values),
-          auth_policy: legacyAuthPolicyFromAccessMode(values.access_policy)
-        })
-      });
-      notifications.show({ color: "success", message: "Service created" });
-      close();
-      await loadData();
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Unable to create service." });
-    } finally {
-      setIsSaving(false);
+  const columns: Column<Service>[] = [
+    {
+      key: "place",
+      label: "Runs on",
+      width: "minmax(0, 1.2fr)",
+      show: "desktop",
+      render: (service) => {
+        const target = splitTarget(service.target_url);
+        return (
+          <>
+            {place(service)}
+            <span className="muted">
+              , {target.host}
+              {target.port ? `:${target.port}` : ""}
+            </span>
+          </>
+        );
+      }
+    },
+    { key: "access", label: "Access", width: "minmax(0, 1fr)", show: "tablet", render: access },
+    {
+      key: "status",
+      label: "Status",
+      width: "150px",
+      render: (service) => {
+        const state = serviceState(service);
+        return (
+          <Status tone={state.tone} title={state.tone === "bad" ? answerProblem(service.service_status_error) : undefined}>
+            {state.label}
+          </Status>
+        );
+      }
     }
+  ];
+
+  const add = async (payload: Record<string, unknown>) => {
+    await run(async () => {
+      const created = await apiFetch<Service>("/api/v1/services", { method: "POST", body: JSON.stringify(payload) });
+      create.close();
+      router.push(`/services/detail?id=${created.id}`);
+    }, "The service could not be created.");
   };
 
-  const handleToggleEnabled = async (service: Service, enabled: boolean) => {
-    setServices((current) => current.map((item) => (item.id === service.id ? { ...item, enabled } : item)));
-    try {
-      await apiFetch<Service>(`/api/v1/services/${service.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ enabled })
-      });
-      notifications.show({
-        color: "success",
-        message: enabled ? `${service.name} is live again` : `${service.name} no longer answers requests`
-      });
-    } catch (err) {
-      setServices((current) =>
-        current.map((item) => (item.id === service.id ? { ...item, enabled: !enabled } : item))
-      );
-      notifications.show({
-        color: "danger",
-        message: err instanceof ApiError ? err.message : "Unable to change the service."
-      });
-    }
+  const toggle = async (service: Service) => {
+    await run(
+      () => apiFetch(`/api/v1/services/${service.id}`, { method: "PATCH", body: JSON.stringify({ enabled: !service.enabled }) }),
+      "The service could not be changed."
+    );
+    await reload();
   };
 
-  const handleDelete = async () => {
-    if (!serviceToDelete) return;
-    setIsDeleting(true);
-    try {
-      await apiFetch<void>(`/api/v1/services/${serviceToDelete.id}`, { method: "DELETE" });
-      notifications.show({ color: "success", message: "Service deleted" });
-      setServiceToDelete(null);
-      await loadData();
-    } catch (err) {
-      notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : "Unable to delete service." });
-    } finally {
-      setIsDeleting(false);
+  const confirmRemove = async () => {
+    if (await run(() => apiFetch(`/api/v1/services/${remove.item?.id}`, { method: "DELETE" }), "The service could not be deleted.")) {
+      remove.close();
+      await reload();
     }
   };
-
-  const filters = (
-    <Group grow align="end">
-      <TextInput placeholder="Search" value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
-      <Select
-        data={[
-          { value: "all", label: "All access modes" },
-          { value: "public", label: "public" },
-          { value: "authenticated", label: "authenticated" },
-          { value: "restricted", label: "restricted" }
-        ]}
-        value={accessMode}
-        onChange={(value) => setAccessMode((value || "all") as "all" | AccessMode)}
-      />
-    </Group>
-  );
 
   return (
-    <Stack gap="lg">
-      {canManage ? (
-        <PageHeader
-          action={<Button onClick={open} disabled={domains.length === 0 && !isLoading}>New Service</Button>}
-        >
-          {filters}
-        </PageHeader>
-      ) : (
-        <PageHeader>{filters}</PageHeader>
-      )}
-
-      {error ? <ErrorState title="Failed to load services" message={error} onRetry={() => void loadData()} /> : null}
-
-      {isLoading ? (
-        <Stack gap="sm">
-          <Skeleton height={54} />
-          <Skeleton height={54} />
-          <Skeleton height={54} />
-        </Stack>
-      ) : filteredServices.length === 0 ? (
-        <EmptyState title={services.length === 0 ? "No services found" : "No matching services"} description={services.length === 0 ? (canManage ? "Create a service." : "No applications are available for this account.") : "Adjust the filters."} />
-      ) : (
-        canManage ? (
-          <Paper withBorder radius="md" p="sm">
-            <ServiceTable
-              services={filteredServices}
-              canManage={canManage}
-              onDelete={setServiceToDelete}
-              onToggleEnabled={handleToggleEnabled}
-            />
-          </Paper>
+    <PageStack>
+      {error ? <LoadError message={error} onRetry={reload} /> : null}
+      <Panel>
+        <PanelHead title="Services">
+          {services?.length ? <SearchInput value={search} onChange={setSearch} label="Search services" /> : null}
+          {domains.length > 0 ? (
+            <Button variant="primary" onClick={() => create.show(true)}>
+              New service
+            </Button>
+          ) : null}
+        </PanelHead>
+        {!shown ? (
+          error ? null : (
+            <LoadingRows rows={6} />
+          )
+        ) : domains.length === 0 ? (
+          <Empty title="Add a domain first">
+            Services get an address under your own domain.
+            <LinkButton href="/domains" variant="primary">
+              Domains
+            </LinkButton>
+          </Empty>
         ) : (
-          <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }}>
-            {filteredServices.map((service) => (
-              <Card key={service.id} withBorder radius="md" padding="lg">
-                <Stack gap="md" h="100%">
-                  <div>
-                    <Group justify="space-between" align="flex-start">
-                      <div>
-                        <Text fw={600}>{service.name}</Text>
-                        <Text size="sm" c="dimmed">
-                          {serviceHostname(service)}{service.path}
-                        </Text>
-                      </div>
-                      <Badge color="gray">
-                        {service.effective_access_mode || service.access_mode}
-                      </Badge>
-                    </Group>
-                  </div>
+          <DataTable
+            items={shown}
+            rowKey={(service) => service.id}
+            main={(service) => ({
+              title: service.name,
+              sub: `${serviceHostname(service)}${service.path === "/" ? "" : service.path}`,
+              icon: <AppIcon hints={[service.name, serviceHostname(service)]} />,
+              href: `/services/detail?id=${service.id}`
+            })}
+            columns={columns}
+            actions={(service) => {
+              const url = servicePublicURL(service);
+              return (
+                <RowMenu
+                  label={`Actions for ${service.name}`}
+                  entries={[
+                    url ? { label: "Open", icon: <IconExternalLink />, href: url, external: true } : null,
+                    {
+                      label: service.enabled ? "Pause" : "Resume",
+                      icon: service.enabled ? <IconPlayerPause /> : <IconPlayerPlay />,
+                      onSelect: () => void toggle(service)
+                    },
+                    "line",
+                    { label: "Delete", icon: <IconTrash />, danger: true, onSelect: () => remove.show(service) }
+                  ]}
+                />
+              );
+            }}
+            empty={term ? "No service matches." : "No services yet."}
+          />
+        )}
+      </Panel>
 
-                  <Group gap="xs">
-                    <Badge color="brand">
-                      {accessMethodLabel(service.effective_access_method || service.access_method)}
-                    </Badge>
-                    {service.inherited_from_group && !service.service_overrides_group ? (
-                      <Badge color="gray">
-                        {service.inherited_from_group.name}
-                      </Badge>
-                    ) : null}
-                  </Group>
-
-                  {service.access_message ? (
-                    <Text size="sm" c="dimmed">{service.access_message}</Text>
-                  ) : (
-                    <Text size="sm" c="dimmed">Open this application in a new tab.</Text>
-                  )}
-
-                  <Group justify="flex-end" mt="auto">
-                    <Button onClick={() => openViewerService(service)}>
-                      Open
-                    </Button>
-                  </Group>
-                </Stack>
-              </Card>
-            ))}
-          </SimpleGrid>
-        )
-      )}
-
-      <Drawer opened={opened} onClose={close} title="Create service" position="right" size="xl">
-        <ServiceWizard
-          domains={domains}
-          groups={groups}
-          serviceGroups={serviceGroups}
-          nodes={nodes}
-          onSubmit={handleCreate}
-          onCancel={close}
-          isLoading={isSaving}
-        />
+      <Drawer
+        open={create.open}
+        onClose={create.close}
+        title="New service"
+        footer={<DrawerButtons form={FORM} busy={busy} onCancel={create.close} submitLabel="Create" />}
+      >
+        <NewServiceForm id={FORM} domains={domains} nodes={nodes} groups={groups} onSubmit={(payload) => void add(payload)} />
       </Drawer>
 
       <ConfirmDialog
-        isOpen={Boolean(serviceToDelete)}
-        onClose={() => setServiceToDelete(null)}
-        onConfirm={handleDelete}
-        title="Delete service?"
-        description={`This removes ${serviceToDelete?.name || "this service"}.`}
-        isLoading={isDeleting}
-      />
-    </Stack>
+        open={remove.open}
+        onClose={remove.close}
+        onConfirm={() => void confirmRemove()}
+        title={`Delete ${remove.item?.name}?`}
+        busy={busy}
+      >
+        <p>{remove.item ? `${serviceHostname(remove.item)} stops working right away.` : null}</p>
+      </ConfirmDialog>
+    </PageStack>
   );
 }

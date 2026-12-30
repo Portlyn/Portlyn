@@ -39,6 +39,7 @@ export function LogList<T>({
   selected,
   onSelect,
   detail,
+  stacked,
   empty
 }: {
   items: T[];
@@ -49,6 +50,8 @@ export function LogList<T>({
   selected: T | null;
   onSelect: (item: T | null) => void;
   detail: (item: T) => LogDetail;
+  /** Always explains an entry below its line, for lists without room at the side. */
+  stacked?: boolean;
   empty: ReactNode;
 }) {
   if (items.length === 0) {
@@ -67,7 +70,7 @@ export function LogList<T>({
   let lastDay = formatDay(new Date().toISOString());
 
   return (
-    <div className={cx(styles.split, shown && styles.open)}>
+    <div className={cx(styles.split, shown && !stacked && styles.open, stacked && styles.stacked)}>
       <div className={styles.lines} style={template}>
         {items.map((item) => {
           const key = rowKey(item);
@@ -104,7 +107,7 @@ export function LogList<T>({
           );
         })}
       </div>
-      {shown ? (
+      {shown && !stacked ? (
         <aside className={styles.side} aria-label={shown.title}>
           <div className={styles.sticky}>
             <div className={styles.sideHead}>

@@ -1,0 +1,161 @@
+import type { AccessMethod, AccessMethodConfig, AccessMode, AccessPolicy, AuthPolicy, Service, ServiceGroup, UserRole } from "@/lib/types";
+
+export type Who = "public" | "account" | "members" | "pin" | "email" | "inherit";
+
+/** What services and service groups have in common. */
+export interface AccessSource {
+  mode: AccessMode;
+  roles: UserRole[];
+  groups: number[];
+  method: AccessMethod | undefined;
+  config: AccessMethodConfig | undefined;
+}
+
+export interface AccessDraft {
+  who: Who;
+  /** Only sign-ins through the identity provider count. */
+  sso: boolean;
+  /** "role:admin" or "group:3" */
+  members: string[];
+  pin: string;
+  hint: string;
+  /** Addresses, or a single domain. */
+  emails: string[];
+}
+
+export function sourceOfService(service: Partial<Service>): AccessSource {
+  return {
+    mode: service.access_mode ?? "authenticated",
+    roles: service.allowed_roles ?? [],
+    groups: service.allowed_groups ?? [],
+    method: service.access_method,
+    config: service.access_method_config
+  };
+}
+
+export function sourceOfGroup(group: Partial<ServiceGroup>): AccessSource {
+  return {
+    mode: group.default_access_policy?.access_mode ?? "authenticated",
+    roles: group.default_access_policy?.allowed_roles ?? [],
+    groups: group.default_access_policy?.allowed_groups ?? [],
+    method: group.access_method,
+    config: group.access_method_config
+  };
+}
+
+export function whoOf(source: Pick<AccessSource, "mode" | "method">): Exclude<Who, "inherit"> {
+  if (source.method === "pin") return "pin";
+  if (source.method === "email_code") return "email";
+  if (source.mode === "public" && source.method !== "oidc_only") return "public";
+  return source.mode === "restricted" ? "members" : "account";
+}
+
+export function draftOf(source: AccessSource, inherit = false): AccessDraft {
+  const emails = source.config?.allowed_emails ?? [];
+  const domain = source.config?.allowed_email_domain;
+  return {
+    who: inherit ? "inherit" : whoOf(source),
+    sso: source.method === "oidc_only",
+    members: [...source.roles.map((role) => `role:${role}`), ...source.groups.map((id) => `group:${id}`)],
+    pin: "",
+    hint: source.config?.hint ?? "",
+    emails: emails.length > 0 ? emails : domain ? [domain] : []
+  };
+}
+
+function policyOf(draft: AccessDraft): AccessPolicy {
+  const restricted = draft.who === "members";
+  return {
+    access_mode: draft.who === "public" ? "public" : restricted ? "restricted" : "authenticated",
+    allowed_roles: restricted
+      ? draft.members.filter((entry) => entry.startsWith("role:")).map((entry) => entry.slice(5) as UserRole)
+      : [],
+    allowed_groups: restricted ? draft.members.filter((entry) => entry.startsWith("group:")).map((entry) => Number(entry.slice(6))) : [],
+    allowed_service_groups: []
+  };
+}
+
+function methodOf(draft: AccessDraft): AccessMethod {
+  if (draft.who === "pin") return "pin";
+  if (draft.who === "email") return "email_code";
+  if (draft.who === "inherit") return "";
+  return draft.sso && draft.who !== "public" ? "oidc_only" : "session";
+}
+
+function configOf(draft: AccessDraft): AccessMethodConfig {
+  const hint = draft.hint.trim() ? { hint: draft.hint.trim() } : {};
+  if (draft.who === "pin") {
+    return { ...hint, ...(draft.pin.trim() ? { pin: draft.pin.trim() } : {}) };
+  }
+  if (draft.who === "email") {
+    const [first] = draft.emails;
+    if (first && !first.includes("@")) return { ...hint, allowed_email_domain: first };
+    return { ...hint, ...(first ? { allowed_emails: draft.emails } : {}) };
+  }
+  return {};
+}
+
+export interface AccessPayload {
+  policy: AccessPolicy;
+  method: AccessMethod;
+  config: AccessMethodConfig;
+}
+
+export function accessPayload(draft: AccessDraft): AccessPayload {
+  return { policy: policyOf(draft), method: methodOf(draft), config: configOf(draft) };
+}
+
+/** Older clients of the API still read this field. */
+export function authPolicyOf(policy: AccessPolicy): AuthPolicy {
+  if (policy.access_mode === "public") return "public";
+  const adminsOnly = policy.access_mode === "restricted" && policy.allowed_groups.length === 0 && policy.allowed_roles.join() === "admin";
+  return adminsOnly ? "admin_only" : "authenticated";
+}
+
+export function accessProblem(draft: AccessDraft, pinExists: boolean): Partial<Record<"members" | "pin" | "emails", string>> {
+  if (draft.who === "members" && draft.members.length === 0) return { members: "Choose at least one" };
+  if (draft.who === "pin") {
+    const length = draft.pin.trim().length;
+    if (length === 0 && !pinExists) return { pin: "Set a PIN" };
+    if (length > 0 && length < 4) return { pin: "At least 4 characters" };
+  }
+  if (draft.who === "email" && draft.emails.some((entry) => !entry.includes("@")) && draft.emails.length > 1) {
+    return { emails: "Either addresses or one domain" };
+  }
+  return {};
+}
+
+function memberNames(source: Pick<AccessSource, "roles" | "groups">, groupNames: Map<number, string>) {
+  return [
+    ...source.roles.map((role) => (role === "admin" ? "Admins" : "Viewers")),
+    ...source.groups.map((id) => groupNames.get(id) ?? `Group ${id}`)
+  ];
+}
+
+export function whoText(source: AccessSource, groupNames: Map<number, string>) {
+  switch (whoOf(source)) {
+    case "public":
+      return "Public";
+    case "pin":
+      return "PIN";
+    case "email":
+      return "Email code";
+    case "members":
+      return memberNames(source, groupNames).join(", ") || "Nobody";
+    default:
+      return "Signed in";
+  }
+}
+
+/** The access that counts, no matter whether it is set here or in a service group. */
+export function effectiveSource(service: Service): AccessSource {
+  const group = service.use_group_policy ? service.service_groups?.find((item) => item.default_access_policy?.access_mode) : undefined;
+  const own = sourceOfService(service);
+  const base = group ? sourceOfGroup(group) : own;
+  return {
+    ...base,
+    mode: service.effective_access_mode ?? base.mode,
+    method: service.effective_access_method ?? (service.access_method || base.method),
+    config: service.effective_access_method_config ?? base.config
+  };
+}

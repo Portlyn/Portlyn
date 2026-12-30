@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 
 import { FilterButton } from "@/components/logs/filter-button";
-import { formatClock, formatDuration, statusTone } from "@/components/logs/format";
-import { type LogColumn, LogList } from "@/components/logs/log-list";
+import { LogList } from "@/components/logs/log-list";
 import styles from "@/components/logs/logs.module.css";
 import { RequestChart } from "@/components/logs/request-chart";
-import { RequestDetail } from "@/components/logs/request-detail";
+import { requestColumns, requestDetail } from "@/components/logs/request-columns";
 import { outcomeOptions } from "@/components/logs/request-result";
 import { entryKey, noFilters } from "@/components/logs/request-search";
 import { useRequests } from "@/components/logs/use-requests";
@@ -22,25 +22,17 @@ import { apiFetch } from "@/lib/api";
 import type { AccessLogEntry, Service } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 
-const columns: LogColumn<AccessLogEntry>[] = [
-  { key: "status", width: "3ch", tone: (entry) => statusTone(entry.status), render: (entry) => entry.status },
-  { key: "method", width: "7ch", quiet: true, render: (entry) => entry.method },
-  {
-    key: "address",
-    width: "minmax(0, 1fr)",
-    render: (entry) => (
-      <span className={styles.address}>
-        <span className={styles.quiet}>{entry.host}</span>
-        <span>{entry.path}</span>
-      </span>
-    )
-  },
-  { key: "client", width: "15ch", roomy: true, quiet: true, render: (entry) => entry.remote_addr },
-  { key: "duration", width: "7ch", align: "end", quiet: true, render: (entry) => formatDuration(entry.latency_ms) }
-];
-
 export default function RequestsPage() {
-  const [filters, setFilters] = useState(noFilters);
+  return (
+    <Suspense>
+      <Requests />
+    </Suspense>
+  );
+}
+
+function Requests() {
+  const params = useSearchParams();
+  const [filters, setFilters] = useState({ ...noFilters, service: params.get("service"), outcome: params.get("outcome") });
   const [live, setLive] = useState(true);
   const [selected, setSelected] = useState<AccessLogEntry | null>(null);
   const { data, error, reload, loadOlder, loadingOlder } = useRequests(useSettled(filters), live);
@@ -91,13 +83,10 @@ export default function RequestsPage() {
               items={data.items}
               rowKey={entryKey}
               time={(entry) => entry.time}
-              columns={columns}
+              columns={requestColumns}
               selected={selected}
               onSelect={setSelected}
-              detail={(entry) => ({
-                title: `${entry.status} at ${formatClock(entry.time)}`,
-                body: <RequestDetail entry={entry} />
-              })}
+              detail={requestDetail}
               empty={
                 !data.enabled
                   ? "The request log is turned off."

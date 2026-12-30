@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useRef, useState } from "react";
 
 import type { ExplainResponse } from "@/components/access-tester/checks";
 import { type Outcome, Result } from "@/components/access-tester/result";
@@ -26,11 +27,19 @@ function isAddress(value: string) {
 }
 
 export default function AccessTesterPage() {
+  return (
+    <Suspense>
+      <AccessTester />
+    </Suspense>
+  );
+}
+
+function AccessTester() {
   const { data, error, reload } = useResource(
     () => Promise.all([apiFetch<Service[]>("/api/v1/services"), apiFetch<User[]>("/api/v1/users")]),
     "Services could not be loaded."
   );
-  const [serviceID, setServiceID] = useState<string | null>(null);
+  const [serviceID, setServiceID] = useState(useSearchParams().get("service"));
   const [draft, setDraft] = useState(empty);
   const [checked, setChecked] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);

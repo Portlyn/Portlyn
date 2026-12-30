@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+
+import { accessPayload, accessProblem, authPolicyOf, draftOf, effectiveSource, sourceOfService, whoOf, whoText } from "@/lib/service-access";
+import type { Service } from "@/lib/types";
+
+const base = { access_mode: "authenticated", allowed_roles: [], allowed_groups: [], access_method: "session", access_method_config: {} } as Partial<Service>;
+const names = new Map([[3, "Family"]]);
+const roundTrip = (service: Partial<Service>) => accessPayload(draftOf(sourceOfService(service)));
+
+describe("service access", () => {
+  it("tells the kinds apart", () => {
+    expect(whoOf({ mode: "public", method: "session" })).toBe("public");
+    expect(whoOf({ mode: "public", method: "pin" })).toBe("pin");
+    expect(whoOf({ mode: "public", method: "oidc_only" })).toBe("account");
+    expect(whoOf({ mode: "restricted", method: "oidc_only" })).toBe("members");
+    expect(whoOf({ mode: "authenticated", method: "" })).toBe("account");
+  });
+
+  it("keeps every kind when nothing is changed", () => {
+    expect(roundTrip({ ...base, access_mode: "public" }).policy.access_mode).toBe("public");
+    expect(roundTrip({ ...base, access_mode: "restricted", allowed_roles: ["admin"], allowed_groups: [3] })).toMatchObject({
+      policy: { access_mode: "restricted", allowed_roles: ["admin"], allowed_groups: [3] },
+      method: "session"
+    });
+    expect(roundTrip({ ...base, access_method: "oidc_only" }).method).toBe("oidc_only");
+    expect(roundTrip({ ...base, access_method: "email_code", access_method_config: { allowed_email_domain: "example.com" } }).config).toEqual({
+      allowed_email_domain: "example.com"
+    });
+    expect(roundTrip({ ...base, access_method: "email_code", access_method_config: { allowed_emails: ["a@example.com"] } }).config).toEqual({
+      allowed_emails: ["a@example.com"]
+    });
+  });
+
+  it("never widens access with a leftover choice", () => {
+    const draft = { ...draftOf(sourceOfService(base)), who: "account" as const, members: ["group:3"] };
+    expect(accessPayload(draft).policy).toMatchObject({ access_mode: "authenticated", allowed_groups: [] });
+    expect(accessPayload({ ...draft, who: "pin", sso: true }).method).toBe("pin");
+    expect(accessPayload({ ...draft, who: "public", sso: true }).method).toBe("session");
+  });
+
+  it("does not send an unchanged pin", () => {
+    const draft = draftOf(sourceOfService({ ...base, access_method: "pin", access_method_config: { pin_configured: true, hint: "Birthday" } }));
+    expect(accessPayload(draft).config).toEqual({ hint: "Birthday" });
+    expect(accessProblem(draft, true)).toEqual({});
+    expect(accessProblem(draft, false)).toHaveProperty("pin");
+  });
+
+  it("finds incomplete drafts", () => {
+    const draft = draftOf(sourceOfService(base));
+    expect(accessProblem({ ...draft, who: "members" }, false)).toHaveProperty("members");
+    expect(accessProblem({ ...draft, who: "email", emails: ["a@example.com", "example.com"] }, false)).toHaveProperty("emails");
+  });
+
+  it("describes access in words", () => {
+    expect(whoText(sourceOfService({ ...base, access_mode: "restricted", allowed_groups: [3], allowed_roles: ["admin"] }), names)).toBe("Admins, Family");
+    expect(whoText(sourceOfService({ ...base, access_mode: "restricted" }), names)).toBe("Nobody");
+  });
+
+  it("uses the policy of the service group when that is chosen", () => {
+    const service = {
+      ...base,
+      use_group_policy: true,
+      service_groups: [{ default_access_policy: { access_mode: "restricted", allowed_roles: [], allowed_groups: [3], allowed_service_groups: [] }, access_method: "session" }]
+    } as unknown as Service;
+    expect(whoText(effectiveSource(service), names)).toBe("Family");
+  });
+
+  it("derives the old field", () => {
+    expect(authPolicyOf({ access_mode: "restricted", allowed_roles: ["admin"], allowed_groups: [], allowed_service_groups: [] })).toBe("admin_only");
+    expect(authPolicyOf({ access_mode: "restricted", allowed_roles: ["admin"], allowed_groups: [1], allowed_service_groups: [] })).toBe("authenticated");
+  });
+});
