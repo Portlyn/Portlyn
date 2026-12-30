@@ -1,7 +1,7 @@
 import { apiFetch, buildApiUrl, getApiBaseUrl, setApiToken } from "@/lib/api";
 import type { AuthConfigResponse, LoginResponse, MFASetup, MFAStatus, RouteAuthService, User } from "@/lib/types";
 
-export function completeLogin(response: LoginResponse) {
+function completeLogin(response: LoginResponse) {
   setApiToken(response.token || null);
 }
 

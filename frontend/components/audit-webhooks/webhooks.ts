@@ -1,6 +1,6 @@
 import type { AuditWebhook } from "@/lib/types";
 
-export const ALL_EVENTS = "*";
+const ALL_EVENTS = "*";
 
 export const eventLabels: Record<string, string> = {
   [ALL_EVENTS]: "All events",

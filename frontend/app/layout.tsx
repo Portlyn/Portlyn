@@ -2,8 +2,6 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Inter, JetBrains_Mono } from "next/font/google";
 
-import "@mantine/core/styles.css";
-import "@mantine/notifications/styles.css";
 import "@/styles/tokens.css";
 import "@/app/globals.css";
 import { Providers } from "@/components/providers";

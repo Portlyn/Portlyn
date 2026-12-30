@@ -1,7 +1,5 @@
 "use client";
 
-import { MantineProvider } from "@mantine/core";
-import { Notifications } from "@mantine/notifications";
 import {
   createContext,
   useCallback,
@@ -16,7 +14,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { Setup } from "@/components/setup/setup";
 import { LoadingPage } from "@/components/ui/empty";
 import { ToastProvider } from "@/components/ui/toast";
-import theme from "@/theme";
 import {
   getCurrentUser,
   login as loginRequest,
@@ -40,12 +37,9 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
-    <MantineProvider theme={theme} defaultColorScheme="dark">
-      <Notifications position="top-right" />
-      <ToastProvider>
-        <AuthProvider>{children}</AuthProvider>
-      </ToastProvider>
-    </MantineProvider>
+    <ToastProvider>
+      <AuthProvider>{children}</AuthProvider>
+    </ToastProvider>
   );
 }
 
@@ -100,7 +94,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => {
         clearSession();
         if (!isPublicAuthRoute) {
-          router.replace("/login");
+          router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
         }
       })
       .finally(() => {

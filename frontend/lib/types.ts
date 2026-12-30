@@ -2,9 +2,9 @@ export type UserRole = "admin" | "viewer";
 export type AuthPolicy = "public" | "authenticated" | "admin_only";
 export type AccessMode = "public" | "authenticated" | "restricted";
 export type AccessMethod = "session" | "oidc_only" | "pin" | "email_code" | "";
-export type TLSMode = "offload" | "passthrough" | "none";
-export type NodeStatus = "unknown" | "online" | "offline";
-export type AuthProvider = "local" | "oidc";
+type TLSMode = "offload" | "passthrough" | "none";
+type NodeStatus = "unknown" | "online" | "offline";
+type AuthProvider = "local" | "oidc";
 export type DNSProviderType = "cloudflare" | "hetzner" | "route53" | "digitalocean";
 
 export interface ApiErrorPayload {
@@ -171,7 +171,7 @@ export interface DNSProvider {
   updated_at: string;
 }
 
-export type TunnelStatus = "inactive" | "provisioned" | "connected" | "stale";
+type TunnelStatus = "inactive" | "provisioned" | "connected" | "stale";
 
 export interface Node {
   id: number;
@@ -336,12 +336,6 @@ export interface UserCredential {
   user_verified: boolean;
   created_at: string;
   last_used_at: string | null;
-}
-
-export interface MagicLinkResponse {
-  url: string;
-  token: string;
-  expires_at: string;
 }
 
 export interface ServiceGroup {
@@ -701,59 +695,6 @@ export interface DomainPayload {
   ip_allowlist: string[];
   ip_blocklist: string[];
   auto_certificate?: boolean;
-}
-
-export interface NodePayload {
-  name: string;
-  description: string;
-  status: string;
-  version: string;
-  advertised_subnets?: string;
-}
-
-export interface ServicePayload {
-  name: string;
-  domain_id: number;
-  subdomain: string;
-  path: string;
-  target_url: string;
-  tls_mode: TLSMode;
-  pass_host_header: boolean;
-  upstream_skip_verify: boolean;
-  auth_policy: AuthPolicy;
-  access_policy: AccessPolicy;
-  use_group_policy: boolean;
-  access_method: AccessMethod;
-  access_method_config: {
-    pin?: string;
-    hint?: string;
-    allowed_email_domain?: string;
-    allowed_emails?: string[];
-  };
-  access_message: string;
-  service_group_ids: number[];
-  ip_allowlist: string[];
-  ip_blocklist: string[];
-  allowed_countries: string[];
-  blocked_countries: string[];
-  access_windows: AccessWindow[];
-  access_rules: AccessRule[];
-  login_hosts: string[];
-  node_id?: number | null;
-}
-
-export interface ServiceGroupPayload {
-  name: string;
-  description: string;
-  default_access_policy: AccessPolicy;
-  access_method: AccessMethod;
-  access_method_config: {
-    pin?: string;
-    hint?: string;
-    allowed_email_domain?: string;
-    allowed_emails?: string[];
-  };
-  service_ids: number[];
 }
 
 export interface CertificatePayload {

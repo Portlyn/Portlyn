@@ -6,7 +6,7 @@ import type { ButtonHTMLAttributes, ComponentProps } from "react";
 import { cx } from "@/lib/cx";
 import styles from "./button.module.css";
 
-export type ButtonVariant = "default" | "primary" | "danger" | "quiet" | "link";
+type ButtonVariant = "default" | "primary" | "danger" | "quiet" | "link";
 
 interface Look {
   variant?: ButtonVariant;

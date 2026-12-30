@@ -6,7 +6,7 @@ type UIKey = keyof AuthUISettings;
 export type LookForm = { [K in UIKey as `auth_${K}`]: string };
 
 const uiKeys = Object.keys(defaultAuthUI) as UIKey[];
-export const colorKeys = [
+const colorKeys = [
   "background_color",
   "background_accent",
   "panel_color",
