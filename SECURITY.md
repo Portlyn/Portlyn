@@ -97,4 +97,4 @@ Each arrow is a separate trust boundary:
 
 ## Telemetry
 
-Portlyn collects no telemetry. No analytics SDK. No automatic update checks. The only outbound traffic comes from features you explicitly configure (ACME, webhooks, OIDC, DNS provider APIs, CrowdSec LAPI).
+Portlyn collects no telemetry and has no analytics SDK. The hub asks the public GitHub release API for new versions every 12 hours and sends no version, instance id or usage data. Turn it off with `UPDATE_CHECK=false`. All other outbound traffic comes from features you explicitly configure (ACME, webhooks, OIDC, DNS provider APIs, CrowdSec LAPI).
