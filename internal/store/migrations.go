@@ -151,7 +151,10 @@ var migrations = []Migration{
 // Each migration commits together with its bookkeeping row, so a crash
 // mid-upgrade never leaves one half recorded.
 func Migrate(ctx context.Context, db *gorm.DB) error {
-	return migrateList(ctx, db, migrations)
+	if err := migrateList(ctx, db, migrations); err != nil {
+		return err
+	}
+	return repairOrphans(ctx, db)
 }
 
 func migrateList(ctx context.Context, db *gorm.DB, list []Migration) error {
@@ -190,17 +193,57 @@ func withoutSQLiteForeignKeys(ctx context.Context, db *gorm.DB, fn func() error)
 			err = fmt.Errorf("re-enable foreign keys: %w", onErr)
 		}
 	}()
+	before, err := countViolations(ctx, db)
+	if err != nil {
+		return err
+	}
 	if err = fn(); err != nil {
 		return err
 	}
-	var violations int64
-	if checkErr := db.WithContext(ctx).Raw("SELECT COUNT(*) FROM pragma_foreign_key_check").Scan(&violations).Error; checkErr != nil {
-		return fmt.Errorf("foreign key check: %w", checkErr)
+	after, err := countViolations(ctx, db)
+	if err != nil {
+		return err
 	}
-	if violations > 0 {
-		return fmt.Errorf("migration left %d foreign key violations behind", violations)
+	if after > before {
+		return fmt.Errorf("migration left %d foreign key violations behind", after-before)
 	}
 	return nil
+}
+
+func countViolations(ctx context.Context, db *gorm.DB) (int64, error) {
+	var violations int64
+	if err := db.WithContext(ctx).Raw("SELECT COUNT(*) FROM pragma_foreign_key_check").Scan(&violations).Error; err != nil {
+		return 0, fmt.Errorf("foreign key check: %w", err)
+	}
+	return violations, nil
+}
+
+// repairOrphans removes what earlier versions left behind: they lost
+// foreign_keys = ON as soon as the pool renewed its connection.
+func repairOrphans(ctx context.Context, db *gorm.DB) error {
+	if db.Dialector == nil || db.Dialector.Name() != "sqlite" {
+		return nil
+	}
+	violations, err := countViolations(ctx, db)
+	if err != nil || violations == 0 {
+		return err
+	}
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, statement := range []string{
+			"DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users)",
+			"DELETE FROM login_tokens WHERE user_id NOT IN (SELECT id FROM users)",
+			"DELETE FROM service_group_memberships WHERE service_id NOT IN (SELECT id FROM services) OR service_group_id NOT IN (SELECT id FROM service_groups)",
+			"DELETE FROM certificate_sans WHERE certificate_id NOT IN (SELECT id FROM certificates)",
+			"UPDATE certificates SET dns_provider_id = NULL WHERE dns_provider_id NOT IN (SELECT id FROM dns_providers)",
+			// Without its node a target like 127.0.0.1 would mean the hub itself.
+			"UPDATE services SET node_id = NULL, enabled = 0 WHERE node_id NOT IN (SELECT id FROM nodes)",
+		} {
+			if err := tx.Exec(statement).Error; err != nil {
+				return fmt.Errorf("repair orphaned rows: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 func Rollback(ctx context.Context, db *gorm.DB, id string) error {
