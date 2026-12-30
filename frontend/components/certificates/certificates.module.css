@@ -1,0 +1,41 @@
+.facts {
+  margin: -17px -16px -16px;
+}
+
+.notice {
+  margin-bottom: 16px;
+}
+
+.notice + .facts {
+  margin-top: 0;
+}
+
+.names span {
+  display: block;
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+}
+
+.short {
+  display: none;
+}
+
+@media (max-width: 1080px) {
+  .long:not(:last-child) {
+    display: none;
+  }
+
+  .short {
+    display: inline;
+  }
+}
+
+@media (max-width: 640px) {
+  .filters {
+    order: 5;
+    width: 100%;
+  }
+}

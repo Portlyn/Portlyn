@@ -1,185 +1,200 @@
 "use client";
 
-import { Alert, Button, Checkbox, NumberInput, Select, Stack, TagsInput, Text, TextInput } from "@mantine/core";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
+import { hasUnreadTags } from "@/components/domains/unread-tags";
+import { Form, Segments, Switch, TextField } from "@/components/ui/field";
+import { Select, TagsField } from "@/components/ui/select";
+import type { TagParseResult } from "@/lib/access-rules";
 import { hasDate } from "@/lib/format";
 import type { Certificate, CertificatePayload, DNSProvider, Domain } from "@/lib/types";
 
-const defaults: CertificatePayload = {
-  domain_id: 0,
-  primary_domain: "",
-  type: "single",
-  challenge_type: "http-01",
-  issuer: "letsencrypt_prod",
-  sans: [],
-  expires_at: "",
-  renewal_window_days: 30,
-  is_auto_renew: true,
-  dns_provider_id: null
-};
+const NAME = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+function parseName(raw: string): TagParseResult {
+  const value = raw.trim().toLowerCase();
+  return NAME.test(value) ? { value } : { error: `${raw.trim()} is not a domain name` };
+}
+
+function draftFrom(item: Certificate | null, domains: Domain[]) {
+  return {
+    domainID: item?.domain_id ?? domains[0]?.id ?? 0,
+    name: item?.primary_domain || item?.domain?.name || domains[0]?.name || "",
+    type: item?.type ?? ("single" as CertificatePayload["type"]),
+    others: item?.sans?.map((entry) => entry.domain_name) ?? [],
+    challenge: item?.challenge_type ?? ("http-01" as CertificatePayload["challenge_type"]),
+    providerID: item?.dns_provider_id ? String(item.dns_provider_id) : null,
+    issuer: item?.issuer ?? ("letsencrypt_prod" as CertificatePayload["issuer"]),
+    renew: item?.is_auto_renew ?? true,
+    days: String(item?.renewal_window_days ?? 30),
+    expires: hasDate(item?.expires_at) ? item.expires_at.slice(0, 10) : ""
+  };
+}
+
+type Draft = ReturnType<typeof draftFrom>;
 
 export function CertificateForm({
+  id,
+  item,
   domains,
-  dnsProviders,
-  initialValues,
-  onSubmit,
-  submitLabel,
-  isLoading
+  providers,
+  onSubmit
 }: {
+  id: string;
+  item: Certificate | null;
   domains: Domain[];
-  dnsProviders: DNSProvider[];
-  initialValues?: Partial<Certificate>;
-  onSubmit: (values: CertificatePayload) => Promise<void>;
-  submitLabel: string;
-  isLoading?: boolean;
+  providers: DNSProvider[];
+  onSubmit: (payload: CertificatePayload) => void;
 }) {
-  const domainLookup = new Map(domains.map((domain) => [domain.id, domain.name]));
-  const getInitialState = (): CertificatePayload => ({
-    domain_id: initialValues?.domain_id || domains[0]?.id || 0,
-    primary_domain: initialValues?.primary_domain || initialValues?.domain?.name || domains[0]?.name || "",
-    type: initialValues?.type || defaults.type,
-    challenge_type: initialValues?.challenge_type || defaults.challenge_type,
-    issuer: initialValues?.issuer || defaults.issuer,
-    sans: initialValues?.sans?.map((item) => item.domain_name) || defaults.sans,
-    expires_at: hasDate(initialValues?.expires_at) ? initialValues.expires_at.slice(0, 10) : defaults.expires_at,
-    renewal_window_days: initialValues?.renewal_window_days ?? defaults.renewal_window_days,
-    is_auto_renew: initialValues?.is_auto_renew ?? defaults.is_auto_renew,
-    dns_provider_id: initialValues?.dns_provider_id ?? defaults.dns_provider_id
-  });
-  const [values, setValues] = useState<CertificatePayload>(getInitialState);
+  const [initial] = useState(() => draftFrom(item, domains));
+  const [draft, setDraft] = useState(initial);
+  const [checked, setChecked] = useState(false);
+  const update = (next: Partial<Draft>) => setDraft((current) => ({ ...current, ...next }));
 
-  useEffect(() => {
-    setValues(getInitialState());
-  }, [initialValues, domains]);
-
-  const wildcardNames = (domainId: number) => {
-    const base = (domainLookup.get(domainId) || "").replace(/^\*\./, "");
-    return { primary: base ? `*.${base}` : "", base };
+  const wildcard = draft.type === "wildcard";
+  const overDNS = draft.challenge === "dns-01";
+  const usable = providers.filter((provider) => provider.is_active || String(provider.id) === draft.providerID);
+  const providerID = draft.providerID ?? (usable.length === 1 ? String(usable[0].id) : null);
+  const days = Number(draft.days);
+  const errors = {
+    name: !NAME.test(draft.name.trim())
+      ? "A name such as example.com"
+      : !wildcard && draft.name.trim().startsWith("*.")
+        ? "Choose wildcard for a name with *."
+        : null,
+    provider: overDNS && !providerID ? (usable.length ? "Choose a DNS provider" : "Add a DNS provider first") : null,
+    days: !draft.renew || (Number.isInteger(days) && days >= 7 && days <= 90) ? null : "Between 7 and 90 days"
   };
 
-  const wildcardNeedsDNS = values.type === "wildcard" || values.primary_domain?.startsWith("*.");
-  const providerRequired = values.challenge_type === "dns-01";
-  const isInvalid = !values.domain_id || !values.primary_domain || (wildcardNeedsDNS && values.challenge_type !== "dns-01") || (providerRequired && !values.dns_provider_id);
+  const wildcardFor = (domainID: number): Partial<Draft> => {
+    const base = domains.find((domain) => domain.id === domainID)?.name ?? "";
+    return { name: `*.${base}`, others: [base], type: "wildcard", challenge: "dns-01" };
+  };
+
+  const changeDomain = (value: string | null) => {
+    const domainID = Number(value);
+    const name = domains.find((domain) => domain.id === domainID)?.name ?? "";
+    update({ domainID, ...(wildcard ? wildcardFor(domainID) : { name }) });
+  };
+
+  const changeType = (type: Draft["type"]) => {
+    if (type === draft.type) return;
+    if (type === "wildcard") {
+      update(wildcardFor(draft.domainID));
+      return;
+    }
+    update({
+      type,
+      name: draft.name.replace(/^\*\./, ""),
+      others: type === "single" || wildcard ? [] : draft.others
+    });
+  };
+
+  const submit = () => {
+    if (Object.values(errors).some(Boolean) || hasUnreadTags(id)) {
+      setChecked(true);
+      return;
+    }
+    onSubmit({
+      domain_id: draft.domainID,
+      primary_domain: draft.name.trim(),
+      type: draft.type,
+      challenge_type: draft.challenge,
+      issuer: draft.issuer,
+      sans: draft.others,
+      renewal_window_days: draft.renew ? days : Number(initial.days),
+      is_auto_renew: draft.renew,
+      dns_provider_id: overDNS ? Number(providerID) : null,
+      ...(draft.expires && draft.expires !== initial.expires ? { expires_at: new Date(draft.expires).toISOString() } : {})
+    });
+  };
 
   return (
-    <Stack gap="md">
+    <Form id={id} onSubmit={submit}>
       <Select
         label="Domain"
-        data={domains.map((domain) => ({ value: String(domain.id), label: domain.name }))}
-        value={String(values.domain_id)}
-        onChange={(value) => {
-          const nextDomainId = Number(value || 0);
-          if (values.type === "wildcard") {
-            const { primary, base } = wildcardNames(nextDomainId);
-            setValues({ ...values, domain_id: nextDomainId, primary_domain: primary, sans: base ? [base] : [] });
-            return;
-          }
-          setValues({
-            ...values,
-            domain_id: nextDomainId,
-            primary_domain: domainLookup.get(nextDomainId) || values.primary_domain
-          });
-        }}
+        value={draft.domainID ? String(draft.domainID) : null}
+        onChange={changeDomain}
+        options={domains.map((domain) => ({ value: String(domain.id), label: domain.name }))}
       />
-      <TextInput
-        label="Primary domain"
-        placeholder="example.com or *.example.com"
-        value={values.primary_domain || ""}
-        onChange={(event) => setValues({ ...values, primary_domain: event.currentTarget.value })}
-      />
-      <Select
-        label="Certificate type"
-        data={[
-          { value: "single", label: "single" },
-          { value: "wildcard", label: "wildcard" },
-          { value: "multi_san", label: "multi SAN" }
+      <Segments
+        label="Covers"
+        value={draft.type}
+        onChange={changeType}
+        options={[
+          { value: "single", label: "One name" },
+          { value: "multi_san", label: "Several" },
+          { value: "wildcard", label: "Wildcard" }
         ]}
-        value={values.type}
-        onChange={(value) => {
-          const nextType = (value || "single") as CertificatePayload["type"];
-          if (nextType === "wildcard") {
-            const { primary, base } = wildcardNames(values.domain_id);
-            setValues({
-              ...values,
-              type: nextType,
-              challenge_type: "dns-01",
-              primary_domain: primary || values.primary_domain,
-              sans: base && !values.sans.includes(base) ? [base, ...values.sans.filter((name) => name !== primary)] : values.sans
-            });
-            return;
-          }
-          setValues({
-            ...values,
-            type: nextType,
-            primary_domain: (values.primary_domain || "").replace(/^\*\./, ""),
-            sans: values.sans.filter((name) => !name.startsWith("*."))
-          });
-        }}
       />
-      <TagsInput
-        label="Additional SANs"
-        description={values.type === "wildcard" ? "Keep the base domain here so it is covered next to its subdomains." : undefined}
-        placeholder="api.example.com"
-        value={values.sans}
-        onChange={(next) => setValues({ ...values, sans: next })}
+      <TextField
+        label="Name"
+        value={draft.name}
+        onChange={(name) => update({ name })}
+        error={checked && errors.name}
+        autoCapitalize="none"
+        autoComplete="off"
+        spellCheck={false}
       />
-      <Select
-        label="Challenge type"
-        data={[
-          { value: "http-01", label: "HTTP-01" },
-          { value: "dns-01", label: "DNS-01" }
-        ]}
-        value={values.challenge_type}
-        onChange={(value) => setValues({ ...values, challenge_type: (value || "http-01") as CertificatePayload["challenge_type"] })}
-      />
+      {draft.type === "single" && draft.others.length === 0 ? null : (
+        <TagsField
+          label="More names"
+          placeholder={wildcard ? "example.com" : "www.example.com"}
+          hint={wildcard ? "The domain itself is only covered when it is listed here" : undefined}
+          values={draft.others}
+          onChange={(others) => update({ others })}
+          parse={parseName}
+        />
+      )}
+      {wildcard ? null : (
+        <Segments
+          label="Validation"
+          value={draft.challenge}
+          onChange={(challenge) => update({ challenge })}
+          options={[
+            { value: "http-01", label: "Validate over HTTP" },
+            { value: "dns-01", label: "Validate over DNS" }
+          ]}
+        />
+      )}
+      {overDNS ? (
+        <Select
+          label="DNS provider"
+          value={providerID}
+          onChange={(next) => update({ providerID: next })}
+          options={usable.map((provider) => ({ value: String(provider.id), label: provider.name }))}
+          error={checked && errors.provider}
+        />
+      ) : null}
       <Select
         label="Issuer"
-        data={[
-          { value: "letsencrypt_prod", label: "Let's Encrypt Production" },
-          { value: "letsencrypt_staging", label: "Let's Encrypt Staging" }
+        hint={draft.issuer === "letsencrypt_staging" ? "For testing, browsers do not trust these certificates" : undefined}
+        value={draft.issuer}
+        onChange={(issuer) => update({ issuer: issuer as Draft["issuer"] })}
+        options={[
+          { value: "letsencrypt_prod", label: "Let's Encrypt" },
+          { value: "letsencrypt_staging", label: "Let's Encrypt staging" }
         ]}
-        value={values.issuer}
-        onChange={(value) => setValues({ ...values, issuer: (value || "letsencrypt_prod") as CertificatePayload["issuer"] })}
       />
-      <Select
-        label="DNS provider"
-        placeholder={providerRequired ? "Required for DNS-01" : "Only needed for DNS-01"}
-        data={dnsProviders.map((provider) => ({ value: String(provider.id), label: `${provider.name} (${provider.type})` }))}
-        value={values.dns_provider_id ? String(values.dns_provider_id) : null}
-        onChange={(value) => setValues({ ...values, dns_provider_id: value ? Number(value) : null })}
-        disabled={!providerRequired}
+      <Switch label="Renew automatically" checked={draft.renew} onChange={(renew) => update({ renew })} />
+      {draft.renew ? (
+        <TextField
+          label="Renew this many days before expiry"
+          type="number"
+          min={7}
+          max={90}
+          value={draft.days}
+          onChange={(value) => update({ days: value })}
+          error={checked && errors.days}
+        />
+      ) : null}
+      <TextField
+        label="Expiry date"
+        hint="Only for certificates that were issued elsewhere"
+        type="date"
+        value={draft.expires}
+        onChange={(expires) => update({ expires })}
       />
-      <NumberInput
-        label="Renewal window (days)"
-        min={7}
-        max={90}
-        value={values.renewal_window_days}
-        onChange={(value) => setValues({ ...values, renewal_window_days: Number(value) || 30 })}
-      />
-      <TextInput
-        label="Expected expiry override"
-        description="Only for certificates issued outside Portlyn. Leave empty otherwise."
-        type="date" value={values.expires_at || ""} onChange={(event) => setValues({ ...values, expires_at: event.currentTarget.value })} />
-      <Checkbox checked={values.is_auto_renew} onChange={(event) => setValues({ ...values, is_auto_renew: event.currentTarget.checked })} label="Auto renew" />
-      {wildcardNeedsDNS ? (
-        <Alert color={values.challenge_type === "dns-01" ? "brand" : "warning"} variant="light" title="Wildcard validation">
-          Wildcard certificates require DNS-01.
-        </Alert>
-      ) : null}
-      {providerRequired && !values.dns_provider_id ? (
-        <Alert color="warning" variant="light" title="DNS provider required">
-          DNS-01 requires a configured DNS provider.
-        </Alert>
-      ) : null}
-      {values.issuer === "letsencrypt_staging" ? (
-        <Text size="sm" c="dimmed">
-          Staging avoids rate limits but is not browser-trusted.
-        </Text>
-      ) : null}
-      <Button loading={isLoading} onClick={() => void onSubmit(values)} disabled={isInvalid}>
-        {submitLabel}
-      </Button>
-    </Stack>
+    </Form>
   );
 }

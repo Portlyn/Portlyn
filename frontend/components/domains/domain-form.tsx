@@ -1,109 +1,127 @@
 "use client";
 
-import { Button, Checkbox, Select, Stack, TextInput, Textarea } from "@mantine/core";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { linesToList, listToLines } from "@/lib/access-control";
-import type { Domain, DomainPayload } from "@/lib/types";
+import { hasUnreadTags } from "@/components/domains/unread-tags";
+import { Form, Segments, Switch, TextArea, TextField } from "@/components/ui/field";
+import { Select, TagsField } from "@/components/ui/select";
+import { parseSource, type TagParseResult } from "@/lib/access-rules";
+import type { DNSProvider, Domain, DomainPayload } from "@/lib/types";
 
-const defaults: DomainPayload = {
-  name: "",
-  type: "root",
-  provider: "",
-  notes: "",
-  ip_allowlist: [],
-  ip_blocklist: []
-};
+export type DomainRequest = DomainPayload & { dns_provider_id?: number };
+
+const HOSTNAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+
+function parseAddress(raw: string): TagParseResult {
+  return raw.trim().startsWith("!") ? { error: `${raw.trim()} is not an IP address or CIDR range` } : parseSource(raw);
+}
+
+function hostnameError(name: string, taken: string[]) {
+  if (name.startsWith("*")) return "Enter the domain without *. and add a wildcard certificate for it";
+  if (!HOSTNAME.test(name)) return "A name such as example.com";
+  return taken.includes(name.toLowerCase()) ? "This domain already exists" : null;
+}
 
 export function DomainForm({
-  initialValues,
-  onSubmit,
-  submitLabel,
-  isLoading
+  id,
+  item,
+  taken,
+  providers,
+  onSubmit
 }: {
-  initialValues?: Partial<Domain>;
-  onSubmit: (values: DomainPayload) => Promise<void>;
-  submitLabel: string;
-  isLoading?: boolean;
+  id: string;
+  item: Domain | null;
+  taken: string[];
+  providers: DNSProvider[];
+  onSubmit: (payload: DomainRequest) => void;
 }) {
-  const [values, setValues] = useState<DomainPayload>(defaults);
-  const [allowlistText, setAllowlistText] = useState("");
-  const [blocklistText, setBlocklistText] = useState("");
-  const [autoCertificate, setAutoCertificate] = useState(true);
-  const isNew = !initialValues?.id;
-  const nameError = values.name.includes("*")
-    ? "Wildcard hostnames are not supported. Add the base domain and create a wildcard certificate for it."
-    : null;
+  const active = providers.filter((provider) => provider.is_active);
+  const [draft, setDraft] = useState<DomainPayload>(() => ({
+    name: item?.name ?? "",
+    type: item?.type === "subdomain" ? "subdomain" : "root",
+    provider: item?.provider ?? "",
+    notes: item?.notes ?? "",
+    ip_allowlist: item?.ip_allowlist ?? [],
+    ip_blocklist: item?.ip_blocklist ?? []
+  }));
+  const [certificate, setCertificate] = useState(active.length > 0);
+  const [providerID, setProviderID] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
+  const update = (next: Partial<DomainPayload>) => setDraft((current) => ({ ...current, ...next }));
 
-  useEffect(() => {
-    const next = {
-      name: initialValues?.name || defaults.name,
-      type: (initialValues?.type as DomainPayload["type"]) || defaults.type,
-      provider: initialValues?.provider || defaults.provider,
-      notes: initialValues?.notes || defaults.notes,
-      ip_allowlist: [...(initialValues?.ip_allowlist || [])],
-      ip_blocklist: [...(initialValues?.ip_blocklist || [])]
-    };
-    setValues(next);
-    setAllowlistText(listToLines(next.ip_allowlist));
-    setBlocklistText(listToLines(next.ip_blocklist));
-  }, [initialValues]);
+  const name = draft.name.trim();
+  const errors = {
+    name: hostnameError(name, taken),
+    provider: !item && certificate && active.length > 1 && !providerID ? "Choose a DNS provider" : null
+  };
+
+  const submit = () => {
+    if (errors.name || errors.provider || hasUnreadTags(id)) {
+      setChecked(true);
+      return;
+    }
+    onSubmit({
+      ...draft,
+      name,
+      ...(item ? {} : { auto_certificate: certificate, ...(certificate && providerID ? { dns_provider_id: Number(providerID) } : {}) })
+    });
+  };
 
   return (
-    <Stack gap="md">
-      <TextInput
-        label="Hostname"
-        value={values.name}
-        error={nameError}
-        onChange={(event) => setValues({ ...values, name: event.currentTarget.value })}
+    <Form id={id} onSubmit={submit}>
+      <TextField
+        label="Domain"
+        placeholder="example.com"
+        value={draft.name}
+        onChange={(next) => update({ name: next })}
+        error={checked && errors.name}
+        autoCapitalize="none"
+        autoComplete="off"
+        spellCheck={false}
       />
-      <Select
+      <Segments
         label="Type"
-        data={[
-          { value: "root", label: "root" },
-          { value: "subdomain", label: "subdomain" }
+        value={draft.type}
+        onChange={(type) => update({ type })}
+        options={[
+          { value: "root", label: "Main domain" },
+          { value: "subdomain", label: "Subdomain" }
         ]}
-        value={values.type}
-        onChange={(value) => setValues({ ...values, type: (value || "root") as DomainPayload["type"] })}
       />
-      <TextInput label="Provider" value={values.provider} onChange={(event) => setValues({ ...values, provider: event.currentTarget.value })} />
-      <Textarea label="Notes" value={values.notes} onChange={(event) => setValues({ ...values, notes: event.currentTarget.value })} minRows={4} />
-      <Textarea
-        label="IP allowlist"
-        description="Optional domain-wide allowlist enforced before auth."
-        value={allowlistText}
-        onChange={(event) => setAllowlistText(event.currentTarget.value)}
-        minRows={4}
-      />
-      <Textarea
-        label="IP blocklist"
-        description="Optional domain-wide deny list."
-        value={blocklistText}
-        onChange={(event) => setBlocklistText(event.currentTarget.value)}
-        minRows={4}
-      />
-      {isNew ? (
-        <Checkbox
+      {item ? null : (
+        <Switch
           label="Request a certificate"
-          description="Needs exactly one active DNS provider. Skipped when an existing certificate already covers this hostname."
-          checked={autoCertificate}
-          onChange={(event) => setAutoCertificate(event.currentTarget.checked)}
+          hint={active.length === 0 ? "Needs an active DNS provider" : undefined}
+          checked={certificate}
+          onChange={setCertificate}
+          disabled={active.length === 0}
+        />
+      )}
+      {!item && certificate && active.length > 1 ? (
+        <Select
+          label="DNS provider"
+          value={providerID}
+          onChange={setProviderID}
+          options={active.map((provider) => ({ value: String(provider.id), label: provider.name }))}
+          error={checked && errors.provider}
         />
       ) : null}
-      <Button
-        loading={isLoading}
-        onClick={() =>
-          void onSubmit({
-            ...values,
-            ip_allowlist: linesToList(allowlistText),
-            ip_blocklist: linesToList(blocklistText),
-            ...(isNew ? { auto_certificate: autoCertificate } : {})
-          })
-        }
-        disabled={!values.name || Boolean(nameError)}
-      >
-        {submitLabel}
-      </Button>
-    </Stack>
+      <TagsField
+        label="Allowed networks"
+        placeholder="Any, or 192.168.1.0/24"
+        values={draft.ip_allowlist}
+        onChange={(ip_allowlist) => update({ ip_allowlist })}
+        parse={parseAddress}
+      />
+      <TagsField
+        label="Blocked networks"
+        placeholder="None"
+        values={draft.ip_blocklist}
+        onChange={(ip_blocklist) => update({ ip_blocklist })}
+        parse={parseAddress}
+      />
+      <TextField label="Provider" value={draft.provider} onChange={(provider) => update({ provider })} maxLength={255} />
+      <TextArea label="Notes" rows={3} value={draft.notes} onChange={(notes) => update({ notes })} />
+    </Form>
   );
 }

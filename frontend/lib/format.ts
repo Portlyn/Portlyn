@@ -22,3 +22,22 @@ export function formatNumber(value: number, digits = 2) {
     maximumFractionDigits: digits
   }).format(value);
 }
+
+/** For example "in 12 days" or "2 hours ago". */
+export function formatRelative(value?: string | null, empty = "Never", now = Date.now()) {
+  if (!hasDate(value)) {
+    return empty;
+  }
+  const difference = new Date(value).getTime() - now;
+  const count = (size: number) => Math.round(difference / size);
+  const text = new Intl.RelativeTimeFormat("en");
+  const minutes = count(60_000);
+  const hours = count(3_600_000);
+  const days = count(86_400_000);
+  if (minutes === 0) return "just now";
+  if (Math.abs(minutes) < 60) return text.format(minutes, "minute");
+  if (Math.abs(hours) < 48) return text.format(hours, "hour");
+  if (Math.abs(days) < 100) return text.format(days, "day");
+  if (Math.abs(days) < 700) return text.format(Math.round(days / 30.44), "month");
+  return text.format(Math.round(days / 365.25), "year");
+}
