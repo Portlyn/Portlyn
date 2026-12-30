@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Portlyn logo" width="120" />
+  <img src="assets/logo.svg" alt="Portlyn logo" width="120" />
 </p>
 
 <h1 align="center">Portlyn</h1>
