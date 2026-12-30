@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/portlyn/Portlyn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/portlyn/Portlyn/ci.yml?branch=main&label=ci"></a>
   <a href="https://github.com/portlyn/Portlyn/releases"><img alt="Release" src="https://img.shields.io/github/v/release/portlyn/Portlyn?include_prereleases&sort=semver"></a>
-  <img alt="Go version" src="https://img.shields.io/badge/go-1.26-00ADD8">
+  <img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/portlyn/Portlyn?label=go">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
@@ -22,7 +22,7 @@
   <a href="#features">Features</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#use-cases">Use cases</a> ·
-  <a href="docs/">Documentation</a> ·
+  <a href="https://docs.portlyn.dev">Documentation</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
 
@@ -95,7 +95,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 
 - Releases are built from GitHub Actions and signed with Cosign keyless via Sigstore
 - Self update verifies the SHA-256 checksum and the full Sigstore certificate chain through sigstore-go against an embedded TUF trust root before atomic swap
-- No telemetry, no analytics SDK, no automatic update checks
+- No telemetry and no analytics SDK. The hub checks GitHub for new releases every 12 hours and sends no instance data. Turn it off with `UPDATE_CHECK=false`
 
 ## Installation
 
@@ -132,7 +132,7 @@ cp .env.docker.example .env.docker
 docker compose --env-file .env.docker up -d
 ```
 
-The Compose stack pulls a pinned `ghcr.io/portlyn/portlyn` tag. Override it with `PORTLYN_IMAGE_TAG=v1.2.3`. The admin UI ships inside that image, so there is no separate frontend container. If the pull is denied because the GHCR packages are private, `docker login ghcr.io` or build locally with the dev overlay (`-f docker-compose.yml -f docker-compose.dev.yml up -d --build`).
+The Compose stack pulls a pinned `ghcr.io/portlyn/portlyn` tag. Override it with `PORTLYN_IMAGE_TAG=v1.2.3`. The admin UI ships inside that image, so there is no separate frontend container. To build it locally, add the dev overlay (`-f docker-compose.yml -f docker-compose.dev.yml up -d --build`).
 
 Detailed steps for release verification with Cosign, node agent enrollment, configuration, and the production checklist are in [docs/INSTALL.md](docs/INSTALL.md).
 
