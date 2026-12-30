@@ -155,10 +155,11 @@ type tunnelTargetItem struct {
 }
 
 type tunnelTargetsResponse struct {
-	Targets           []tunnelTargetItem `json:"targets"`
-	AdvertisedSubnets []string           `json:"advertised_subnets"`
-	ServerTunnelIP    string             `json:"server_tunnel_ip,omitempty"`
-	AllowedSources    []string           `json:"allowed_sources"`
+	Targets           []tunnelTargetItem      `json:"targets"`
+	PortForwards      []tunnelPortForwardItem `json:"port_forwards"`
+	AdvertisedSubnets []string                `json:"advertised_subnets"`
+	ServerTunnelIP    string                  `json:"server_tunnel_ip,omitempty"`
+	AllowedSources    []string                `json:"allowed_sources"`
 }
 
 func (s *Server) handleNodeSelfBootstrap(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -284,6 +285,11 @@ func (s *Server) handleNodeTunnelTargets(w stdhttp.ResponseWriter, r *stdhttp.Re
 			LocalAddr:  net.JoinHostPort(host, portStr),
 		})
 	}
+	portForwards, err := s.tunnelPortForwards(r.Context(), node.ID)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
 	settings, err := s.appSettings.Get(r.Context())
 	if err != nil {
 		s.internalError(w, err)
@@ -297,8 +303,10 @@ func (s *Server) handleNodeTunnelTargets(w stdhttp.ResponseWriter, r *stdhttp.Re
 			return
 		}
 	}
+	s.nodePolls.record(node.ID, r.URL.Query().Get("port_forwards") == "1", portForwards)
 	writeJSON(w, stdhttp.StatusOK, tunnelTargetsResponse{
 		Targets:           targets,
+		PortForwards:      portForwards,
 		AdvertisedSubnets: splitSubnetCSV(node.AdvertisedSubnets),
 		ServerTunnelIP:    strings.TrimSpace(settings.TunnelServerTunnelIP),
 		AllowedSources:    allowedSources,

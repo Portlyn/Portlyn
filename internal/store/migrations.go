@@ -146,6 +146,18 @@ var migrations = []Migration{
 			return db.Migrator().DropColumn(&domain.Certificate{}, "FailureCount")
 		},
 	},
+	{
+		ID: "0007_port_forwards",
+		Up: func(db *gorm.DB) error {
+			if db.Migrator().HasTable(&domain.PortForward{}) {
+				return nil
+			}
+			return db.Migrator().CreateTable(&domain.PortForward{})
+		},
+		Down: func(db *gorm.DB) error {
+			return db.Migrator().DropTable(&domain.PortForward{})
+		},
+	},
 }
 
 // Each migration commits together with its bookkeeping row, so a crash

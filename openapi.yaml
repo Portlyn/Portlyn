@@ -363,6 +363,58 @@ components:
         allowed_ips:
           type: array
           items: { type: string }
+    PortForward:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        protocol: { type: string, enum: [tcp, udp, tcp+udp] }
+        listen_port: { type: integer }
+        port_count: { type: integer }
+        target_host: { type: string }
+        target_port: { type: integer }
+        node_id: { type: integer, nullable: true }
+        node_name: { type: string }
+        proxy_protocol: { type: boolean }
+        ip_allowlist: { type: array, items: { type: string } }
+        ip_blocklist: { type: array, items: { type: string } }
+        allowed_countries: { type: array, items: { type: string } }
+        blocked_countries: { type: array, items: { type: string } }
+        enabled: { type: boolean }
+        status:
+          type: object
+          properties:
+            state: { type: string, enum: [listening, pending, error, disabled], description: Pending until the node has picked up the change }
+            error: { type: string }
+            active: { type: integer }
+            total: { type: integer }
+            denied: { type: integer }
+            last_denied:
+              type: object
+              properties:
+                ip: { type: string }
+                reason: { type: string }
+                at: { type: string, format: date-time }
+            rx_bytes: { type: integer }
+            tx_bytes: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    PortForwardInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 255 }
+        protocol: { type: string, enum: [tcp, udp, tcp+udp] }
+        listen_port: { type: integer, minimum: 1, maximum: 65535, description: First public port }
+        port_count: { type: integer, minimum: 1, maximum: 100, default: 1, description: Number of consecutive ports }
+        target_host: { type: string, description: Hostname or IP as seen from the node, or from the hub without a node }
+        target_port: { type: integer, minimum: 1, maximum: 65535, description: First target port, defaults to listen_port }
+        node_id: { type: integer }
+        proxy_protocol: { type: boolean, description: Send a PROXY protocol v2 header so a TCP target sees the client address }
+        ip_allowlist: { type: array, items: { type: string } }
+        ip_blocklist: { type: array, items: { type: string } }
+        allowed_countries: { type: array, items: { type: string } }
+        blocked_countries: { type: array, items: { type: string } }
+        enabled: { type: boolean, default: true }
     Session:
       type: object
       properties:
@@ -1599,6 +1651,63 @@ paths:
           schema: { type: integer }
       responses:
         "200": { description: Rotated, content: { application/json: { schema: { $ref: "#/components/schemas/ClientConfig" } } } }
+        "404": { description: Not found }
+
+  /port-forwards:
+    get:
+      summary: List port forwards
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PortForward" } } } }
+    post:
+      summary: Forward raw TCP or UDP ports
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/PortForwardInput"
+                - type: object
+                  required: [name, protocol, listen_port, target_host]
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/PortForward" } } } }
+        "400": { description: Invalid request }
+        "409": { description: Port is already used by another forward }
+
+  /port-forwards/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    get:
+      summary: Get a port forward
+      responses:
+        "200": { description: Port forward, content: { application/json: { schema: { $ref: "#/components/schemas/PortForward" } } } }
+        "404": { description: Not found }
+    patch:
+      summary: Update a port forward
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/PortForwardInput"
+                - type: object
+                  properties:
+                    clear_node_id: { type: boolean, description: Connect from the hub instead of a node }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/PortForward" } } } }
+        "400": { description: Invalid request }
+        "404": { description: Not found }
+        "409": { description: Port is already used by another forward }
+    delete:
+      summary: Delete a port forward
+      responses:
+        "204": { description: Deleted }
         "404": { description: Not found }
 
   /nodes:
