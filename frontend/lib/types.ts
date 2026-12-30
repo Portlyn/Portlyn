@@ -206,6 +206,56 @@ export interface Node {
   updated_at: string;
 }
 
+export type PortProtocol = "tcp" | "udp" | "tcp+udp";
+
+export interface PortForwardStatus {
+  state: "listening" | "pending" | "error" | "disabled";
+  error?: string;
+  active: number;
+  total: number;
+  denied: number;
+  last_denied?: { ip: string; reason: string; at: string };
+  rx_bytes: number;
+  tx_bytes: number;
+}
+
+export interface PortForward {
+  id: number;
+  name: string;
+  protocol: PortProtocol;
+  listen_port: number;
+  port_count: number;
+  target_host: string;
+  target_port: number;
+  node_id: number | null;
+  node_name?: string;
+  proxy_protocol: boolean;
+  ip_allowlist: string[];
+  ip_blocklist: string[];
+  allowed_countries: string[];
+  blocked_countries: string[];
+  enabled: boolean;
+  status: PortForwardStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PortForwardPayload {
+  name: string;
+  protocol: PortProtocol;
+  listen_port: number;
+  port_count: number;
+  target_host: string;
+  target_port: number;
+  node_id?: number;
+  clear_node_id?: boolean;
+  proxy_protocol: boolean;
+  ip_allowlist: string[];
+  ip_blocklist: string[];
+  allowed_countries: string[];
+  blocked_countries: string[];
+}
+
 export interface MeshClient {
   id: number;
   name: string;

@@ -12,6 +12,7 @@ const titles: Record<string, string> = {
   "/domains": "Domains",
   "/nodes": "Nodes",
   "/clients": "Clients",
+  "/ports": "Ports",
   "/certificates": "Certificates",
   "/dns-providers": "DNS Providers",
   "/system": "System",

@@ -15,7 +15,9 @@ async function startSetupAndReadSecret(page: Page): Promise<string> {
 async function disableMfa(page: Page, secret: string, used: Set<string>) {
   await page.goto("/security");
   const field = page.getByLabel("Current code");
-  if (!(await field.isVisible({ timeout: 10_000 }).catch(() => false))) {
+  const setup = page.getByRole("button", { name: "Set up authenticator" });
+  await expect(field.or(setup)).toBeVisible({ timeout: 10_000 });
+  if (!(await field.isVisible())) {
     return;
   }
   await field.fill(await unusedTotp(secret, used));

@@ -60,10 +60,11 @@ type selfBootstrapResponse struct {
 }
 
 type tunnelTargetsResponse struct {
-	Targets           []targetSpec `json:"targets"`
-	AdvertisedSubnets []string     `json:"advertised_subnets"`
-	ServerTunnelIP    string       `json:"server_tunnel_ip"`
-	AllowedSources    []string     `json:"allowed_sources"`
+	Targets           []targetSpec      `json:"targets"`
+	PortForwards      []portForwardSpec `json:"port_forwards"`
+	AdvertisedSubnets []string          `json:"advertised_subnets"`
+	ServerTunnelIP    string            `json:"server_tunnel_ip"`
+	AllowedSources    []string          `json:"allowed_sources"`
 }
 
 var version = "dev-agent"
@@ -184,6 +185,8 @@ func main() {
 
 	fwd := newForwarder(wgClient, peers)
 	defer fwd.stop()
+	ports := newPortForwards(wgClient, peers)
+	defer ports.stop()
 
 	refreshTargets := func() {
 		result, err := fetchTargets(client, api, state.NodeID, state.HeartbeatToken)
@@ -212,6 +215,7 @@ func main() {
 			log.Printf("subnet proxy now serving %v", state.Subnets)
 		}
 		fwd.reconcile(result.Targets)
+		ports.reconcile(result.PortForwards)
 	}
 	refreshTargets()
 
@@ -293,7 +297,7 @@ func selfBootstrap(client *http.Client, api, heartbeatToken string, nodeID uint,
 }
 
 func fetchTargets(client *http.Client, api string, nodeID uint, heartbeatToken string) (*tunnelTargetsResponse, error) {
-	url := fmt.Sprintf("%s/api/v1/nodes/%d/tunnel-targets", api, nodeID)
+	url := fmt.Sprintf("%s/api/v1/nodes/%d/tunnel-targets?port_forwards=1", api, nodeID)
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err

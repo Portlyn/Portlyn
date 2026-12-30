@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -226,12 +227,20 @@ func (n *NetStack) DialContext(ctx context.Context, network, address string) (ne
 		return nil, &net.OpError{Op: "dial", Err: fmt.Errorf("netstack dial requires an ip host: %w", err)}
 	}
 	full := tcpip.FullAddress{NIC: nicID, Addr: tcpip.AddrFromSlice(ip.AsSlice()), Port: uint16(port)}
+	if strings.HasPrefix(network, "udp") {
+		return gonet.DialUDP(n.stack, nil, &full, ipv4.ProtocolNumber)
+	}
 	return gonet.DialContextTCP(ctx, n.stack, full, ipv4.ProtocolNumber)
 }
 
 func (n *NetStack) ListenTCP(port int) (net.Listener, error) {
 	full := tcpip.FullAddress{NIC: nicID, Addr: n.listenAddr, Port: uint16(port)}
 	return gonet.ListenTCP(n.stack, full, ipv4.ProtocolNumber)
+}
+
+func (n *NetStack) ListenUDP(port int) (net.PacketConn, error) {
+	full := tcpip.FullAddress{NIC: nicID, Addr: n.listenAddr, Port: uint16(port)}
+	return gonet.DialUDP(n.stack, &full, nil, ipv4.ProtocolNumber)
 }
 
 func (n *NetStack) EnableForwarding() error {

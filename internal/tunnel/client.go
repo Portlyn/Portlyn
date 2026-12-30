@@ -174,6 +174,17 @@ func (c *Client) ListenTCP(port int) (net.Listener, error) {
 	return ns.ListenTCP(port)
 }
 
+func (c *Client) ListenUDP(port int) (net.PacketConn, error) {
+	c.mu.Lock()
+	ns := c.net
+	started := c.started
+	c.mu.Unlock()
+	if !started || ns == nil {
+		return nil, fmt.Errorf("tunnel client: not running")
+	}
+	return ns.ListenUDP(port)
+}
+
 func (c *Client) HandshakeAge() (time.Time, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

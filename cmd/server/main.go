@@ -26,6 +26,7 @@ import (
 	"portlyn/internal/geoip"
 	apihttp "portlyn/internal/http"
 	"portlyn/internal/observability"
+	"portlyn/internal/portforward"
 	"portlyn/internal/proxy"
 	"portlyn/internal/rate"
 	"portlyn/internal/scanner"
@@ -458,6 +459,18 @@ func main() {
 		}
 	})
 	exposureScanner.SetForwarderReport(proxyManager.ForwarderReport)
+	portForwards := portforward.New(portforward.Options{
+		List:             store.NewPortForwardStore(db).List,
+		DialTunnel:       tunnelServer.DialContext,
+		DialLocal:        portforward.LocalDialer(!cfg.AllowPrivateUpstreams, apihttp.OwnTCPPorts(cfg)),
+		Countries:        geoipLookup,
+		Reputation:       crowdSecClient,
+		GeoIPFailOpen:    cfg.GeoIPFailOpen,
+		CrowdSecFailOpen: cfg.CrowdSecFailOpen,
+		Logger:           logger,
+	})
+	server.SetPortForwards(portForwards)
+	portForwards.Start(rootCtx)
 	proxyManager.Start(rootCtx)
 	updateChecker := updatecheck.New(updatecheck.Options{
 		Repo:           updateRepo,

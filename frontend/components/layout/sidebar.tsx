@@ -10,6 +10,7 @@ import {
   IconKey,
   IconListDetails,
   IconLock,
+  IconPlugConnected,
   IconSettings,
   IconShieldCheck,
   IconUsers,
@@ -43,7 +44,8 @@ const navSections: Array<{ section: string; items: NavItem[] }> = [
     section: "Network",
     items: [
       { label: "Nodes", href: "/nodes", icon: IconActivity, roles: ["admin"] },
-      { label: "Clients", href: "/clients", icon: IconDeviceLaptop, roles: ["admin"] }
+      { label: "Clients", href: "/clients", icon: IconDeviceLaptop, roles: ["admin"] },
+      { label: "Ports", href: "/ports", icon: IconPlugConnected, roles: ["admin"] }
     ]
   },
   {

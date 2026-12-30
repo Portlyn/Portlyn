@@ -25,6 +25,7 @@ import (
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
 	"portlyn/internal/observability"
+	"portlyn/internal/portforward"
 	"portlyn/internal/proxy"
 	"portlyn/internal/rate"
 	"portlyn/internal/scanner"
@@ -74,6 +75,9 @@ type Server struct {
 	nodeRateLimiter  rate.RateLimiter
 	bootWarnings     []StatusCondition
 	breakGlass       breakGlassState
+	portForwards     *store.PortForwardStore
+	portForwarder    *portforward.Manager
+	nodePolls        nodePolls
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, lookup *geoip.Lookup, crowdsec *security.CrowdSec) {
@@ -145,6 +149,7 @@ func NewServer(
 		proxy:            proxyManager,
 		users:            userStore,
 		apiTokens:        store.NewAPITokenStore(db),
+		portForwards:     store.NewPortForwardStore(db),
 		groups:           groupStore,
 		nodes:            nodeStore,
 		clients:          clientStore,
@@ -364,6 +369,12 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/clients", s.handleCreateClient)
 				r.Post("/clients/{id}/rotate", s.handleRotateClient)
 				r.Delete("/clients/{id}", s.handleDeleteClient)
+
+				r.Get("/port-forwards", s.handleListPortForwards)
+				r.Post("/port-forwards", s.handleCreatePortForward)
+				r.Get("/port-forwards/{id}", s.handleGetPortForward)
+				r.Patch("/port-forwards/{id}", s.handleUpdatePortForward)
+				r.Delete("/port-forwards/{id}", s.handleDeletePortForward)
 
 				r.Post("/services/{id}/magic-link", s.handleIssueMagicLink)
 
