@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { type ReactNode, Suspense } from "react";
+import { type ReactNode, Suspense, useEffect, useState } from "react";
 
 import { AccessForm } from "@/components/services/access-form";
 import { AccessPanel } from "@/components/services/access-panel";
@@ -11,6 +11,7 @@ import { ExposurePanel } from "@/components/services/exposure-panel";
 import { RecentRequests } from "@/components/services/recent-requests";
 import { RulesForm } from "@/components/services/rules-form";
 import { RulesPanel } from "@/components/services/rules-panel";
+import { serviceState } from "@/components/services/service-state";
 import { ServiceTitle } from "@/components/services/service-title";
 import { ShareDialog } from "@/components/services/share-dialog";
 import { TargetPanel } from "@/components/services/target-panel";
@@ -40,7 +41,11 @@ const titles: Partial<Record<Layer, string>> = {
 
 function ServiceDetail({ id }: { id: number }) {
   const router = useRouter();
-  const service = useResource(() => apiFetch<Service>(`/api/v1/services/${id}`), "The service could not be loaded.", 15_000);
+  const [waiting, setWaiting] = useState(true);
+  const service = useResource(() => apiFetch<Service>(`/api/v1/services/${id}`), "The service could not be loaded.", waiting ? 3_000 : 15_000);
+  useEffect(() => {
+    if (service.data) setWaiting(serviceState(service.data).tone === "wait");
+  }, [service.data]);
   const around = useResource(
     () =>
       Promise.all([
