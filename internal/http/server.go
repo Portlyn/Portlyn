@@ -523,6 +523,10 @@ func (s *Server) handleStoreError(w stdhttp.ResponseWriter, err error) {
 		writeError(w, stdhttp.StatusNotFound, "not_found", "resource not found")
 		return
 	}
+	if errors.Is(err, store.ErrInUse) {
+		writeError(w, stdhttp.StatusConflict, "in_use", err.Error())
+		return
+	}
 	s.internalError(w, err)
 }
 

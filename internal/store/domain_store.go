@@ -62,12 +62,12 @@ func (s *DomainStore) Update(ctx context.Context, item *domain.Domain) error {
 }
 
 func (s *DomainStore) Delete(ctx context.Context, id uint) error {
-	result := s.db.WithContext(ctx).Delete(&domain.Domain{}, id)
-	if result.Error != nil {
-		return result.Error
+	db := s.db.WithContext(ctx)
+	if err := inUse(db, &domain.Service{}, "name", "domain_id", id); err != nil {
+		return err
 	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
+	if err := inUse(db, &domain.Certificate{}, "primary_domain", "domain_id", id); err != nil {
+		return err
 	}
-	return nil
+	return deleteRow(db, &domain.Domain{}, id, "")
 }
