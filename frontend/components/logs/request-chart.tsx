@@ -9,17 +9,18 @@ import { type Bucket, requestHistory, stepLabel } from "./request-buckets";
 
 const BAR = 26;
 const clock = new Intl.DateTimeFormat("de-DE", { timeStyle: "short" });
+const exactClock = new Intl.DateTimeFormat("de-DE", { timeStyle: "medium" });
 
 export function RequestChart({ entries, complete, wide }: { entries: AccessLogEntry[]; complete: boolean; wide?: boolean }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const history = requestHistory(entries, complete);
   if (!history) return null;
 
-  const { buckets, minutes, peak } = history;
+  const { buckets, seconds, peak } = history;
   const first = buckets[0];
   const last = buckets[buckets.length - 1];
   const oneDay = new Date(first.start).toDateString() === new Date(last.start).toDateString();
-  const label = (bucket: Bucket) => (oneDay ? clock.format(bucket.start) : formatDateTime(new Date(bucket.start).toISOString()));
+  const label = (bucket: Bucket) => (oneDay ? (seconds < 60 ? exactClock : clock).format(bucket.start) : formatDateTime(new Date(bucket.start).toISOString()));
   const share = (value: number) => (value === 0 ? 0 : `max(2px, ${(value / peak) * 96}%)`);
   const focus = buckets.find((bucket) => bucket.start === hovered);
   const failed = buckets.reduce((sum, bucket) => sum + bucket.failed, 0);
@@ -29,7 +30,7 @@ export function RequestChart({ entries, complete, wide }: { entries: AccessLogEn
       <div
         className={styles.bars}
         role="img"
-        aria-label={`Requests per ${stepLabel(minutes)}, at most ${peak}. ${failed} of ${entries.length} failed.`}
+        aria-label={`Requests per ${stepLabel(seconds)}, at most ${peak}. ${failed} of ${entries.length} failed.`}
         onPointerLeave={() => setHovered(null)}
       >
         {buckets.map((bucket) => (
@@ -48,7 +49,7 @@ export function RequestChart({ entries, complete, wide }: { entries: AccessLogEn
           </span>
         ) : (
           <span>
-            Up to {peak} per {stepLabel(minutes)}
+            Up to {peak} per {stepLabel(seconds)}
             <span className={styles.legend}>failed</span>
           </span>
         )}

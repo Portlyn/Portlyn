@@ -20,7 +20,7 @@ const reasons: Record<string, string> = {
   route_miss: "No service for this address",
   session_bridge: "Signed in",
   route_access_bridge: "Access granted by PIN or code",
-  magic_link: "Access granted by magic link"
+  magic_link: "Opened with a shared link"
 };
 
 function delivered(status: number) {
