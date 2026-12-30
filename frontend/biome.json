@@ -31,6 +31,9 @@
         "noDescendingSpecificity": "off",
         "useConst": "error"
       },
+      "performance": {
+        "noImgElement": "off"
+      },
       "a11y": {
         "preset": "none"
       }
