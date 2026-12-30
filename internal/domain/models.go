@@ -240,7 +240,7 @@ type User struct {
 	Email                   string          `gorm:"uniqueIndex;size:255;not null" json:"email"`
 	PasswordHash            string          `gorm:"size:255" json:"-"`
 	Role                    string          `gorm:"size:32;not null;default:viewer" json:"role"`
-	Active                  bool            `gorm:"not null;default:true" json:"active"`
+	Active                  bool            `gorm:"not null" json:"active"`
 	MustChangePassword      bool            `gorm:"not null;default:false" json:"must_change_password"`
 	MFAEnabled              bool            `gorm:"not null;default:false" json:"mfa_enabled"`
 	MFASecret               string          `gorm:"size:1024" json:"-"`
@@ -332,7 +332,7 @@ type Client struct {
 	WGTunnelIP      string     `gorm:"size:64;index" json:"wg_tunnel_ip"`
 	WGAllowedIPs    string     `gorm:"size:512" json:"wg_allowed_ips"`
 	AllowedNodeIDs  string     `gorm:"size:512" json:"allowed_node_ids"`
-	Enabled         bool       `gorm:"not null;default:true" json:"enabled"`
+	Enabled         bool       `gorm:"not null" json:"enabled"`
 	WGLastHandshake *time.Time `json:"wg_last_handshake"`
 	WGRxBytes       int64      `gorm:"not null;default:0" json:"wg_rx_bytes"`
 	WGTxBytes       int64      `gorm:"not null;default:0" json:"wg_tx_bytes"`
@@ -347,8 +347,8 @@ type NodeEnrollmentToken struct {
 	Description string     `gorm:"type:text" json:"description"`
 	TokenHash   string     `gorm:"uniqueIndex;size:128;not null" json:"-"`
 	ExpiresAt   *time.Time `gorm:"index" json:"expires_at"`
-	SingleUse   bool       `gorm:"not null;default:true" json:"single_use"`
-	Active      bool       `gorm:"not null;default:true" json:"active"`
+	SingleUse   bool       `gorm:"not null" json:"single_use"`
+	Active      bool       `gorm:"not null" json:"active"`
 	UsedAt      *time.Time `json:"used_at"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
@@ -381,7 +381,7 @@ type Certificate struct {
 	LastCheckedAt     *time.Time       `json:"last_checked_at"`
 	NextRenewalAt     *time.Time       `json:"next_renewal_at"`
 	RenewalWindowDays int              `gorm:"not null;default:30" json:"renewal_window_days"`
-	IsAutoRenew       bool             `gorm:"not null;default:true" json:"is_auto_renew"`
+	IsAutoRenew       bool             `gorm:"not null" json:"is_auto_renew"`
 	FailureCount      int              `gorm:"not null;default:0" json:"failure_count"`
 	NextAttemptAt     *time.Time       `gorm:"index" json:"next_attempt_at"`
 	DNSProviderID     *uint            `gorm:"index" json:"dns_provider_id"`
@@ -405,7 +405,7 @@ type DNSProvider struct {
 	Type                string          `gorm:"size:64;not null;index" json:"type"`
 	ConfigEncrypted     string          `gorm:"type:text" json:"-"`
 	ConfigHint          string          `gorm:"size:512" json:"config_hint"`
-	IsActive            bool            `gorm:"not null;default:true" json:"is_active"`
+	IsActive            bool            `gorm:"not null" json:"is_active"`
 	LastTestedAt        *time.Time      `json:"last_tested_at"`
 	LastTestStatus      string          `gorm:"size:64" json:"last_test_status"`
 	LastTestError       string          `gorm:"type:text" json:"last_test_error"`
@@ -573,7 +573,7 @@ type AuditWebhook struct {
 	SecretEncrypted string          `gorm:"column:secret_hashed;type:text" json:"-"`
 	SecretPreview   string          `gorm:"size:32" json:"secret_preview"`
 	EventTypes      JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"event_types"`
-	Active          bool            `gorm:"not null;default:true" json:"active"`
+	Active          bool            `gorm:"not null" json:"active"`
 	LastFiredAt     *time.Time      `json:"last_fired_at"`
 	LastStatus      int             `gorm:"not null;default:0" json:"last_status"`
 	LastError       string          `gorm:"type:text" json:"last_error"`
@@ -618,9 +618,9 @@ type AppSettings struct {
 	OIDCAdminRoleValue        string          `gorm:"size:255" json:"oidc_admin_role_value"`
 	OIDCProviderLabel         string          `gorm:"size:255" json:"oidc_provider_label"`
 	OIDCAllowEmailLinking     bool            `gorm:"not null;default:false" json:"oidc_allow_email_linking"`
-	OIDCRequireVerifiedEmail  bool            `gorm:"not null;default:true" json:"oidc_require_verified_email"`
+	OIDCRequireVerifiedEmail  bool            `gorm:"not null" json:"oidc_require_verified_email"`
 	LocalLoginDisabled        bool            `gorm:"not null;default:false" json:"local_login_disabled"`
-	OTPEnabled                bool            `gorm:"not null;default:true" json:"otp_enabled"`
+	OTPEnabled                bool            `gorm:"not null" json:"otp_enabled"`
 	OTPTokenTTLSeconds        int             `gorm:"not null;default:600" json:"otp_token_ttl_seconds"`
 	OTPRequestLimit           int             `gorm:"not null;default:5" json:"otp_request_limit"`
 	OTPRequestWindowSeconds   int             `gorm:"not null;default:900" json:"otp_request_window_seconds"`
