@@ -110,10 +110,7 @@ func (s *Server) Start(ctx context.Context, settings *domain.AppSettings) error 
 	netStack.SetInboundFilter(func(src, dst netip.Addr) bool {
 		return dst == tunnelIP || s.forwardAllowed(src, dst)
 	})
-	if err := netStack.EnableForwarding(); err != nil {
-		dev.Close()
-		return fmt.Errorf("tunnel: enable forwarding: %w", err)
-	}
+	netStack.EnableForwarding()
 
 	s.device = dev
 	s.net = netStack

@@ -110,6 +110,44 @@ func TestNetStackInboundFilterDropsPackets(t *testing.T) {
 	}
 }
 
+func TestNetStackForwardsPacketsForOtherPeers(t *testing.T) {
+	dev, ns, err := CreateNetStack([]netip.Addr{netip.MustParseAddr("10.42.0.1")}, 1420)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ns.Close() })
+	ns.EnableForwarding()
+
+	packet := func(ttl uint8) []byte {
+		raw := make([]byte, header.IPv4MinimumSize+4)
+		ip := header.IPv4(raw)
+		ip.Encode(&header.IPv4Fields{
+			TotalLength: uint16(len(raw)),
+			TTL:         ttl,
+			Protocol:    uint8(header.UDPProtocolNumber),
+			SrcAddr:     tcpip.AddrFrom4([4]byte{10, 42, 1, 2}),
+			DstAddr:     tcpip.AddrFrom4([4]byte{10, 42, 0, 3}),
+		})
+		ip.SetChecksum(^ip.CalculateChecksum())
+		copy(raw[header.IPv4MinimumSize:], "data")
+		return raw
+	}
+	expired, valid := packet(1), packet(64)
+	go func() { _, _ = dev.Write([][]byte{expired, valid}, 0) }()
+
+	got, sizes := make([]byte, 1500), make([]int, 1)
+	if _, err := dev.Read([][]byte{got}, sizes, 0); err != nil {
+		t.Fatal(err)
+	}
+	ip := header.IPv4(got[:sizes[0]])
+	if sizes[0] != len(valid) || ip.TTL() != 63 || !ip.IsChecksumValid() || string(got[header.IPv4MinimumSize:sizes[0]]) != "data" {
+		t.Fatalf("forwarded %d bytes, ttl %d, checksum valid %t", sizes[0], ip.TTL(), ip.IsChecksumValid())
+	}
+	if ip := header.IPv4(valid); ip.TTL() != 64 {
+		t.Fatal("the received packet was changed")
+	}
+}
+
 func upPeerDevice(t *testing.T, dev *device.Device, privateKey, serverPublicKey string, port int, allowed []string) {
 	t.Helper()
 	privHex, err := keyToHex(privateKey)
