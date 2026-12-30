@@ -13,7 +13,7 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
-import { BootstrapWizard } from "@/components/bootstrap/wizard";
+import { Setup } from "@/components/setup/setup";
 import { LoadingPage } from "@/components/ui/empty";
 import { ToastProvider } from "@/components/ui/toast";
 import theme from "@/theme";
@@ -132,11 +132,11 @@ function AuthProvider({ children }: { children: ReactNode }) {
     [completeAuth, handleLogout, isLoading, login, token, user]
   );
 
-  const showWizard = Boolean(
+  const showSetup = Boolean(
     user && (user.bootstrap_required || user.must_change_password) && !user.bootstrap_dismissed
   );
 
-  const handleWizardComplete = useCallback(
+  const handleSetupComplete = useCallback(
     async (updates?: { user?: User; dismissed?: boolean }) => {
       if (updates?.user) {
         setUser((current) => (current ? { ...current, ...updates.user } : updates.user!));
@@ -155,8 +155,9 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={value}>
-      {showWizard && user ? <BootstrapWizard user={user} onComplete={handleWizardComplete} /> : null}
-      {isPublicAuthRoute || (!isLoading && Boolean(user)) ? (
+      {showSetup && user ? (
+        <Setup user={user} onComplete={handleSetupComplete} />
+      ) : isPublicAuthRoute || (!isLoading && Boolean(user)) ? (
         children
       ) : (
         <LoadingPage />

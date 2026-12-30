@@ -1,17 +1,10 @@
-import type { AuthUISettings } from "@/lib/types";
+import type { CSSProperties } from "react";
 
-const legacyColorMap: Record<string, string> = {
-  "#0a0d14": "#0d0e11",
-  "#162033": "#121316",
-  "#111826": "#181b20",
-  "#2f6fed": "#654c96",
-  "#f8fafc": "#f4f7fb",
-  "#94a3b8": "#9aa3b2"
-};
+import type { AuthConfigResponse, AuthUISettings } from "@/lib/types";
 
 export const defaultAuthUI: AuthUISettings = {
   brand_name: "Portlyn",
-  logo_url: "/logo.png",
+  logo_url: "/logo.svg",
   background_color: "#0d0e11",
   background_accent: "#1f232b",
   panel_color: "#181b20",
@@ -36,79 +29,87 @@ export const defaultAuthUI: AuthUISettings = {
   forbidden_retry_label: "Try again"
 };
 
+type ColorKey = "background_color" | "background_accent" | "panel_color" | "button_color" | "text_color" | "muted_text_color";
+
+/** Defaults of earlier versions that are still stored in existing databases. */
+const formerDefaults: Record<ColorKey, string[]> = {
+  background_color: ["#0a0d14"],
+  background_accent: ["#162033", "#121316"],
+  panel_color: ["#111826"],
+  button_color: ["#2f6fed"],
+  text_color: ["#f8fafc"],
+  muted_text_color: ["#94a3b8"]
+};
+
 export function mergeAuthUI(value?: Partial<AuthUISettings> | null): AuthUISettings {
-  const merged = { ...defaultAuthUI, ...(value || {}) };
-
-  return {
-    ...merged,
-    logo_url: merged.logo_url?.trim() ? merged.logo_url : defaultAuthUI.logo_url,
-    background_color: normalizeLegacyColor(merged.background_color),
-    background_accent: normalizeLegacyColor(merged.background_accent),
-    panel_color: normalizeLegacyColor(merged.panel_color),
-    button_color: normalizeLegacyColor(merged.button_color),
-    text_color: normalizeLegacyColor(merged.text_color),
-    muted_text_color: normalizeLegacyColor(merged.muted_text_color)
-  };
-}
-
-export function authShellStyle(ui: AuthUISettings) {
-  return {
-    minHeight: "100vh",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 16,
-    background: `linear-gradient(180deg, ${ui.background_color} 0%, #121316 48%, #0d0e11 100%)`
-  } as const;
-}
-
-export function authCardStyle(ui: AuthUISettings) {
-  return {
-    backgroundColor: ui.panel_color,
-    color: ui.text_color,
-    borderColor: "rgba(255, 255, 255, 0.08)",
-    boxShadow: "0 28px 64px -36px rgba(0, 0, 0, 0.92)"
-  } as const;
-}
-
-export function buttonStyle(ui: AuthUISettings) {
-  return {
-    backgroundColor: ui.button_color,
-    borderColor: "rgba(255, 255, 255, 0.08)",
-    color: ui.text_color,
-    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)"
-  } as const;
-}
-
-export function inputStyles(ui: AuthUISettings) {
-  return {
-    label: {
-      color: ui.text_color
-    },
-    input: {
-      backgroundColor: "rgba(255, 255, 255, 0.03)",
-      color: ui.text_color,
-      borderColor: "rgba(255, 255, 255, 0.1)"
+  const merged = { ...defaultAuthUI, ...value };
+  const logo = merged.logo_url?.trim();
+  merged.logo_url = !logo || logo === "/logo.png" ? defaultAuthUI.logo_url : logo;
+  for (const [key, former] of Object.entries(formerDefaults) as Array<[ColorKey, string[]]>) {
+    const color = merged[key]?.trim().toLowerCase();
+    if (!color || color === defaultAuthUI[key] || former.includes(color)) {
+      merged[key] = defaultAuthUI[key];
     }
-  } as const;
+  }
+  return merged;
 }
 
-export function authInfoAlertStyle(ui: AuthUISettings) {
-  return {
-    root: {
-      backgroundColor: "rgba(255, 255, 255, 0.04)",
-      borderColor: "rgba(255, 255, 255, 0.08)",
-      color: ui.text_color
-    },
-    title: {
-      color: ui.text_color
-    },
-    body: {
-      color: ui.text_color
+export function hasOwnLogo(ui: AuthUISettings) {
+  return ui.logo_url !== defaultAuthUI.logo_url;
+}
+
+/** The text an admin has set, or `standard` as long as the setting was never changed. */
+export function ownText(ui: AuthUISettings, key: keyof AuthUISettings, standard: string) {
+  const text = ui[key]?.trim();
+  return text && text !== defaultAuthUI[key] ? text : standard;
+}
+
+export function ssoLabel(config: AuthConfigResponse, key: "login_oidc_label" | "route_oidc_label") {
+  return ownText(config.ui, key, `Continue with ${config.oidc_label || "SSO"}`);
+}
+
+function brightness(color: string) {
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(color.trim());
+  const long = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color.trim());
+  const parts = short ? short.slice(1).map((part) => part + part) : long?.slice(1);
+  if (!parts) {
+    return null;
+  }
+  const [r, g, b] = parts.map((part) => Number.parseInt(part, 16));
+  return r * 0.299 + g * 0.587 + b * 0.114;
+}
+
+const mix = (color: string, other: string, share: number) => `color-mix(in srgb, ${color}, ${other} ${share}%)`;
+
+/** Overrides the design tokens with the colours from the settings. Empty for the defaults, so both themes work. */
+export function authColors(ui: AuthUISettings): CSSProperties {
+  const own = (key: ColorKey) => ui[key] !== defaultAuthUI[key];
+  const vars: Record<string, string> = {};
+  if (own("button_color")) {
+    vars["--accent"] = ui.button_color;
+    vars["--accent-hover"] = mix(ui.button_color, "#fff", 12);
+    vars["--on-accent"] = (brightness(ui.button_color) ?? 0) > 165 ? "#18181b" : "#fff";
+    vars["--focus"] = mix(ui.button_color, "var(--text)", 35);
+  }
+  if (own("background_color") || own("background_accent") || own("panel_color") || own("text_color") || own("muted_text_color")) {
+    const text = ui.text_color;
+    const line = mix(text, "transparent", 90);
+    vars.colorScheme = (brightness(ui.background_color) ?? 0) > 140 ? "light" : "dark";
+    vars["--page"] = ui.background_color;
+    vars["--surface"] = ui.panel_color;
+    vars["--raised"] = ui.panel_color;
+    vars["--hover"] = mix(ui.panel_color, text, 8);
+    vars["--text"] = text;
+    vars["--text-2"] = ui.muted_text_color;
+    vars["--text-3"] = ui.muted_text_color;
+    vars["--line"] = line;
+    vars["--line-strong"] = mix(text, "transparent", 80);
+    vars["--selected"] = mix(text, "transparent", 93);
+    vars["--bad-text"] = mix("#ef5350", text, 35);
+    vars["--shadow"] = `0 0 0 1px ${line}`;
+    if (own("background_accent")) {
+      vars.backgroundImage = `linear-gradient(${ui.background_accent}, ${ui.background_color})`;
     }
-  } as const;
-}
-
-function normalizeLegacyColor(value: string) {
-  return legacyColorMap[value.toLowerCase()] || value;
+  }
+  return vars as CSSProperties;
 }

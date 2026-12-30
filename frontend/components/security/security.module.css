@@ -1,0 +1,41 @@
+.setup {
+  display: grid;
+  gap: 16px;
+}
+
+.setup p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.setup img {
+  border-radius: var(--radius);
+  background: #fff;
+}
+
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--radius-s);
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-family: var(--mono);
+  font-size: 13px;
+  list-style: none;
+}
+
+.buttons {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+}
+
+.count {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}

@@ -1,0 +1,117 @@
+.page {
+  --control: 40px;
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100dvh;
+  padding: 24px 20px;
+  background-color: var(--page);
+  color: var(--text);
+}
+
+.column {
+  display: grid;
+  gap: 16px;
+  width: min(320px, 100%);
+  margin-block: auto;
+  padding-block: 16px;
+}
+
+.head {
+  margin-bottom: 6px;
+}
+
+.logo {
+  margin-bottom: 12px;
+}
+
+.logo img {
+  display: block;
+  width: auto;
+  max-width: 180px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin-top: 4px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.foot img {
+  width: auto;
+  max-width: 60px;
+  height: 16px;
+}
+
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-3);
+}
+
+.or::before,
+.or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line-strong);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.corner {
+  position: relative;
+}
+
+.corner > button {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--text-2);
+  border-radius: 50%;
+  animation: turn 800ms linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}

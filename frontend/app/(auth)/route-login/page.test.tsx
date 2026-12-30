@@ -1,50 +1,97 @@
-import { MantineProvider } from "@mantine/core";
-import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
-import { createSessionBridgeToken } from "@/lib/auth";
+import { createSessionBridgeToken, getRouteAuthService, requestRouteEmailCode } from "@/lib/auth";
 import RouteLoginPage from "./page";
 
-const user = { id: 2, email: "viewer@example.com", role: "viewer", auth_provider: "local" };
+const viewer = { id: 2, email: "viewer@example.com", role: "viewer", auth_provider: "local" };
+const service = { id: 1, name: "Jellyfin", domain_name: "test.example.com", path: "/", access_method: "session" };
+const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("serviceId=1&returnTo=https%3A%2F%2Ftest.example.com%2F")
 }));
 
-vi.mock("@/components/providers", () => ({
-  useAuth: () => ({ isAuthenticated: true, user, isLoading: false })
-}));
+vi.mock("@/components/providers", () => ({ useAuth: () => auth.value }));
 
 vi.mock("@/lib/auth", () => ({
   createSessionBridgeToken: vi.fn(),
-  getAuthConfig: vi.fn().mockResolvedValue({ oidc_enabled: false, ui: {} }),
-  getRouteAuthService: vi.fn().mockResolvedValue({ id: 1, name: "test", domain_name: "test.example.com", access_method: "session" }),
+  getAuthConfig: vi.fn().mockResolvedValue({ oidc_enabled: false, otp_enabled: false, ui: {} }),
+  getRouteAuthService: vi.fn(),
+  login: vi.fn(),
+  logoutRequest: vi.fn(),
+  requestOTP: vi.fn(),
   requestRouteEmailCode: vi.fn(),
   startOIDCLogin: vi.fn(),
+  verifyMFA: vi.fn(),
+  verifyOTP: vi.fn(),
   verifyRouteEmailCode: vi.fn(),
   verifyRoutePIN: vi.fn()
 }));
 
+const signedIn = { isAuthenticated: true, user: viewer, isLoading: false };
+const signedOut = { isAuthenticated: false, user: null, isLoading: false };
+
 describe("RouteLoginPage", () => {
+  afterEach(cleanup);
+
   beforeEach(() => {
-    window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
     vi.mocked(createSessionBridgeToken).mockReset();
+    vi.mocked(requestRouteEmailCode).mockReset();
+    vi.mocked(getRouteAuthService).mockReset().mockResolvedValue(service as never);
   });
 
   it("does not retry the session bridge after it was rejected", async () => {
+    auth.value = signedIn;
     vi.mocked(createSessionBridgeToken).mockRejectedValue(
       new ApiError("complete account setup or enroll mfa before accessing this endpoint", 403, "bootstrap_required")
     );
 
-    render(
-      <MantineProvider>
-        <RouteLoginPage />
-      </MantineProvider>
-    );
+    render(<RouteLoginPage />);
 
-    expect(await screen.findByText(/complete account setup/)).toBeInTheDocument();
+    expect(await screen.findByText(/complete account setup/i)).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await waitFor(() => expect(createSessionBridgeToken).toHaveBeenCalledTimes(1));
+    expect(createSessionBridgeToken).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(createSessionBridgeToken).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(createSessionBridgeToken).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for the account on the page of the service", async () => {
+    auth.value = signedOut;
+    render(<RouteLoginPage />);
+
+    expect(await screen.findByRole("heading", { name: "Sign in to Jellyfin" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Email me a code" })).toBeNull();
+    expect(createSessionBridgeToken).not.toHaveBeenCalled();
+  });
+
+  it("does not open services with single sign-on only for a local account", async () => {
+    auth.value = signedIn;
+    vi.mocked(getRouteAuthService).mockResolvedValue({ ...service, access_method: "oidc_only" } as never);
+    render(<RouteLoginPage />);
+
+    expect(await screen.findByText(/single sign-on is turned off/i)).toBeInTheDocument();
+    expect(createSessionBridgeToken).not.toHaveBeenCalled();
+  });
+
+  it("answers the same whether an address has access or not", async () => {
+    auth.value = signedOut;
+    vi.mocked(getRouteAuthService).mockResolvedValue({ ...service, access_method: "email_code" } as never);
+    vi.mocked(requestRouteEmailCode).mockRejectedValue(
+      new ApiError("email domain is not allowed for this route", 403, "email_domain_not_allowed")
+    );
+    render(<RouteLoginPage />);
+
+    fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "eve@example.org" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+
+    expect(await screen.findByText("If eve@example.org has access, a code is on its way.")).toBeInTheDocument();
+    expect(screen.queryByText(/not allowed/i)).toBeNull();
   });
 });

@@ -1,0 +1,28 @@
+.progress {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.progress i {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+.progress i[data-done] {
+  background: var(--accent);
+}
+
+.text {
+  display: grid;
+  gap: 12px;
+}
+
+.text p {
+  margin: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
