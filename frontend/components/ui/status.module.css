@@ -1,0 +1,40 @@
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+}
+
+.status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 2.5px;
+  background: var(--off);
+}
+
+.ok::before {
+  background: var(--ok);
+}
+
+.bad {
+  color: var(--bad-text);
+}
+
+.bad::before {
+  background: var(--bad);
+}
+
+.warn {
+  color: var(--warn-text);
+}
+
+.warn::before {
+  background: var(--warn);
+}
+
+.wait::before {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--off);
+}

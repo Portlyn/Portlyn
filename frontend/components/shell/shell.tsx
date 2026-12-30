@@ -1,0 +1,153 @@
+"use client";
+
+import {
+  IconDots,
+  IconDownload,
+  IconHome,
+  IconList,
+  IconLogout,
+  IconMoon,
+  IconServer2,
+  IconSettings,
+  IconShieldLock,
+  IconSitemap,
+  IconSun,
+  IconUsers,
+  IconWorld
+} from "@tabler/icons-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { type ReactElement, type ReactNode, useEffect, useState } from "react";
+
+import { UpdateNotice, useUpdateStatus } from "@/components/shell/update-notice";
+import { Button } from "@/components/ui/button";
+import { Menu, type MenuEntry } from "@/components/ui/menu";
+import { homeFor, normalizePath, type Section, sectionOf, sectionsFor } from "@/lib/navigation";
+import { applyTheme, readTheme, type ThemeChoice } from "@/lib/theme";
+import type { User } from "@/lib/types";
+import styles from "./shell.module.css";
+
+const icons: Record<Section["icon"], ReactElement> = {
+  overview: <IconHome />,
+  services: <IconServer2 />,
+  domains: <IconWorld />,
+  network: <IconSitemap />,
+  access: <IconUsers />,
+  logs: <IconList />,
+  settings: <IconSettings />
+};
+
+function useAccountMenu(logout: () => void): MenuEntry[] {
+  const [theme, setTheme] = useState<ThemeChoice>("dark");
+  useEffect(() => setTheme(readTheme()), []);
+  const next = theme === "light" ? "dark" : "light";
+  return [
+    { label: "Account and security", icon: <IconShieldLock />, href: "/security" },
+    {
+      label: next === "light" ? "Light theme" : "Dark theme",
+      icon: next === "light" ? <IconSun /> : <IconMoon />,
+      onSelect: () => {
+        applyTheme(next);
+        setTheme(next);
+      }
+    },
+    "line",
+    { label: "Sign out", icon: <IconLogout />, onSelect: logout }
+  ];
+}
+
+function initials(user: User) {
+  return (user.display_name || user.username || user.email).slice(0, 2).toUpperCase();
+}
+
+export function Shell({ children, user, logout }: { children: ReactNode; user: User; logout: () => void }) {
+  const pathname = usePathname();
+  const path = normalizePath(pathname);
+  const current = sectionOf(pathname);
+  const available = sectionsFor(user.role);
+  const account = useAccountMenu(logout);
+  const update = useUpdateStatus();
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const tabs = current && user.role === "admin" && current.pages.some((page) => page.href === path) ? current.pages : [];
+
+  const link = (section: Section) => (
+    <Link key={section.label} href={section.pages[0].href} aria-current={section === current ? "page" : undefined} title={section.label}>
+      {icons[section.icon]}
+      <span>{section.label}</span>
+    </Link>
+  );
+  const more: MenuEntry[] = [
+    ...available
+      .filter((section) => !section.phone)
+      .map((section) => ({ label: section.label, icon: icons[section.icon], href: section.pages[0].href })),
+    update && { label: `Update to ${update.latest_version}`, icon: <IconDownload />, onSelect: () => setUpdateOpen(true) },
+    "line",
+    ...account
+  ];
+
+  return (
+    <div className={styles.shell}>
+      <aside className={styles.sidebar}>
+        <Link href={homeFor(user.role)} className={styles.brand}>
+          <img src="/logo.svg" alt="" />
+          <span>Portlyn</span>
+        </Link>
+        <nav className={styles.nav} aria-label="Main">
+          {available.map(link)}
+        </nav>
+        <div className={styles.bottom}>
+          {update ? (
+            <Button onClick={() => setUpdateOpen(true)} title={`Version ${update.latest_version} is available`}>
+              <IconDownload />
+              <span>Update</span>
+            </Button>
+          ) : null}
+          <Menu
+            side="top"
+            trigger={
+              <button type="button" className={styles.user} aria-label="Account">
+                <span className={styles.avatar}>{initials(user)}</span>
+                <span>
+                  <span>{user.display_name || user.email}</span>
+                  <small>{user.role === "admin" ? "Admin" : "Viewer"}</small>
+                </span>
+              </button>
+            }
+            entries={account}
+          />
+        </div>
+      </aside>
+
+      <main className={styles.main}>
+        {tabs.length > 1 ? (
+          <div className={styles.top}>
+            <nav className={styles.tabs} aria-label={current?.label}>
+              {tabs.map((page) => (
+                <Link key={page.href} href={page.href} aria-current={page.href === path ? "page" : undefined}>
+                  {page.label}
+                </Link>
+              ))}
+            </nav>
+          </div>
+        ) : null}
+        <div className={styles.content}>{children}</div>
+      </main>
+
+      <nav className={styles.phone} aria-label="Main">
+        {available.filter((section) => section.phone).map(link)}
+        <Menu
+          side="top"
+          trigger={
+            <button type="button">
+              <IconDots />
+              <span>More</span>
+            </button>
+          }
+          entries={more}
+        />
+      </nav>
+
+      {update ? <UpdateNotice status={update} open={updateOpen} onClose={() => setUpdateOpen(false)} /> : null}
+    </div>
+  );
+}

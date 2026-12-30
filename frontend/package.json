@@ -16,6 +16,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "@mantine/core": "^9.9.3",
     "@mantine/hooks": "^9.9.3",
     "@mantine/notifications": "^9.9.3",
@@ -25,7 +26,8 @@
     "next": "^16.5.3",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "simple-icons": "^16.42.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",

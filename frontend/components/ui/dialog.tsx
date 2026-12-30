@@ -1,0 +1,108 @@
+"use client";
+
+import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { Dialog as BaseDialog } from "@base-ui/react/dialog";
+import { IconX } from "@tabler/icons-react";
+import type { ReactNode } from "react";
+
+import { Button } from "@/components/ui/button";
+import { cx } from "@/lib/cx";
+import styles from "./dialog.module.css";
+
+interface LayerProps {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  children: ReactNode;
+  /** Buttons at the bottom. Submit a form from here with `form` and `type="submit"`. */
+  footer?: ReactNode;
+}
+
+function Layer({ open, onClose, title, children, footer, className }: LayerProps & { className: string }) {
+  return (
+    <BaseDialog.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+      <BaseDialog.Portal>
+        <BaseDialog.Backdrop className={styles.backdrop} />
+        <BaseDialog.Popup className={className}>
+          <div className={styles.head}>
+            <BaseDialog.Title>{title}</BaseDialog.Title>
+            <BaseDialog.Close render={<Button variant="quiet" iconOnly aria-label="Close" />}>
+              <IconX />
+            </BaseDialog.Close>
+          </div>
+          <div className={styles.body}>{children}</div>
+          {footer ? <div className={styles.foot}>{footer}</div> : null}
+        </BaseDialog.Popup>
+      </BaseDialog.Portal>
+    </BaseDialog.Root>
+  );
+}
+
+/** For short messages and results. Forms belong in a `Drawer`. */
+export function Dialog(props: LayerProps) {
+  return <Layer {...props} className={styles.dialog} />;
+}
+
+export function Drawer({ roomy, ...props }: LayerProps & { roomy?: boolean }) {
+  return <Layer {...props} className={cx(styles.drawer, roomy && styles.roomy)} />;
+}
+
+/** The usual footer of a drawer that holds a form with the id `form`. */
+export function DrawerButtons({
+  form,
+  busy,
+  onCancel,
+  submitLabel = "Save"
+}: {
+  form: string;
+  busy?: boolean;
+  onCancel: () => void;
+  submitLabel?: string;
+}) {
+  return (
+    <>
+      <Button onClick={onCancel}>Cancel</Button>
+      <Button variant="primary" type="submit" form={form} busy={busy}>
+        {submitLabel}
+      </Button>
+    </>
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  children,
+  confirmLabel = "Delete",
+  busy
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  title: ReactNode;
+  children?: ReactNode;
+  confirmLabel?: string;
+  busy?: boolean;
+}) {
+  return (
+    <AlertDialog.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+      <AlertDialog.Portal>
+        <AlertDialog.Backdrop className={styles.backdrop} />
+        <AlertDialog.Popup className={styles.dialog}>
+          <div className={styles.head}>
+            <AlertDialog.Title>{title}</AlertDialog.Title>
+          </div>
+          {children ? <div className={styles.body}>{children}</div> : null}
+          <div className={styles.foot}>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button variant="danger" busy={busy} onClick={onConfirm}>
+              {confirmLabel}
+            </Button>
+          </div>
+        </AlertDialog.Popup>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
+  );
+}

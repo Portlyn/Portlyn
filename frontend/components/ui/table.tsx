@@ -1,0 +1,118 @@
+"use client";
+
+import Link from "next/link";
+import type { CSSProperties, ReactNode } from "react";
+
+import { EmptyRow } from "@/components/ui/empty";
+import { cx } from "@/lib/cx";
+import styles from "./table.module.css";
+
+export interface Column<T> {
+  key: string;
+  label: string;
+  /** Grid track, for example "minmax(0, 1fr)" or "150px". */
+  width: string;
+  /**
+   * Where the column is still shown. "all" also appears on phones, next to the
+   * name. "tablet" disappears on phones, "desktop" also on tablets.
+   */
+  show?: "all" | "tablet" | "desktop";
+  align?: "end";
+  wrap?: boolean;
+  render: (item: T) => ReactNode;
+}
+
+export interface MainCell {
+  title: ReactNode;
+  sub?: ReactNode;
+  icon?: ReactNode;
+  href?: string;
+  onClick?: () => void;
+}
+
+export function DataTable<T>({
+  items,
+  rowKey,
+  mainLabel = "Name",
+  mainWidth = "minmax(0, 1.7fr)",
+  main,
+  columns,
+  actions,
+  empty
+}: {
+  items: T[];
+  rowKey: (item: T) => string | number;
+  mainLabel?: string;
+  mainWidth?: string;
+  main: (item: T) => MainCell;
+  columns: Column<T>[];
+  actions?: (item: T) => ReactNode;
+  empty: ReactNode;
+}) {
+  if (items.length === 0) {
+    return <EmptyRow>{empty}</EmptyRow>;
+  }
+  const tail = actions ? ["var(--control)"] : [];
+  const template = {
+    "--columns": [mainWidth, ...columns.map((column) => column.width), ...tail].join(" "),
+    "--columns-tablet": [
+      mainWidth,
+      ...columns.filter((column) => column.show !== "desktop").map((column) => column.width),
+      ...tail
+    ].join(" ")
+  } as CSSProperties;
+  const visibility = (column: Column<T>) =>
+    column.show === "desktop" ? styles.wide : column.show === "tablet" ? styles.medium : styles.phone;
+
+  return (
+    <div role="table" style={template}>
+      <div role="row" className={styles.head}>
+        <span role="columnheader">{mainLabel}</span>
+        {columns.map((column) => (
+          <span role="columnheader" key={column.key} className={cx(visibility(column), column.align && styles.end)}>
+            {column.label}
+          </span>
+        ))}
+        {actions ? <span role="columnheader" aria-label="Actions" className={styles.end} /> : null}
+      </div>
+      {items.map((item) => {
+        const cell = main(item);
+        return (
+          <div role="row" key={rowKey(item)} className={cx(styles.row, (cell.href || cell.onClick) && styles.linked)}>
+            <div role="cell" className={cx(styles.cell, styles.main)}>
+              {cell.icon}
+              <span>
+                {cell.href ? (
+                  <Link href={cell.href} className={styles.title}>
+                    {cell.title}
+                  </Link>
+                ) : cell.onClick ? (
+                  <button type="button" className={styles.title} onClick={cell.onClick}>
+                    {cell.title}
+                  </button>
+                ) : (
+                  <span className={styles.title}>{cell.title}</span>
+                )}
+                {cell.sub ? <span className={styles.sub}>{cell.sub}</span> : null}
+              </span>
+            </div>
+            {columns.map((column) => (
+              <div
+                role="cell"
+                key={column.key}
+                className={cx(styles.cell, visibility(column), column.align && styles.end, column.wrap && styles.wrap)}
+              >
+                {column.render(item)}
+              </div>
+            ))}
+            {actions ? (
+              <div role="cell" className={styles.actions}>
+                {actions(item)}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

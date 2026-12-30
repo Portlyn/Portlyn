@@ -1,0 +1,59 @@
+.row {
+  padding: 28px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  text-align: center;
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 56px 16px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.empty strong {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.bones {
+  display: grid;
+  gap: 1px;
+}
+
+.bones span {
+  height: var(--row);
+  background: linear-gradient(90deg, var(--surface), var(--hover), var(--surface)) 0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.center {
+  display: grid;
+  place-items: center;
+  min-height: 60dvh;
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--text-2);
+  border-radius: 50%;
+  animation: turn 800ms linear infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}

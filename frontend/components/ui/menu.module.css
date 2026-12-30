@@ -1,0 +1,58 @@
+.layer {
+  z-index: 60;
+}
+
+.popup {
+  min-width: 170px;
+  max-width: 280px;
+  padding: 4px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  outline: 0;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+  outline: 0;
+}
+
+.item[data-highlighted] {
+  background: var(--selected);
+}
+
+.item[data-disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.item svg {
+  width: 16px;
+  height: 16px;
+  color: var(--text-2);
+}
+
+.danger,
+.danger svg {
+  color: var(--bad-text);
+}
+
+.line {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line);
+}
+
+@media (pointer: coarse) {
+  .item {
+    min-height: 42px;
+  }
+}

@@ -1,141 +1,174 @@
 "use client";
 
-import { Button, Drawer, Skeleton, Stack } from "@mantine/core";
-import { useDisclosure } from "@mantine/hooks";
-import { notifications } from "@mantine/notifications";
-import { useCallback, useEffect, useState } from "react";
+import { IconPencil, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
+import { useState } from "react";
 
-import { AdminOnly } from "@/components/admin-only";
-import { ConfirmDialog } from "@/components/confirm-dialog";
-import { EmptyState } from "@/components/empty-state";
-import { ErrorState } from "@/components/error-state";
-import { PageHeader } from "@/components/layout/page-header";
 import { PortForm } from "@/components/ports/port-form";
-import { PortTable } from "@/components/ports/port-table";
-import { ApiError, apiFetch } from "@/lib/api";
-import type { Node, PortForward, PortForwardPayload } from "@/lib/types";
+import { AppIcon } from "@/components/ui/app-icon";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
+import { LoadingRows } from "@/components/ui/empty";
+import { RowMenu } from "@/components/ui/menu";
+import { LoadError } from "@/components/ui/notice";
+import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
+import { Status, type Tone } from "@/components/ui/status";
+import { type Column, DataTable } from "@/components/ui/table";
+import { apiFetch } from "@/lib/api";
+import { formatBytes, formatPortRange, protocolLabel } from "@/lib/port-forwards";
+import type { Node, PortForward, PortForwardPayload, PortForwardStatus } from "@/lib/types";
+import { useAction } from "@/lib/use-action";
+import { useResource } from "@/lib/use-resource";
 
-const REFRESH_MS = 10_000;
+const FORM = "port-form";
 
-function showError(err: unknown, fallback: string) {
-  notifications.show({ color: "danger", message: err instanceof ApiError ? err.message : fallback });
-}
+const states: Record<PortForwardStatus["state"], { tone: Tone; label: string }> = {
+  listening: { tone: "ok", label: "Open" },
+  pending: { tone: "wait", label: "Waiting for node" },
+  error: { tone: "bad", label: "Error" },
+  disabled: { tone: "off", label: "Paused" }
+};
+
+const columns: Column<PortForward>[] = [
+  {
+    key: "target",
+    label: "Target",
+    width: "minmax(0, 1.4fr)",
+    show: "desktop",
+    render: (item) => (
+      <>
+        {item.node_id ? item.node_name || `Node ${item.node_id}` : "This server"}
+        <span className="muted">
+          , {item.target_host}:{formatPortRange(item.target_port, item.port_count)}
+        </span>
+      </>
+    )
+  },
+  {
+    key: "traffic",
+    label: "Connections",
+    width: "150px",
+    show: "tablet",
+    render: (item) => (
+      <>
+        {item.status.active} open<span className="muted">, {formatBytes(item.status.rx_bytes + item.status.tx_bytes)}</span>
+      </>
+    )
+  },
+  {
+    key: "status",
+    label: "Status",
+    width: "minmax(150px, 1fr)",
+    render: (item) => (
+      <Status tone={states[item.status.state].tone} title={item.status.error}>
+        {item.status.error || states[item.status.state].label}
+      </Status>
+    )
+  }
+];
 
 export default function PortsPage() {
-  const [items, setItems] = useState<PortForward[] | null>(null);
-  const [nodes, setNodes] = useState<Node[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<PortForward | null>(null);
-  const [toDelete, setToDelete] = useState<PortForward | null>(null);
-  const [togglingID, setTogglingID] = useState<number | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const [drawerOpened, { open: openDrawer, close: closeDrawer }] = useDisclosure(false);
-
-  const load = useCallback(async () => {
-    try {
-      const [forwards, nodeItems] = await Promise.all([
-        apiFetch<PortForward[]>("/api/v1/port-forwards"),
-        apiFetch<Node[]>("/api/v1/nodes")
-      ]);
-      setItems(forwards);
-      setNodes(nodeItems);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to load ports.");
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) {
-        void load();
-      }
-    }, REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [load]);
-
-  const openForm = (item: PortForward | null) => {
-    setEditing(item);
-    openDrawer();
-  };
+  const { data, error, reload } = useResource(
+    () => Promise.all([apiFetch<PortForward[]>("/api/v1/port-forwards"), apiFetch<Node[]>("/api/v1/nodes")]),
+    "Ports could not be loaded.",
+    10_000
+  );
+  const [editing, setEditing] = useState<PortForward | "new" | null>(null);
+  const [deleting, setDeleting] = useState<PortForward | null>(null);
+  const { busy, run } = useAction();
+  const [items, nodes] = data ?? [null, []];
+  const current = editing === "new" ? null : editing;
 
   const save = async (payload: PortForwardPayload) => {
-    setIsSaving(true);
-    try {
-      await apiFetch<PortForward>(editing ? `/api/v1/port-forwards/${editing.id}` : "/api/v1/port-forwards", {
-        method: editing ? "PATCH" : "POST",
-        body: JSON.stringify(payload)
-      });
-      closeDrawer();
-      await load();
-    } catch (err) {
-      showError(err, "Unable to save port.");
-    } finally {
-      setIsSaving(false);
+    const saved = await run(
+      () =>
+        apiFetch(current ? `/api/v1/port-forwards/${current.id}` : "/api/v1/port-forwards", {
+          method: current ? "PATCH" : "POST",
+          body: JSON.stringify(payload)
+        }),
+      "The port could not be saved."
+    );
+    if (saved) {
+      setEditing(null);
+      await reload();
     }
   };
 
-  const toggle = async (item: PortForward, enabled: boolean) => {
-    setTogglingID(item.id);
-    try {
-      await apiFetch<PortForward>(`/api/v1/port-forwards/${item.id}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
-      await load();
-    } catch (err) {
-      showError(err, "Unable to update port.");
-    } finally {
-      setTogglingID(null);
-    }
+  const toggle = async (item: PortForward) => {
+    await run(
+      () => apiFetch(`/api/v1/port-forwards/${item.id}`, { method: "PATCH", body: JSON.stringify({ enabled: !item.enabled }) }),
+      "The port could not be changed."
+    );
+    await reload();
   };
 
   const remove = async () => {
-    if (!toDelete) return;
-    setIsSaving(true);
-    try {
-      await apiFetch<void>(`/api/v1/port-forwards/${toDelete.id}`, { method: "DELETE" });
-      setToDelete(null);
-      await load();
-    } catch (err) {
-      showError(err, "Unable to delete port.");
-    } finally {
-      setIsSaving(false);
+    if (!deleting) return;
+    if (await run(() => apiFetch(`/api/v1/port-forwards/${deleting.id}`, { method: "DELETE" }), "The port could not be deleted.")) {
+      setDeleting(null);
+      await reload();
     }
   };
 
   return (
-    <AdminOnly>
-      <Stack gap="lg">
-        <PageHeader action={<Button onClick={() => openForm(null)}>New Port</Button>} />
-
-        {error ? <ErrorState title="Failed to load ports" message={error} onRetry={() => void load()} /> : null}
-
-        {items === null ? (
-          error ? null : <Skeleton height={160} />
-        ) : items.length === 0 ? (
-          <EmptyState title="No ports yet" description="Forward TCP or UDP ports to game servers, SSH or databases." />
-        ) : (
-          <PortTable
+    <PageStack>
+      {error ? <LoadError message={error} onRetry={reload} /> : null}
+      <Panel>
+        <PanelHead title="Ports">
+          <Button variant="primary" onClick={() => setEditing("new")}>
+            New port
+          </Button>
+        </PanelHead>
+        {items ? (
+          <DataTable
             items={items}
-            togglingID={togglingID}
-            onToggle={(item, enabled) => void toggle(item, enabled)}
-            onEdit={openForm}
-            onDelete={setToDelete}
+            rowKey={(item) => item.id}
+            main={(item) => ({
+              title: item.name,
+              sub: `${formatPortRange(item.listen_port, item.port_count)} ${protocolLabel(item.protocol)}`,
+              icon: <AppIcon hints={[item.name]} />,
+              onClick: () => setEditing(item)
+            })}
+            columns={columns}
+            actions={(item) => (
+              <RowMenu
+                label={`Actions for ${item.name}`}
+                entries={[
+                  { label: "Edit", icon: <IconPencil />, onSelect: () => setEditing(item) },
+                  {
+                    label: item.enabled ? "Pause" : "Resume",
+                    icon: item.enabled ? <IconPlayerPause /> : <IconPlayerPlay />,
+                    onSelect: () => void toggle(item)
+                  },
+                  "line",
+                  { label: "Delete", icon: <IconTrash />, danger: true, onSelect: () => setDeleting(item) }
+                ]}
+              />
+            )}
+            empty="Ports for game servers, SSH and everything else that is not a website."
           />
+        ) : error ? null : (
+          <LoadingRows />
         )}
+      </Panel>
 
-        <Drawer opened={drawerOpened} onClose={closeDrawer} title={editing ? "Edit port" : "New port"} position="right" size="lg">
-          <PortForm key={editing?.id ?? "new"} item={editing} nodes={nodes} isSaving={isSaving} onSubmit={(payload) => void save(payload)} />
-        </Drawer>
+      <Drawer
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={current ? current.name : "New port"}
+        footer={<DrawerButtons form={FORM} busy={busy} onCancel={() => setEditing(null)} submitLabel={current ? "Save" : "Create"} />}
+      >
+        <PortForm key={current?.id ?? "new"} id={FORM} item={current} nodes={nodes} onSubmit={(payload) => void save(payload)} />
+      </Drawer>
 
-        <ConfirmDialog
-          isOpen={Boolean(toDelete)}
-          onClose={() => setToDelete(null)}
-          onConfirm={remove}
-          title="Delete port?"
-          description={`${toDelete?.name || "This port"} is closed and active connections are dropped.`}
-          isLoading={isSaving}
-        />
-      </Stack>
-    </AdminOnly>
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => void remove()}
+        title={`Delete ${deleting?.name}?`}
+        busy={busy}
+      >
+        <p>Open connections are dropped.</p>
+      </ConfirmDialog>
+    </PageStack>
   );
 }

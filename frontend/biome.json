@@ -1,7 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "files": {
-    "includes": ["app/**", "components/**", "lib/**", "theme/**", "e2e/**", "*.ts", "*.mjs"]
+    "includes": ["app/**", "components/**", "lib/**", "styles/**", "theme/**", "e2e/**", "*.ts", "*.mjs"]
   },
   "formatter": {
     "enabled": false
@@ -23,8 +23,12 @@
         "noExplicitAny": "off",
         "noArrayIndexKey": "off"
       },
+      "complexity": {
+        "noImportantStyles": "off"
+      },
       "style": {
         "noNonNullAssertion": "off",
+        "noDescendingSpecificity": "off",
         "useConst": "error"
       },
       "a11y": {
@@ -33,6 +37,16 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["app/layout.tsx"],
+      "linter": {
+        "rules": {
+          "security": {
+            "noDangerouslySetInnerHtml": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["**/*.test.ts", "**/*.test.tsx", "e2e/**"],
       "linter": {

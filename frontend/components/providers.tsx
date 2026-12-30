@@ -1,7 +1,7 @@
 "use client";
 
-import { Avatar, Center, Loader, MantineProvider, Stack, Text, type CSSVariablesResolver } from "@mantine/core";
-import { Notifications, notifications } from "@mantine/notifications";
+import { MantineProvider } from "@mantine/core";
+import { Notifications } from "@mantine/notifications";
 import {
   createContext,
   useCallback,
@@ -14,6 +14,8 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 
 import { BootstrapWizard } from "@/components/bootstrap/wizard";
+import { LoadingPage } from "@/components/ui/empty";
+import { ToastProvider } from "@/components/ui/toast";
 import theme from "@/theme";
 import {
   getCurrentUser,
@@ -36,20 +38,13 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const cssVariablesResolver: CSSVariablesResolver = () => ({
-  variables: {},
-  light: {},
-  dark: {
-    "--mantine-color-dimmed": "var(--portlyn-text-dimmed)",
-    "--mantine-color-text": "var(--portlyn-text)"
-  }
-});
-
 export function Providers({ children }: { children: ReactNode }) {
   return (
-    <MantineProvider theme={theme} defaultColorScheme="dark" cssVariablesResolver={cssVariablesResolver}>
+    <MantineProvider theme={theme} defaultColorScheme="dark">
       <Notifications position="top-right" />
-      <AuthProvider>{children}</AuthProvider>
+      <ToastProvider>
+        <AuthProvider>{children}</AuthProvider>
+      </ToastProvider>
     </MantineProvider>
   );
 }
@@ -87,11 +82,6 @@ function AuthProvider({ children }: { children: ReactNode }) {
         ...response.user,
         bootstrap_required:
           response.user.bootstrap_required ?? response.bootstrap_required ?? false
-      });
-      notifications.show({
-        title: "Signed in",
-        message: `Role: ${response.user.role}`,
-        color: "success"
       });
     },
     []
@@ -169,12 +159,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
       {isPublicAuthRoute || (!isLoading && Boolean(user)) ? (
         children
       ) : (
-        <Center mih="100vh">
-          <Stack gap="sm" align="center">
-            <Loader color="brand" />
-            <Text c="dimmed">Loading workspace</Text>
-          </Stack>
-        </Center>
+        <LoadingPage />
       )}
     </AuthContext.Provider>
   );
@@ -186,11 +171,4 @@ export function useAuth() {
     throw new Error("useAuth must be used within Providers");
   }
   return context;
-}
-
-export function UserAvatar() {
-  const { user } = useAuth();
-  const seed = user?.display_name || user?.username || user?.email || "PL";
-  const initials = seed.slice(0, 2).toUpperCase();
-  return <Avatar radius="xl" size="sm" color="brand.4">{initials}</Avatar>;
 }
