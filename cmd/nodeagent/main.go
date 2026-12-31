@@ -219,13 +219,15 @@ func main() {
 	}
 	refreshTargets()
 
+	shared := &sharedAddress{}
+	go shared.watch(ctx, state.ServerEndpoint)
 	heartbeatEndpoint := fmt.Sprintf("%s/api/v1/nodes/%d/heartbeat", api, state.NodeID)
 	heartbeatTicker := time.NewTicker(*interval)
 	defer heartbeatTicker.Stop()
 	targetTicker := time.NewTicker(*targetInterval)
 	defer targetTicker.Stop()
 
-	sendHeartbeat(client, heartbeatEndpoint, state.HeartbeatToken, *versionFlag, wgClient)
+	sendHeartbeat(client, shared.heartbeatURL(heartbeatEndpoint), state.HeartbeatToken, *versionFlag, wgClient)
 
 	for {
 		select {
@@ -233,7 +235,7 @@ func main() {
 			log.Print("shutting down")
 			return
 		case <-heartbeatTicker.C:
-			sendHeartbeat(client, heartbeatEndpoint, state.HeartbeatToken, *versionFlag, wgClient)
+			sendHeartbeat(client, shared.heartbeatURL(heartbeatEndpoint), state.HeartbeatToken, *versionFlag, wgClient)
 		case <-targetTicker.C:
 			refreshTargets()
 		}
