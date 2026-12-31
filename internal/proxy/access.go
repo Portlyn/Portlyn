@@ -209,6 +209,14 @@ func (m *Manager) enforceAccessWindows(w http.ResponseWriter, r *http.Request, r
 }
 
 func EffectiveAccessForService(service domain.Service) (domain.AccessPolicy, string, domain.JSONObject, *domain.ServiceGroup) {
+	policy, method, config, group := chosenAccess(service)
+	if service.IsTerminal() {
+		policy.AccessMode, method = terminalAccess(policy.AccessMode, method)
+	}
+	return policy, method, config, group
+}
+
+func chosenAccess(service domain.Service) (domain.AccessPolicy, string, domain.JSONObject, *domain.ServiceGroup) {
 	sort.Slice(service.ServiceGroups, func(i, j int) bool {
 		return service.ServiceGroups[i].ID < service.ServiceGroups[j].ID
 	})

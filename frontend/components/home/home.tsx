@@ -22,7 +22,7 @@ function remember(app: MyApp) {
 function AppLink({ app, className }: { app: MyApp; className: string }) {
   return (
     <a className={className} href={appURL(app)} target="_blank" rel="noopener noreferrer" onClick={() => remember(app)}>
-      <AppIcon hints={[app.name, app.host]} large={className === styles.tile} />
+      <AppIcon kind={app.kind} hints={[app.name, app.host]} large={className === styles.tile} />
       <span>
         <strong>{app.name}</strong>
         {app.down ? <small className={styles.down}>Not answering</small> : <small>{app.host}</small>}

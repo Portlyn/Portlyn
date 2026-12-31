@@ -99,3 +99,21 @@ it("does not keep public access for the next container", async () => {
   fireEvent.click(screen.getByText("Create"));
   expect(onSubmit.mock.calls[0][0]).toMatchObject({ target_url: "http://127.0.0.1:9205", auth_policy: "authenticated" });
 });
+
+it("creates an SSH service that always asks for an account", () => {
+  const onSubmit = show(nextcloud);
+  fireEvent.click(screen.getByRole("button", { name: "SSH" }));
+  for (const label of ["Container", "App", "Path", "Accept any certificate"]) expect(screen.queryByLabelText(label)).toBeNull();
+  for (const text of ["Anyone, without signing in", "People who know a PIN", "HTTPS"]) expect(screen.queryByText(text)).toBeNull();
+
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Box" } });
+  fireEvent.change(screen.getByLabelText("Host"), { target: { value: "192.168.1.20" } });
+  fireEvent.click(screen.getByText("Create"));
+  expect(onSubmit.mock.calls[0][0]).toMatchObject({
+    path: "/",
+    target_url: "ssh://192.168.1.20:22",
+    access_policy: { access_mode: "restricted", allowed_roles: ["admin"] },
+    access_method: "session"
+  });
+  expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("container");
+});

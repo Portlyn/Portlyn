@@ -1,8 +1,9 @@
-import { IconBox } from "@tabler/icons-react";
+import { IconBox, IconDeviceDesktop, IconTerminal2 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 
 import { type AppIconData, findAppIcon } from "@/lib/app-icons";
 import { cx } from "@/lib/cx";
+import type { ServiceKind } from "@/lib/types";
 import styles from "./app-icon.module.css";
 
 function glyphColor(icon: AppIconData) {
@@ -11,7 +12,10 @@ function glyphColor(icon: AppIconData) {
 }
 
 /** The logo of a known app on its own colour, or a neutral symbol. */
-export function AppIcon({ hints, large }: { hints: Array<string | undefined>; large?: boolean }) {
+export function AppIcon({ hints, kind, large }: { hints: Array<string | undefined>; kind?: ServiceKind; large?: boolean }) {
+  if (kind === "ssh" || kind === "vnc") {
+    return <IconTile large={large}>{kind === "ssh" ? <IconTerminal2 /> : <IconDeviceDesktop />}</IconTile>;
+  }
   const icon = findAppIcon(...hints);
   if (!icon) {
     return (

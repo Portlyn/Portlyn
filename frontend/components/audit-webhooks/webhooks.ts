@@ -19,6 +19,8 @@ export const eventLabels: Record<string, string> = {
   break_glass_login_succeeded: "Emergency sign-in",
   break_glass_login_failed: "Failed emergency sign-in",
   magic_link_issued: "Link shared",
+  terminal_session_started: "SSH or VNC session started",
+  terminal_session_ended: "SSH or VNC session ended",
   passkey_registered: "Passkey added",
   passkey_deleted: "Passkey removed",
   route_pin_failed: "Wrong PIN",

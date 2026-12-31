@@ -428,8 +428,11 @@ export interface ServiceGroup {
   updated_at: string;
 }
 
+export type ServiceKind = "web" | "ssh" | "vnc";
+
 export interface Service {
   id: number;
+  kind?: ServiceKind;
   name: string;
   enabled: boolean;
   domain_id: number;

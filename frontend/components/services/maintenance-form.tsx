@@ -11,6 +11,7 @@ import { parseSource } from "@/lib/access-rules";
 import { formatDateTime } from "@/lib/format";
 import { deliveryOf, localInput, type Maintenance } from "@/lib/service-delivery";
 import type { Service } from "@/lib/types";
+import { isTerminal } from "./service-state";
 
 const parseNetwork = (raw: string) => (raw.trim().startsWith("!") ? { error: `${raw.trim()} is not an IP address or CIDR range` } : parseSource(raw));
 
@@ -33,7 +34,7 @@ export function MaintenanceForm({ id, service, onSubmit }: { id: string; service
       }
     >
       <Switch label="Show the maintenance page now" checked={draft.on} onChange={(on) => update({ on })} />
-      {deliveryOf(service).redirect ? null : (
+      {deliveryOf(service).redirect || isTerminal(service.kind) ? null : (
         <Switch label="Show it by itself while the target does not answer" checked={draft.when_down} onChange={(when_down) => update({ when_down })} />
       )}
       <TextArea label="Message" placeholder="None" rows={3} maxLength={2000} value={draft.text} onChange={(text) => update({ text })} />

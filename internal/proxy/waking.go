@@ -68,26 +68,36 @@ func (b *wakeBook) visit(id uint, now time.Time) (waker Waker, waiting bool) {
 	return b.waker, true
 }
 
-// waitForWake wakes the first machine that can be woken and asks the visitor to
-// wait. It is false when nothing here sleeps.
-func (m *Manager) waitForWake(w http.ResponseWriter, r *http.Request, route Route, sent bool) bool {
-	index := slices.IndexFunc(route.Targets, func(target RouteTarget) bool { return target.MAC != "" })
+// wakeSleeper wakes the first machine that can be woken. found is false when
+// nothing here sleeps, waiting when it takes too long already.
+func (m *Manager) wakeSleeper(ctx context.Context, service domain.Service, targets []domain.ServiceTarget) (found, waiting bool) {
+	index := slices.IndexFunc(targets, func(target domain.ServiceTarget) bool { return target.MAC != "" })
 	if index < 0 {
-		return false
+		return false, false
 	}
-	target := route.Targets[index]
+	target := targets[index]
 	waker, waiting := m.wakes.visit(target.ID, time.Now())
 	if waker != nil {
-		ctx := context.WithoutCancel(r.Context())
+		ctx := context.WithoutCancel(ctx)
 		go func() {
 			ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
-			if err := waker(ctx, route.Service, target.ServiceTarget); err != nil && m.logger != nil {
-				m.logger.Warn("machine could not be woken", "service_id", route.ServiceID, "target_id", target.ID, "error", err)
+			if err := waker(ctx, service, target); err != nil && m.logger != nil {
+				m.logger.Warn("machine could not be woken", "service_id", service.ID, "target_id", target.ID, "error", err)
 			}
 		}()
 	}
-	if sent {
+	return true, waiting
+}
+
+// waitForWake asks the visitor to wait for a machine that wakes up.
+func (m *Manager) waitForWake(w http.ResponseWriter, r *http.Request, route Route, sent bool) bool {
+	targets := make([]domain.ServiceTarget, 0, len(route.Targets))
+	for _, target := range route.Targets {
+		targets = append(targets, target.ServiceTarget)
+	}
+	found, waiting := m.wakeSleeper(r.Context(), route.Service, targets)
+	if !found || sent {
 		return false
 	}
 	header := w.Header()

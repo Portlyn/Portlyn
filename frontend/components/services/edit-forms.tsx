@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Form, TextField } from "@/components/ui/field";
 import type { Domain, Node, Service, ServiceTarget } from "@/lib/types";
 import { type AddressDraft, AddressFields, addressProblem } from "./address-fields";
-import { targetProblem } from "./service-state";
+import { isTerminal, targetProblem } from "./service-state";
 import { type TargetDraft, TargetFields } from "./target-fields";
 import { draftOf, draftPayload } from "./targets";
 
@@ -59,7 +59,7 @@ export function AddressForm({
   }
   return (
     <Form id={id} onSubmit={submit}>
-      <AddressFields draft={draft} onChange={(next) => setDraft({ ...draft, ...next })} domains={domains} checked={checked} />
+      <AddressFields draft={draft} onChange={(next) => setDraft({ ...draft, ...next })} domains={domains} checked={checked} noPath={isTerminal(service.kind)} />
     </Form>
   );
 }

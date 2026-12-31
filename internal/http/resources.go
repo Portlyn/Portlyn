@@ -120,6 +120,9 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 		}
 	}
 
+	if item.IsTerminal() {
+		return s.terminalHealth(ctx, item, checkedAt)
+	}
 	probeURL, probeHost := item.TargetURL, ""
 	noRedirect := func(_ *stdhttp.Request, _ []*stdhttp.Request) error { return stdhttp.ErrUseLastResponse }
 	transport := &stdhttp.Transport{DisableKeepAlives: true}
@@ -194,6 +197,7 @@ func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert a
 	return map[string]any{
 		"id":                     item.ID,
 		"name":                   item.Name,
+		"kind":                   item.Kind(),
 		"enabled":                item.Enabled,
 		"domain_id":              item.DomainID,
 		"domain":                 domain.Domain{ID: item.Domain.ID, Name: item.Domain.Name, Type: item.Domain.Type, IPAllowlist: domain.JSONStringSlice{}, IPBlocklist: domain.JSONStringSlice{}},
@@ -751,6 +755,9 @@ func toAccessRules(values []accessRuleRequest) domain.AccessRuleList {
 // validateServiceSettings refuses what would leave the service unreachable.
 func validateServiceSettings(item domain.Service) error {
 	if err := validateAccessRules(item.AccessRules); err != nil {
+		return err
+	}
+	if err := proxy.ValidateTerminal(item); err != nil {
 		return err
 	}
 	return proxy.ValidateService(item)

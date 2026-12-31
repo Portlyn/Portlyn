@@ -1,4 +1,5 @@
 import { servicePublicURL } from "@/lib/service-host";
+import type { ServiceKind } from "@/lib/types";
 
 export interface MyApp {
   id: number;
@@ -7,6 +8,7 @@ export interface MyApp {
   path: string;
   section?: string;
   down: boolean;
+  kind?: ServiceKind;
   pinned: boolean;
   opened_at?: string;
 }

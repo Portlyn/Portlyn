@@ -166,6 +166,7 @@ var migrations = []Migration{
 	containersMigration,
 	migration0019,
 	serviceDeliveryMigration,
+	terminalMigration,
 	appShortcuts,
 }
 

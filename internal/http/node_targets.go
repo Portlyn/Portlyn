@@ -114,13 +114,7 @@ func localTarget(target string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	rawPort := parsed.Port()
-	if rawPort == "" {
-		rawPort = "80"
-		if strings.EqualFold(parsed.Scheme, "https") {
-			rawPort = "443"
-		}
-	}
+	rawPort := domain.TargetPort(parsed)
 	if port, err := strconv.Atoi(rawPort); err != nil || port <= 0 || port > 65535 {
 		return "", false
 	}

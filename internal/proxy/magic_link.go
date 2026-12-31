@@ -91,7 +91,7 @@ func (m *Manager) sharedRoute(r *http.Request, host string) (Route, bool) {
 // openedBySharedLink holds for any way a service asks people to sign in. Blocked
 // networks, rules that refuse and access windows still apply.
 func (m *Manager) openedBySharedLink(r *http.Request, route Route) bool {
-	if m.auth == nil {
+	if m.auth == nil || route.Service.IsTerminal() {
 		return false
 	}
 	claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID)

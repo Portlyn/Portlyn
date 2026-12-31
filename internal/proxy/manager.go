@@ -24,6 +24,7 @@ import (
 	"portlyn/internal/geoip"
 	"portlyn/internal/limits"
 	"portlyn/internal/observability"
+	"portlyn/internal/webterm"
 )
 
 type Manager struct {
@@ -56,6 +57,7 @@ type Manager struct {
 	accessLog                 *accesslog.Recorder
 	deniedAudit               *denialThrottle
 	forwarders                *forwarderDetector
+	terminals                 *webterm.Gateway
 	forwarderHook             func(context.Context, domain.ForwarderReport)
 	targets                   *targetBook
 	wakes                     wakeBook
@@ -545,6 +547,10 @@ func (m *Manager) Handler() http.Handler {
 			}
 		}
 
+		if route.Service.IsTerminal() {
+			m.serveTerminal(writer, r, route, user)
+			return
+		}
 		if user != nil {
 			r.Header.Set("X-Portlyn-User-Email", user.Email)
 			r.Header.Set("X-Portlyn-User-Role", user.Role)

@@ -8,7 +8,7 @@ import { Facts, Panel, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import { formatRelative } from "@/lib/format";
 import type { Node, Service, ServiceTarget } from "@/lib/types";
-import { answerProblem, isWaking, serviceState } from "./service-state";
+import { answerProblem, isTerminal, isWaking, serviceState } from "./service-state";
 import styles from "./target-panel.module.css";
 import { addressOf, listPayload, moved, targetState, targetsOf } from "./targets";
 
@@ -35,7 +35,8 @@ export function TargetPanel({
   const place = (target: ServiceTarget) => (target.node_id ? (nodes.find((node) => node.id === target.node_id)?.name ?? "Unknown node") : "This server");
   const canWake = (target: ServiceTarget) => target.mac !== "" && target.status !== "healthy" && !isWaking(target);
   const add: MenuEntry = targets.length < 10 && { label: "Add target", icon: <IconPlus />, onSelect: () => onEdit(null) };
-  const check: MenuEntry = { label: "Health check", icon: <IconHeartbeat />, onSelect: onCheck };
+  const terminal = isTerminal(service.kind);
+  const check: MenuEntry = !terminal && { label: "Health check", icon: <IconHeartbeat />, onSelect: onCheck };
 
   if (targets.length === 1) {
     const [target] = targets;
@@ -64,9 +65,9 @@ export function TargetPanel({
                 {addressOf(target)}
               </span>
             ],
-            service.pass_host_header && ["Host name", "Passed on"],
+            !terminal && service.pass_host_header && ["Host name", "Passed on"],
             service.upstream_skip_verify && ["Certificate", "Not checked"],
-            ["Checked", formatRelative(service.service_status_checked_at)]
+            service.kind !== "vnc" && ["Checked", formatRelative(service.service_status_checked_at)]
           ]}
         />
       </Panel>
@@ -81,7 +82,7 @@ export function TargetPanel({
           entries={[
             add,
             check,
-            {
+            !terminal && {
               label: service.spread_targets ? "Use the first that answers" : "Use all at once",
               onSelect: () => onSave({ spread_targets: !service.spread_targets })
             }

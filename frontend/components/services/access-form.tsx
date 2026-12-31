@@ -6,6 +6,7 @@ import { AccessLimits } from "@/components/access/access-limits";
 import { ownRefusal } from "@/components/access/own-access";
 import { WhoFields } from "@/components/access/who-fields";
 import { HoursFields } from "@/components/services/hours-fields";
+import { isTerminal } from "@/components/services/service-state";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Form, TextArea } from "@/components/ui/field";
 import { type AccessDraft, accessPayload, accessProblem, authPolicyOf, draftOf, effectiveSource, sourceOfGroup, sourceOfService, whoOf } from "@/lib/service-access";
@@ -90,6 +91,7 @@ export function AccessForm({
           groups={groups}
           errors={checked ? problems : {}}
           pinExists={pinExists}
+          accountOnly={isTerminal(service.kind)}
           inheritLabel={serviceGroup || service.use_group_policy ? `As set in ${serviceGroup?.name ?? "the service group"}` : undefined}
         />
         <AccessLimits limits={limits} onChange={(next) => setLimits((current) => ({ ...current, ...next }))} />

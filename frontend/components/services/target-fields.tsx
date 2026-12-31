@@ -4,7 +4,7 @@ import { FieldRow, Segments, Switch, TextField } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import type { Node } from "@/lib/types";
 import { MACField } from "./mac-field";
-import { type TargetParts, targetProblem } from "./service-state";
+import { isTerminal, type TargetParts, targetProblem, usualPorts } from "./service-state";
 
 export interface TargetDraft extends TargetParts {
   nodeID: string | null;
@@ -32,6 +32,7 @@ export function TargetFields({
 }) {
   const problems = targetProblem(draft);
   const reachable = nodes.filter((node) => node.wg_tunnel_ip || String(node.id) === draft.nodeID);
+  const terminal = isTerminal(draft.scheme);
   const certificate =
     draft.scheme === "https" ? (
       <Switch
@@ -44,12 +45,14 @@ export function TargetFields({
   const details = (
     <>
       <MACField value={draft.mac} onChange={(mac) => onChange({ mac })} host={draft.host} nodeID={draft.nodeID} error={checked && problems.mac} />
-      <Switch
-        label="Pass on the public host name"
-        hint="For apps that build links from it or serve several sites"
-        checked={draft.passHost}
-        onChange={(passHost) => onChange({ passHost })}
-      />
+      {terminal ? null : (
+        <Switch
+          label="Pass on the public host name"
+          hint="For apps that build links from it or serve several sites"
+          checked={draft.passHost}
+          onChange={(passHost) => onChange({ passHost })}
+        />
+      )}
     </>
   );
   if (locked) {
@@ -84,26 +87,28 @@ export function TargetFields({
         />
         <TextField
           label="Port"
-          placeholder={draft.scheme === "https" ? "443" : "80"}
+          placeholder={usualPorts[draft.scheme]}
           inputMode="numeric"
           value={draft.port}
           onChange={(port) => onChange({ port })}
           error={checked && problems.port}
         />
       </FieldRow>
-      <Segments
-        label="Protocol"
-        value={draft.scheme}
-        onChange={(scheme) => onChange({ scheme })}
-        options={[
-          { value: "http", label: "HTTP" },
-          { value: "https", label: "HTTPS" }
-        ]}
-      />
+      {terminal ? null : (
+        <Segments
+          label="Protocol"
+          value={draft.scheme}
+          onChange={(scheme) => onChange({ scheme })}
+          options={[
+            { value: "http", label: "HTTP" },
+            { value: "https", label: "HTTPS" }
+          ]}
+        />
+      )}
       {certificate}
       {short ? null : (
         <>
-          <TextField label="Path on the target" placeholder="/" value={draft.path} onChange={(path) => onChange({ path })} />
+          {terminal ? null : <TextField label="Path on the target" placeholder="/" value={draft.path} onChange={(path) => onChange({ path })} />}
           {details}
         </>
       )}

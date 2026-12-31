@@ -163,11 +163,7 @@ func leadsTo(targetURL string, port domain.ContainerPort) bool {
 	if err != nil || port.Protocol != domain.PortProtocolTCP {
 		return false
 	}
-	number := parsed.Port()
-	if number == "" {
-		number = map[string]string{"http": "80", "https": "443"}[parsed.Scheme]
-	}
-	return number == strconv.Itoa(port.Port) && plainHost(parsed.Hostname()) == plainHost(port.Host)
+	return domain.TargetPort(parsed) == strconv.Itoa(port.Port) && plainHost(parsed.Hostname()) == plainHost(port.Host)
 }
 
 func plainHost(host string) string {

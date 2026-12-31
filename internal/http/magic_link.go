@@ -33,6 +33,10 @@ func (s *Server) handleIssueMagicLink(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		writeError(w, stdhttp.StatusBadRequest, "wildcard_service", "magic links need a service with a fixed hostname")
 		return
 	}
+	if service.IsTerminal() {
+		writeError(w, stdhttp.StatusBadRequest, "sign_in_required", "SSH and VNC services always need a sign-in")
+		return
+	}
 	var req issueMagicLinkRequest
 	_ = decodeStrictJSON(r, &req)
 	ttl := 2 * time.Hour

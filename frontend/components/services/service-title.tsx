@@ -9,6 +9,7 @@ import { Panel } from "@/components/ui/panel";
 import { effectiveSource, whoOf } from "@/lib/service-access";
 import { serviceHostname, servicePublicURL } from "@/lib/service-host";
 import type { Service } from "@/lib/types";
+import { isTerminal } from "./service-state";
 import styles from "./services.module.css";
 
 export function ServiceTitle({
@@ -32,7 +33,7 @@ export function ServiceTitle({
   return (
     <Panel>
       <div className={styles.title}>
-        <AppIcon large hints={[service.name, serviceHostname(service)]} />
+        <AppIcon large kind={service.kind} hints={[service.name, serviceHostname(service)]} />
         <div>
           <h1>{service.name}</h1>
           <span className="muted">
@@ -42,7 +43,7 @@ export function ServiceTitle({
         </div>
         <div className={styles.buttons}>
           {url ? <ExternalButton href={url}>Open</ExternalButton> : null}
-          {url && whoOf(effectiveSource(service)) !== "public" ? <Button onClick={onShare}>Share</Button> : null}
+          {url && !isTerminal(service.kind) && whoOf(effectiveSource(service)) !== "public" ? <Button onClick={onShare}>Share</Button> : null}
           <RowMenu
             label={`Actions for ${service.name}`}
             entries={[

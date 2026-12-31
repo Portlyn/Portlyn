@@ -155,7 +155,7 @@ export default function ServicesPage() {
             main={(service) => ({
               title: byLabel.has(service.id) ? <LabelledName>{service.name}</LabelledName> : service.name,
               sub: `${serviceHostname(service)}${service.path === "/" ? "" : service.path}`,
-              icon: <AppIcon hints={[service.name, serviceHostname(service)]} />,
+              icon: <AppIcon kind={service.kind} hints={[service.name, serviceHostname(service)]} />,
               href: `/services/detail?id=${service.id}`
             })}
             columns={columns}

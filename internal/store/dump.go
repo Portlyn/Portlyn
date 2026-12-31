@@ -53,6 +53,8 @@ func models() []any {
 		&domain.AppShortcut{},
 		&domain.ContainerHost{},
 		&domain.ServiceContainer{},
+		&domain.TerminalSession{},
+		&domain.ServiceHostKey{},
 	}
 }
 

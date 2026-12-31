@@ -7,12 +7,12 @@ export function targetsOf(service: Service): ServiceTarget[] {
   return service.targets?.length ? service.targets : [{ id: 0, url: service.target_url, node_id: service.node_id ?? null, mac: "", status: service.service_status ?? "" }];
 }
 
-export const addressOf = (target: Pick<ServiceTarget, "url">) => target.url.replace(/^http:\/\//, "").replace(/\/$/, "");
+export const addressOf = (target: Pick<ServiceTarget, "url">) => target.url.replace(/^(http|ssh|vnc):\/\//, "").replace(/\/$/, "");
 
 export function targetState(service: Service, target: ServiceTarget, now = Date.now()): { tone: Tone; label: string } {
   if (!service.enabled) return { tone: "off", label: "Paused" };
   if (isWaking(target, now)) return { tone: "wait", label: "Waking up" };
-  if (service.service_status === "maintenance") return { tone: "off", label: "Not checked" };
+  if (service.service_status === "maintenance" || service.kind === "vnc") return { tone: "off", label: "Not checked" };
   if (target.status === "asleep") return { tone: "off", label: "Asleep" };
   if (target.status === "healthy") {
     const used = service.spread_targets || targetsOf(service).find((item) => item.status === "healthy") === target;

@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"portlyn/internal/domain"
 )
 
 const (
@@ -84,9 +86,5 @@ func dialAddress(raw string) (string, bool) {
 	if err != nil || parsed.Hostname() == "" {
 		return "", false
 	}
-	port := parsed.Port()
-	if port == "" {
-		port = map[string]string{"http": "80", "https": "443"}[parsed.Scheme]
-	}
-	return net.JoinHostPort(parsed.Hostname(), port), port != ""
+	return net.JoinHostPort(parsed.Hostname(), domain.TargetPort(parsed)), true
 }

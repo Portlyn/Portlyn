@@ -73,6 +73,8 @@ func TestTheNextTargetTakesOverAndHandsBack(t *testing.T) {
 	}
 	expect(http.MethodGet, "", "first ")
 	first.Close()
+	// A form on a connection that is just closing may have arrived already.
+	m.transport.CloseIdleConnections()
 	expect(http.MethodPost, "order", "second order")
 	expect(http.MethodGet, "", "second ")
 

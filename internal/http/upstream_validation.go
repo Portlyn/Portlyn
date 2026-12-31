@@ -129,7 +129,7 @@ func parseLegacyIPv4(host string) (netip.Addr, bool) {
 }
 
 func validateServiceTargetURL(raw string) error {
-	return validateTargetURL(raw, netguard.IsBlockedAddr, false)
+	return validateTargetURL(webTarget(raw), netguard.IsBlockedAddr, false)
 }
 
 func validateOutboundURL(raw string, allowPrivate bool) error {
