@@ -23,7 +23,7 @@ import { Columns } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
 import { apiFetch } from "@/lib/api";
 import { isWildcardHost, serviceHostname } from "@/lib/service-host";
-import type { Certificate, Domain, ExposureReport, Group, Node, Service } from "@/lib/types";
+import type { Domain, ExposureReport, Group, Node, Service } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useLayer } from "@/lib/use-layer";
 import { useResource } from "@/lib/use-resource";
@@ -52,7 +52,6 @@ function ServiceDetail({ id }: { id: number }) {
         apiFetch<Domain[]>("/api/v1/domains"),
         apiFetch<Node[]>("/api/v1/nodes"),
         apiFetch<Group[]>("/api/v1/groups"),
-        apiFetch<Certificate[]>("/api/v1/certificates"),
         apiFetch<ExposureReport[]>("/api/v1/exposure-reports")
       ]),
     "Some details could not be loaded."
@@ -75,7 +74,7 @@ function ServiceDetail({ id }: { id: number }) {
   }
 
   const item = service.data;
-  const [domains, nodes, groups, certificates, reports] = around.data;
+  const [domains, nodes, groups, reports] = around.data;
   const shows = (name: Layer) => layer.open && layer.item === name;
 
   const save = async (payload: Record<string, unknown>) => {
@@ -118,7 +117,7 @@ function ServiceDetail({ id }: { id: number }) {
         aside={
           <>
             <TargetPanel service={item} node={nodes.find((node) => node.id === item.node_id)} onEdit={() => layer.show("target")} />
-            <CertificatePanel service={item} certificates={certificates} />
+            <CertificatePanel service={item} />
             {isWildcardHost(serviceHostname(item)) ? null : (
               <ExposurePanel service={item} report={reports.find((report) => report.service_id === item.id)} onChecked={around.reload} />
             )}
