@@ -28,6 +28,7 @@ export interface Check {
 }
 
 const decisions: Record<string, string> = {
+  deny_maintenance: "The service is under maintenance.",
   deny_not_deployed: "The service is not live yet.",
   deny_blocklist: "The address is in the blocked networks.",
   deny_allowlist: "The address is not in the allowed networks.",
@@ -46,6 +47,7 @@ const decisions: Record<string, string> = {
 
 const labels: Record<string, string> = {
   service_deployed: "Service",
+  maintenance: "Maintenance",
   ip_blocklist: "Blocked networks",
   ip_allowlist: "Allowed networks",
   reputation: "CrowdSec",

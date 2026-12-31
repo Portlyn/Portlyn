@@ -6,6 +6,8 @@ const NODE_DELAY_MS = 90_000;
 
 export function serviceState(service: Service, now = Date.now()): { tone: Tone; label: string } {
   if (!service.enabled) return { tone: "off", label: "Paused" };
+  if (service.service_status === "maintenance") return { tone: "warn", label: "Maintenance" };
+  if (service.service_status === "redirect") return { tone: "ok", label: "Redirect" };
   if (service.service_status === "healthy") return { tone: "ok", label: "Online" };
   if (service.service_status !== "unhealthy") return { tone: "wait", label: "Not checked yet" };
   const changed = service.last_deployed_at ? new Date(service.last_deployed_at).getTime() : 0;

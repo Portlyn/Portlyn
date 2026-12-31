@@ -1,6 +1,6 @@
 "use client";
 
-import { IconPencil, IconPlayerPause, IconPlayerPlay, IconRefresh, IconTrash, IconUserCheck } from "@tabler/icons-react";
+import { IconPencil, IconPlayerPause, IconPlayerPlay, IconRefresh, IconTool, IconTrash, IconUserCheck } from "@tabler/icons-react";
 
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button, ExternalButton } from "@/components/ui/button";
@@ -16,6 +16,7 @@ export function ServiceTitle({
   onEdit,
   onShare,
   onToggle,
+  onMaintenance,
   onApply,
   onDelete
 }: {
@@ -23,6 +24,7 @@ export function ServiceTitle({
   onEdit: () => void;
   onShare: () => void;
   onToggle: () => void;
+  onMaintenance: () => void;
   onApply: () => void;
   onDelete: () => void;
 }) {
@@ -52,6 +54,7 @@ export function ServiceTitle({
                 icon: service.enabled ? <IconPlayerPause /> : <IconPlayerPlay />,
                 onSelect: onToggle
               },
+              { label: "Maintenance", icon: <IconTool />, onSelect: onMaintenance },
               "line",
               { label: "Delete", icon: <IconTrash />, danger: true, onSelect: onDelete }
             ]}

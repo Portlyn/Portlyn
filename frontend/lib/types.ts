@@ -1,3 +1,5 @@
+import type { ServiceDelivery } from "@/lib/service-delivery";
+
 export type UserRole = "admin" | "viewer";
 export type AuthPolicy = "public" | "authenticated" | "admin_only";
 export type AccessMode = "public" | "authenticated" | "restricted";
@@ -121,6 +123,8 @@ export interface AccessMethodConfig {
   allowed_emails?: string[];
 }
 
+export type WWWRedirect = "" | "to_bare" | "to_www";
+
 export interface Domain {
   id: number;
   name: string;
@@ -129,6 +133,7 @@ export interface Domain {
   notes: string;
   ip_allowlist: string[];
   ip_blocklist: string[];
+  www_redirect?: WWWRedirect;
   created_at: string;
   updated_at: string;
 }
@@ -369,6 +374,8 @@ export interface Service {
   tls_mode: TLSMode;
   pass_host_header: boolean;
   upstream_skip_verify: boolean;
+  upstream_server_name?: string;
+  delivery?: ServiceDelivery;
   auth_policy: AuthPolicy;
   access_mode: AccessMode;
   allowed_roles: UserRole[];
@@ -719,6 +726,7 @@ export interface DomainPayload {
   notes: string;
   ip_allowlist: string[];
   ip_blocklist: string[];
+  www_redirect: WWWRedirect;
   auto_certificate?: boolean;
 }
 

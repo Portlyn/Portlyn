@@ -37,7 +37,8 @@ export function DomainForm({
     provider: item?.provider ?? "",
     notes: item?.notes ?? "",
     ip_allowlist: item?.ip_allowlist ?? [],
-    ip_blocklist: item?.ip_blocklist ?? []
+    ip_blocklist: item?.ip_blocklist ?? [],
+    www_redirect: item?.www_redirect ?? ""
   }));
   const [certificate, setCertificate] = useState(active.length > 0);
   const [providerID, setProviderID] = useState<string | null>(null);
@@ -83,6 +84,18 @@ export function DomainForm({
           { value: "subdomain", label: "Subdomain" }
         ]}
       />
+      {errors.name || name.toLowerCase().startsWith("www.") ? null : (
+        <Select
+          label="With and without www"
+          value={draft.www_redirect || null}
+          clearLabel="No redirect"
+          options={[
+            { value: "to_bare", label: `www.${name} leads to ${name}` },
+            { value: "to_www", label: `${name} leads to www.${name}` }
+          ]}
+          onChange={(www_redirect) => update({ www_redirect: (www_redirect ?? "") as DomainPayload["www_redirect"] })}
+        />
+      )}
       {item ? null : (
         <Switch
           label="Request a certificate"
