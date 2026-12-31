@@ -16,7 +16,8 @@ async function createDomainIfMissing(page: Page) {
   await newDomain.click();
   await page.getByLabel("Domain", { exact: true }).fill(DOMAIN);
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page.getByText(DOMAIN)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible({ timeout: 15_000 });
+  await page.keyboard.press("Escape");
 }
 
 test.describe("domains and routing", () => {
@@ -36,14 +37,15 @@ test.describe("domains and routing", () => {
     await createDomainIfMissing(page);
 
     await page.getByRole("button", { name: DOMAIN, exact: true }).click();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByText("More", { exact: true }).last().click();
     await page.getByLabel("Allowed networks").fill("203.0.113.0/24");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0, { timeout: 15_000 });
 
     await page.reload();
     await page.getByRole("button", { name: DOMAIN, exact: true }).click();
-    await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(1);
-    await expect(page.getByRole("button", { name: "Remove 203.0.113.0/24", exact: true })).toBeVisible();
+    await expect(page.getByRole("definition").filter({ hasText: "203.0.113.0/24" })).toBeVisible();
   });
 
   test("publishes a service, limits it to admins and deletes it", async ({ page }) => {

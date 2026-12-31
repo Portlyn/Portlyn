@@ -1,15 +1,16 @@
 "use client";
 
-import { IconCertificate, IconRefresh, IconTrash } from "@tabler/icons-react";
+import { IconPencil, IconTrash } from "@tabler/icons-react";
+
 import { CertificateDetails } from "@/components/certificates/certificate-details";
 import { CertificateForm } from "@/components/certificates/certificate-form";
-import { type CertificateAction, renewal } from "@/components/certificates/certificate-actions";
-import { certificateTitle } from "@/components/certificates/certificate-state";
-import { ImportForm, type PemPayload } from "@/components/certificates/import-form";
+import { certificateState, certificateTitle } from "@/components/certificates/certificate-state";
+import { ImportForm } from "@/components/certificates/import-form";
+import type { PemPayload } from "@/components/certificates/pem";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerButtons } from "@/components/ui/dialog";
 import { RowMenu } from "@/components/ui/menu";
-import type { Certificate, CertificatePayload, DNSProvider, Domain, Service } from "@/lib/types";
+import type { Certificate, CertificatePayload, DNSProvider, DomainDNS, Service } from "@/lib/types";
 
 const FORM = "certificate-form";
 
@@ -21,92 +22,79 @@ export function CertificateDrawer({
   mode,
   onMode,
   certificate,
-  domains,
+  dns,
   providers,
   services,
   busy,
   onSave,
   onImport,
-  onAction,
-  onDelete
+  onRenew,
+  onDelete,
+  onChanged
 }: {
   open: boolean;
   onClose: () => void;
   mode: DrawerMode;
   onMode: (mode: DrawerMode) => void;
-  /** Without one the drawer creates a new certificate. */
+  /** Without one the drawer adds a new certificate, from a file in the mode "import". */
   certificate: Certificate | null;
-  domains: Domain[];
+  dns: DomainDNS[];
   providers: DNSProvider[];
   services: Service[];
   busy: boolean;
   onSave: (payload: CertificatePayload) => Promise<boolean>;
-  onImport: (certificate: Certificate, payload: PemPayload) => Promise<boolean>;
-  onAction: (certificate: Certificate, action: CertificateAction) => void;
+  onImport: (payload: PemPayload) => Promise<boolean>;
+  onRenew: (certificate: Certificate) => void;
   onDelete: (certificate: Certificate) => void;
+  onChanged: () => Promise<unknown>;
 }) {
-  const back = () => onMode("details");
+  const back = certificate ? () => onMode("details") : onClose;
+  const importing = mode === "import";
 
-  if (!certificate) {
+  if (!certificate || mode !== "details") {
     return (
       <Drawer
         open={open}
         onClose={onClose}
-        title="New certificate"
-        footer={<DrawerButtons form={FORM} busy={busy} onCancel={onClose} submitLabel="Create" />}
+        title={certificate ? certificateTitle(certificate) : importing ? "Import certificate" : "New certificate"}
+        footer={<DrawerButtons form={FORM} busy={busy} onCancel={back} submitLabel={importing ? "Import" : certificate ? "Save" : "Create"} />}
       >
-        <CertificateForm
-          id={FORM}
-          item={null}
-          domains={domains}
-          providers={providers}
-          onSubmit={(payload) => void onSave(payload).then((saved) => saved && onClose())}
-        />
+        {importing ? (
+          <ImportForm id={FORM} onSubmit={(payload) => void onImport(payload).then((done) => done && back())} />
+        ) : (
+          <CertificateForm id={FORM} item={certificate} providers={providers} onSubmit={(payload) => void onSave(payload).then((saved) => saved && back())} />
+        )}
       </Drawer>
     );
   }
 
-  const next = renewal(certificate);
   return (
     <Drawer
       open={open}
       onClose={onClose}
       title={certificateTitle(certificate)}
       footer={
-        mode === "details" ? (
-          <>
-            <RowMenu
-              label="More actions"
-              entries={[
-                { label: "Check status", icon: <IconRefresh />, disabled: busy, onSelect: () => onAction(certificate, "sync-status") },
-                { label: "Import PEM", icon: <IconCertificate />, onSelect: () => onMode("import") },
-                "line",
-                { label: "Delete", icon: <IconTrash />, danger: true, onSelect: () => onDelete(certificate) }
-              ]}
-            />
-            <Button onClick={() => onMode("edit")}>Edit</Button>
-            <Button variant="primary" busy={busy} onClick={() => onAction(certificate, next.action)}>
-              {next.label}
+        <>
+          <RowMenu
+            label="More actions"
+            entries={[
+              !certificate.imported && { label: "Edit", icon: <IconPencil />, onSelect: () => onMode("edit") },
+              { label: "Delete", icon: <IconTrash />, danger: true, onSelect: () => onDelete(certificate) }
+            ]}
+          />
+          {certificate.imported ? (
+            <Button variant="primary" onClick={() => onMode("import")}>
+              Replace the file
             </Button>
-          </>
-        ) : (
-          <DrawerButtons form={FORM} busy={busy} onCancel={back} submitLabel={mode === "edit" ? "Save" : "Import"} />
-        )
+          ) : (
+            <Button variant="primary" busy={busy} disabled={certificateState(certificate) === "waiting"} onClick={() => onRenew(certificate)}>
+              {certificate.status === "failed" ? "Try again" : "Renew"}
+            </Button>
+          )}
+        </>
       }
     >
-      {mode === "edit" ? (
-        <CertificateForm
-          id={FORM}
-          item={certificate}
-          domains={domains}
-          providers={providers}
-          onSubmit={(payload) => void onSave(payload).then((saved) => saved && back())}
-        />
-      ) : mode === "import" ? (
-        <ImportForm id={FORM} onSubmit={(payload) => void onImport(certificate, payload).then((done) => done && back())} />
-      ) : (
-        <CertificateDetails certificate={certificate} services={services} />
-      )}
+      <CertificateDetails certificate={certificate} services={services} dns={dns} onChanged={onChanged} />
     </Drawer>
   );
 }

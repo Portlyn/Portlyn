@@ -1,0 +1,67 @@
+.names {
+  display: grid;
+  gap: 14px;
+}
+
+.name {
+  display: grid;
+  gap: 8px;
+}
+
+.name > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.name strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.record {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+
+.record > div {
+  color: var(--text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.facts {
+  margin: 0 -16px -16px;
+}
+
+.onlyFacts {
+  margin: -17px -16px -16px;
+}
+
+.section {
+  display: grid;
+  gap: 16px;
+}
+
+.short {
+  display: none;
+}
+
+@media (max-width: 1080px) {
+  .long:not(:last-child) {
+    display: none;
+  }
+
+  .short {
+    display: inline;
+  }
+}

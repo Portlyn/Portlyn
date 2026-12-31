@@ -147,11 +147,12 @@ const SPLIT = /[\s,;]+/;
 export function TagsField({
   label,
   hint,
+  error: outerError,
   values,
   onChange,
   parse,
   placeholder
-}: Omit<FieldProps, "error" | "label"> & {
+}: Omit<FieldProps, "label"> & {
   label: string;
   values: string[];
   onChange: (values: string[]) => void;
@@ -183,7 +184,7 @@ export function TagsField({
   };
 
   return (
-    <Field label={label} hint={hint} error={error}>
+    <Field label={label} hint={hint} error={error || outerError}>
       {({ id, describedBy, invalid }) => (
         <div className={styles.box} data-tags data-invalid={invalid}>
           {values.map((value) => (
