@@ -63,14 +63,15 @@ func FromNginxProxyManager(ctx context.Context, path string) (*Import, error) {
 	if err := out.npmStreams(ctx, db); err != nil {
 		return nil, err
 	}
-	for table, word := range map[string]string{"redirection_host": "redirection", "dead_host": "404 host"} {
-		rows, err := npmStrings(ctx, db, "SELECT domain_names FROM "+table+" WHERE is_deleted = 0 ORDER BY id")
-		if err != nil {
-			return nil, err
-		}
-		for _, names := range rows {
-			out.leaveOut(strings.Join(npmNames(names), ", "), "%s", word)
-		}
+	if err := out.npmRedirects(ctx, db); err != nil {
+		return nil, err
+	}
+	dead, err := npmStrings(ctx, db, "SELECT domain_names FROM dead_host WHERE is_deleted = 0 ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	for _, names := range dead {
+		out.leaveOut(strings.Join(npmNames(names), ", "), "404 host")
 	}
 	return out, nil
 }
@@ -144,7 +145,7 @@ func (i *Import) npmService(host npmHost) {
 func (i *Import) npmEntry(host npmHost, name, path, scheme, to string, port any) {
 	entry := Entry{"name": name, "target_url": target(scheme, to, port), "pass_host_header": true, "access_policy": policy("public")}
 	if path != "/" {
-		entry["name"], entry["path"] = name+" "+path, path
+		entry["name"], entry["path"], entry["delivery"] = name+" "+path, path, map[string]any{"keep_path": true}
 	}
 	if !i.address(entry, name) {
 		i.leaveOut(name, "it has no domain")
@@ -167,7 +168,7 @@ func (i *Import) npmLimits(entry Entry, host npmHost, name string) {
 	open := slices.Contains(host.allowed, "all")
 	limited := len(host.allowed) > 0 && !open
 	if limited {
-		entry["ip_allowlist"] = anyList(host.allowed)
+		entry["ip_allowlist"] = i.npmNetwork(host)
 	}
 	for _, address := range host.denied {
 		if address == "all" {
@@ -181,11 +182,74 @@ func (i *Import) npmLimits(entry Entry, host npmHost, name string) {
 	}
 	if host.satisfyAny && host.hasLogins && limited {
 		delete(entry, "ip_allowlist")
-		entry["access_rules"] = []any{map[string]any{"name": host.accessName, "action": "allow", "sources": anyList(host.allowed)}}
+		entry["access_rules"] = []any{map[string]any{"name": host.accessName, "action": "allow", "sources": i.npmNetwork(host)}}
 	}
 	if !limited && !host.hasLogins {
 		i.leaveOut(name, "access list %s, it asks for an account instead", host.accessName)
 	}
+}
+
+// npmNetwork names the addresses of an access list, so that they are in one
+// place again.
+func (i *Import) npmNetwork(host npmHost) []any {
+	name, addresses := strings.TrimSpace(host.accessName), anyList(host.allowed)
+	if strings.Trim(name, "0123456789") == "" {
+		return addresses
+	}
+	for _, entry := range i.File.Entries[Networks] {
+		if !strings.EqualFold(entry["name"].(string), name) {
+			continue
+		}
+		if !slices.Equal(entry["addresses"].([]any), addresses) {
+			return addresses
+		}
+		return []any{"network:" + entry["name"].(string)}
+	}
+	i.add(Networks, Entry{"name": name, "addresses": addresses})
+	return []any{"network:" + name}
+}
+
+func (i *Import) npmRedirects(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, `SELECT domain_names, forward_scheme, forward_domain_name, forward_http_code, preserve_path,
+		COALESCE(advanced_config, ''), enabled FROM redirection_host WHERE is_deleted = 0 ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var names, scheme, to, advanced string
+		var code int
+		var keepPath, enabled bool
+		if err := rows.Scan(&names, &scheme, &to, &code, &keepPath, &advanced, &enabled); err != nil {
+			return err
+		}
+		if scheme != "http" {
+			// The others are https and the one of the visitor.
+			scheme = "https"
+		}
+		for _, name := range npmNames(names) {
+			redirect := map[string]any{"on": true}
+			if keepPath {
+				redirect["keep_path"] = true
+			}
+			if code == 301 || code == 308 {
+				redirect["permanent"] = true
+			}
+			entry := Entry{"name": name, "target_url": scheme + "://" + to, "access_policy": policy("public"), "delivery": map[string]any{"redirect": redirect}}
+			if !enabled {
+				entry["enabled"] = false
+			}
+			if !i.address(entry, name) {
+				i.leaveOut(name, "it has no domain")
+				continue
+			}
+			i.add(Services, entry)
+			if strings.TrimSpace(advanced) != "" {
+				i.leaveOut(name, "own Nginx settings")
+			}
+		}
+	}
+	return rows.Err()
 }
 
 func (i *Import) npmStreams(ctx context.Context, db *sql.DB) error {
