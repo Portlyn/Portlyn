@@ -107,3 +107,15 @@ func TestAVariableFixesTheAddress(t *testing.T) {
 		t.Fatalf("moved to %q", got)
 	}
 }
+
+func TestNodesUseTheAddressOfAHubWithoutHTTPS(t *testing.T) {
+	for require, want := range map[bool]string{true: "https://192.168.1.5:8000", false: "http://192.168.1.5:8000"} {
+		server, cleanup := newIntegrationServer(t, func(cfg *config.Config) {
+			cfg.FrontendBaseURL, cfg.AllowInsecureDevMode, cfg.NodeRequireHTTPS = "http://192.168.1.5:8000", false, require
+		})
+		if got := server.nodeAgentAPIBaseHint(); got != want {
+			t.Errorf("HTTPS required %v: got %q", require, got)
+		}
+		cleanup()
+	}
+}

@@ -248,7 +248,7 @@ func (s *Server) nodeAgentAPIBaseHint() string {
 		}
 		return "https://localhost"
 	}
-	if s.cfg.AllowInsecureDevMode {
+	if s.cfg.AllowInsecureDevMode || !s.cfg.NodeRequireHTTPS {
 		if parsed.Scheme == "" {
 			parsed.Scheme = "http"
 		}
