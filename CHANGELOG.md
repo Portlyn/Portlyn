@@ -4,6 +4,29 @@ All notable changes to this project should be documented in this file.
 
 The format is based on Keep a Changelog and the project uses Semantic Versioning for tagged releases.
 
+## [1.7.2] - 2026-12-31
+
+### Upgrade notes
+
+- Affects hubs with SQLite that run 1.3.2 to 1.7.1. Update them even if nothing
+  looks wrong.
+- A hub that does not start any more after something was deleted starts again
+  with this version. Leftover entries are cleaned up on the first start. A
+  service whose domain is gone stays in the list, delete it or create the domain
+  and the service again. A service whose node is gone is paused.
+
+### Fixed
+
+- SQLite stopped checking references between entries after about 30 minutes.
+  Deleting a domain, node or user could then leave entries behind that kept the
+  hub from starting.
+- Deleting something removes what only belongs to it. Something that is still in
+  use is refused with a clear answer.
+
+### Security
+
+- Go 1.27.5 and current versions of all dependencies.
+
 ## [1.7.1] - 2026-11-01
 
 ### Upgrade notes
