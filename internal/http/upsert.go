@@ -127,6 +127,13 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 		item.NodeID = nodeID
 	}
+	var current []domain.ServiceTarget
+	if existing != nil {
+		current = existing.AllTargets()
+	}
+	if !s.applyTargetFields(w, r.Context(), item, current, req.serviceTargetFields) {
+		return
+	}
 	if err := validateServiceTargetURL(item.TargetURL); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
@@ -160,7 +167,7 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		item.DeploymentRevision = existing.DeploymentRevision
 		item.LastDeployedAt = existing.LastDeployedAt
 		item.Enabled = existing.Enabled
-		if err := s.services.Update(r.Context(), item); err != nil {
+		if err := s.services.UpdateWithTargets(r.Context(), item); err != nil {
 			s.internalError(w, err)
 			return
 		}

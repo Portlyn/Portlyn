@@ -255,11 +255,8 @@ func (s *Server) handleNodeTunnelTargets(w stdhttp.ResponseWriter, r *stdhttp.Re
 		return
 	}
 	targets := make([]tunnelTargetItem, 0)
-	for _, svc := range services {
-		if svc.NodeID == nil || *svc.NodeID != node.ID {
-			continue
-		}
-		parsed, err := url.Parse(strings.TrimSpace(svc.TargetURL))
+	for _, target := range nodeTargets(services, node.ID) {
+		parsed, err := url.Parse(strings.TrimSpace(target.URL))
 		if err != nil {
 			continue
 		}
@@ -280,8 +277,8 @@ func (s *Server) handleNodeTunnelTargets(w stdhttp.ResponseWriter, r *stdhttp.Re
 			host = "127.0.0.1"
 		}
 		targets = append(targets, tunnelTargetItem{
-			ServiceID:  svc.ID,
-			ListenPort: domain.ServiceTunnelPort(svc.ID),
+			ServiceID:  target.ServiceID,
+			ListenPort: target.Port(),
 			LocalAddr:  net.JoinHostPort(host, portStr),
 		})
 	}

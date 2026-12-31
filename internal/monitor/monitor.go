@@ -35,6 +35,11 @@ type Check struct {
 	Node uint
 	// Settling is set right after a change, when a failure means nothing yet.
 	Settling bool
+	// Kept was not due in this round, what is known about it stays.
+	Kept bool
+	// Service and ServiceID say what a single target belongs to.
+	Service   string
+	ServiceID uint
 }
 
 // Event is something people want to hear about.
@@ -139,6 +144,9 @@ func (m *Monitor) Round(ctx context.Context) error {
 		key := target{check.Kind, check.ID}
 		state, seen := known[key]
 		delete(known, key)
+		if check.Kept {
+			continue
+		}
 		if !seen {
 			state = domain.MonitorState{Kind: check.Kind, TargetID: check.ID, OK: true, Since: now}
 		}
@@ -175,7 +183,7 @@ func (m *Monitor) Round(ctx context.Context) error {
 // failuresUntilDown keeps a single lost packet from waking people up. Nodes and
 // certificates have waited long enough before they count as failed.
 func failuresUntilDown(kind string) int {
-	if kind == domain.MonitorKindService {
+	if kind == domain.MonitorKindService || kind == domain.MonitorKindTarget {
 		return 2
 	}
 	return 1

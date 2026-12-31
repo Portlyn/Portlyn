@@ -67,7 +67,7 @@ components:
     ServiceCreate:
       type: object
       description: Request body for creating/updating/upserting a service.
-      required: [name, domain_id, path, target_url, tls_mode, access_policy]
+      required: [name, domain_id, path, tls_mode, access_policy]
       properties:
         name: { type: string, minLength: 2, maxLength: 255 }
         domain_id: { type: integer }
@@ -76,7 +76,7 @@ components:
         target_url:
           type: string
           format: uri
-          description: Upstream target. The scheme (http/https) determines the upstream leg; tls_mode only controls the edge.
+          description: Upstream target, required unless targets is given. The scheme (http/https) determines the upstream leg; tls_mode only controls the edge.
         tls_mode:
           type: string
           enum: [offload, passthrough, none]
@@ -102,6 +102,40 @@ components:
         allowed_countries: { type: array, items: { type: string }, description: ISO 3166 codes. A new code answers 409 while the country database is not loaded. }
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+        targets:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: Where the service runs, first choice first. Replaces target_url and node_id, which are always those of the first target. Left out in a PATCH, the list stays.
+          items: { $ref: "#/components/schemas/ServiceTargetWrite" }
+        spread_targets: { type: boolean, description: Use all targets that answer instead of the first. A cookie keeps every visitor on one of them. }
+        health_path: { type: string, maxLength: 255, description: Path that is checked instead of the target address, for example /health }
+        health_status: { type: integer, description: "Status that counts as healthy, 100 to 599. 0 accepts everything below 500." }
+        health_interval: { type: integer, description: "Seconds between two checks, 30 to 900. 0 means 30." }
+    ServiceTargetWrite:
+      type: object
+      required: [url]
+      properties:
+        id: { type: integer, description: Known target that is moved or changed }
+        url: { type: string, format: uri, maxLength: 512 }
+        node_id: { type: integer, nullable: true }
+        mac: { type: string, description: MAC address of a machine that may be asleep. Portlyn wakes it when somebody opens the service. }
+    WakeAnswer:
+      type: object
+      properties:
+        mac: { type: string }
+        same_network: { type: boolean, description: False when the machine is in none of the networks that were asked. A packet does not get to other networks. }
+    ServiceTarget:
+      type: object
+      properties:
+        id: { type: integer, description: 0 for a service with one target that needs no waking }
+        url: { type: string, format: uri }
+        node_id: { type: integer, nullable: true }
+        mac: { type: string }
+        status: { type: string, enum: [healthy, unhealthy, asleep, pending, paused] }
+        error: { type: string }
+        checked_at: { type: string, format: date-time, nullable: true }
+        woken_at: { type: string, format: date-time, nullable: true }
     Service:
       type: object
       description: Service response. Includes the nested access_policy (mirroring the request) plus flat fields for backward compatibility and read-only derived fields.
@@ -112,7 +146,12 @@ components:
         subdomain: { type: string }
         hostname: { type: string, description: Fully-qualified host the service is served on }
         path: { type: string }
-        target_url: { type: string, format: uri }
+        target_url: { type: string, format: uri, description: Address of the first target }
+        targets: { type: array, items: { $ref: "#/components/schemas/ServiceTarget" } }
+        spread_targets: { type: boolean }
+        health_path: { type: string }
+        health_status: { type: integer }
+        health_interval: { type: integer }
         tls_mode: { type: string, enum: [offload, passthrough, none] }
         tls:
           type: object
@@ -955,6 +994,42 @@ paths:
       summary: Delete service
       responses:
         "204": { description: Deleted }
+
+  /services/{id}/targets/{targetId}/wake:
+    post:
+      tags: [Services]
+      summary: Wake the machine of a target
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+        - in: path
+          name: targetId
+          required: true
+          schema: { type: integer }
+      responses:
+        "200": { description: Packet sent, content: { application/json: { schema: { $ref: "#/components/schemas/WakeAnswer" } } } }
+        "409": { description: "The target has no MAC address, or the node agent is too old (node_too_old)" }
+        "429": { description: A packet was sent less than a minute ago }
+        "502": { description: The node does not answer or the packet could not be sent }
+  /mac-address:
+    get:
+      tags: [Services]
+      summary: MAC address of a machine next to this hub or a node
+      parameters:
+        - in: query
+          name: host
+          required: true
+          schema: { type: string }
+        - in: query
+          name: node_id
+          description: The node that looks for it. Without one the hub does.
+          schema: { type: integer }
+      responses:
+        "200": { description: The mac is missing when nobody with this address was found, content: { application/json: { schema: { $ref: "#/components/schemas/WakeAnswer" } } } }
+        "409": { description: The node agent is too old (node_too_old) }
+        "502": { description: The node does not answer }
 
   /services/{id}/magic-link:
     parameters:

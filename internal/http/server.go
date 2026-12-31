@@ -34,6 +34,7 @@ import (
 	"portlyn/internal/store"
 	"portlyn/internal/tunnel"
 	"portlyn/internal/updatecheck"
+	"portlyn/internal/wake"
 )
 
 type Server struct {
@@ -83,6 +84,7 @@ type Server struct {
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
 	monitoring       *store.MonitorStore
+	wakeSender       func(context.Context, wake.Order) (wake.Answer, error)
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -400,6 +402,8 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Delete("/port-forwards/{id}", s.handleDeletePortForward)
 
 				r.Post("/services/{id}/magic-link", s.handleIssueMagicLink)
+				r.Post("/services/{id}/targets/{targetId}/wake", s.handleWakeTarget)
+				r.Get("/mac-address", s.handleFindMAC)
 
 				r.Get("/audit-webhooks", s.handleListAuditWebhooks)
 				r.Post("/audit-webhooks", s.handleCreateAuditWebhook)
