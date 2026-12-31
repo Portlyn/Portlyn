@@ -22,7 +22,8 @@ const reasons: Record<string, string> = {
   route_miss: "No service for this address",
   session_bridge: "Signed in",
   route_access_bridge: "Access granted by PIN or code",
-  magic_link: "Opened with a shared link"
+  magic_link: "Opened with a shared link",
+  target_asleep: "Waiting for a sleeping machine"
 };
 
 function delivered(status: number) {

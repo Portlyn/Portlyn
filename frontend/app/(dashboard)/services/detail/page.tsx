@@ -8,6 +8,7 @@ import { AccessPanel } from "@/components/services/access-panel";
 import { CertificatePanel } from "@/components/services/certificate-panel";
 import { AddressForm, TargetForm } from "@/components/services/edit-forms";
 import { ExposurePanel } from "@/components/services/exposure-panel";
+import { HealthForm } from "@/components/services/health-form";
 import { RecentRequests } from "@/components/services/recent-requests";
 import { RulesForm } from "@/components/services/rules-form";
 import { RulesPanel } from "@/components/services/rules-panel";
@@ -24,20 +25,21 @@ import { Columns } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
 import { apiFetch } from "@/lib/api";
 import { isWildcardHost, serviceHostname } from "@/lib/service-host";
-import type { Certificate, Domain, ExposureReport, Group, Node, Service } from "@/lib/types";
+import type { Certificate, Domain, ExposureReport, Group, Node, Service, ServiceTarget, WakeAnswer } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useLayer } from "@/lib/use-layer";
 import { useResource } from "@/lib/use-resource";
 
 const FORM = "service-form";
 
-type Layer = "address" | "access" | "rules" | "target" | "share" | "delete";
+type Layer = "address" | "access" | "rules" | "target" | "health" | "share" | "delete";
 
 const titles: Partial<Record<Layer, string>> = {
   address: "Name and address",
   access: "Access",
   rules: "Rules",
-  target: "Target"
+  target: "Target",
+  health: "Health check"
 };
 
 function ServiceDetail({ id }: { id: number }) {
@@ -59,6 +61,7 @@ function ServiceDetail({ id }: { id: number }) {
     "Some details could not be loaded."
   );
   const layer = useLayer<Layer>();
+  const [target, setTarget] = useState<ServiceTarget | null>(null);
   const { busy, run } = useAction();
 
   if (!service.data || !around.data) {
@@ -96,6 +99,15 @@ function ServiceDetail({ id }: { id: number }) {
     }
   };
 
+  const wake = async (next: ServiceTarget) => {
+    await run(async () => {
+      const answer = await apiFetch<WakeAnswer>(`/api/v1/services/${id}/targets/${next.id}/wake`, { method: "POST" });
+      if (answer.same_network) toast.success("Wake-up packet sent.");
+      else toast.error(null, "Neither this server nor a node is in the network of that machine.");
+    }, "The machine could not be woken.");
+    await service.reload();
+  };
+
   const remove = async () => {
     if (await run(() => apiFetch(`/api/v1/services/${id}`, { method: "DELETE" }), "The service could not be deleted.")) {
       router.replace("/services");
@@ -106,7 +118,8 @@ function ServiceDetail({ id }: { id: number }) {
     address: <AddressForm id={FORM} service={item} domains={domains} onSubmit={(payload) => void save(payload)} />,
     access: <AccessForm id={FORM} service={item} groups={groups} onSubmit={(payload) => void save(payload)} />,
     rules: <RulesForm id={FORM} rules={item.access_rules ?? []} onSubmit={(rules) => void save({ access_rules: rules })} />,
-    target: <TargetForm id={FORM} service={item} nodes={nodes} onSubmit={(payload) => void save(payload)} />
+    target: <TargetForm id={FORM} service={item} target={target} nodes={nodes} onSubmit={(payload) => void save(payload)} />,
+    health: <HealthForm id={FORM} service={item} onSubmit={(payload) => void save(payload)} />
   };
   const form = layer.item ? forms[layer.item] : undefined;
 
@@ -118,7 +131,17 @@ function ServiceDetail({ id }: { id: number }) {
       <Columns
         aside={
           <>
-            <TargetPanel service={item} node={nodes.find((node) => node.id === item.node_id)} onEdit={() => layer.show("target")} />
+            <TargetPanel
+              service={item}
+              nodes={nodes}
+              onEdit={(next) => {
+                setTarget(next);
+                layer.show("target");
+              }}
+              onCheck={() => layer.show("health")}
+              onSave={(payload) => void save(payload)}
+              onWake={(next) => void wake(next)}
+            />
             <CertificatePanel service={item} certificates={certificates} />
             {isWildcardHost(serviceHostname(item)) ? null : (
               <ExposurePanel service={item} report={reports.find((report) => report.service_id === item.id)} onChecked={around.reload} />

@@ -3,10 +3,11 @@
 import { useState } from "react";
 
 import { Form } from "@/components/ui/field";
-import type { Domain, Node, Service } from "@/lib/types";
+import type { Domain, Node, Service, ServiceTarget } from "@/lib/types";
 import { type AddressDraft, AddressFields, addressProblem } from "./address-fields";
-import { joinTarget, splitTarget, targetProblem } from "./service-state";
+import { targetProblem } from "./service-state";
 import { type TargetDraft, TargetFields } from "./target-fields";
+import { draftOf, draftPayload } from "./targets";
 
 type Save = (payload: Record<string, unknown>) => void;
 
@@ -39,25 +40,28 @@ export function AddressForm({ id, service, domains, onSubmit }: { id: string; se
   );
 }
 
-export function TargetForm({ id, service, nodes, onSubmit }: { id: string; service: Service; nodes: Node[]; onSubmit: Save }) {
-  const [draft, setDraft] = useState<TargetDraft>({
-    ...splitTarget(service.target_url),
-    nodeID: service.node_id ? String(service.node_id) : null,
-    passHost: service.pass_host_header,
-    skipVerify: service.upstream_skip_verify
-  });
+export function TargetForm({
+  id,
+  service,
+  target,
+  nodes,
+  onSubmit
+}: {
+  id: string;
+  service: Service;
+  /** Null adds another one. */
+  target: ServiceTarget | null;
+  nodes: Node[];
+  onSubmit: Save;
+}) {
+  const [draft, setDraft] = useState<TargetDraft>(() => draftOf(service, target));
   const [checked, setChecked] = useState(false);
   const submit = () => {
     if (Object.values(targetProblem(draft)).some(Boolean)) {
       setChecked(true);
       return;
     }
-    onSubmit({
-      target_url: joinTarget(draft),
-      pass_host_header: draft.passHost,
-      upstream_skip_verify: draft.scheme === "https" && draft.skipVerify,
-      ...(draft.nodeID ? { node_id: Number(draft.nodeID) } : { clear_node_id: true })
-    });
+    onSubmit(draftPayload(service, target, draft));
   };
   return (
     <Form id={id} onSubmit={submit}>

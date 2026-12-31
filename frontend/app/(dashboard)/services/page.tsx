@@ -78,6 +78,7 @@ function AdminServices() {
             <span className="muted">
               , {target.host}
               {target.port ? `:${target.port}` : ""}
+              {service.targets && service.targets.length > 1 ? `, ${service.targets.length - 1} more` : ""}
             </span>
           </>
         );
