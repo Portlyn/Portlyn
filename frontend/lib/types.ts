@@ -101,6 +101,9 @@ export interface AccessLogEntry {
   user_id?: number;
   user_email?: string;
   access_rule?: string;
+  country?: string;
+  asn?: number;
+  operator?: string;
 }
 
 export interface AccessPolicy {
@@ -214,7 +217,7 @@ export interface PortForwardStatus {
   active: number;
   total: number;
   denied: number;
-  last_denied?: { ip: string; reason: string; at: string };
+  last_denied?: { ip: string; reason: string; country?: string; asn?: number; operator?: string; at: string };
   rx_bytes: number;
   tx_bytes: number;
 }
@@ -234,6 +237,7 @@ export interface PortForward {
   ip_blocklist: string[];
   allowed_countries: string[];
   blocked_countries: string[];
+  blocked_asns: number[];
   enabled: boolean;
   status: PortForwardStatus;
   created_at: string;
@@ -254,6 +258,7 @@ export interface PortForwardPayload {
   ip_blocklist: string[];
   allowed_countries: string[];
   blocked_countries: string[];
+  blocked_asns: number[];
 }
 
 export interface MeshClient {
@@ -382,6 +387,7 @@ export interface Service {
   ip_blocklist: string[];
   allowed_countries: string[];
   blocked_countries: string[];
+  blocked_asns: number[];
   access_windows: AccessWindow[];
   access_rules?: AccessRule[];
   login_hosts?: string[];
@@ -532,7 +538,7 @@ export interface SystemOverview {
       use_group_policy: boolean;
       inherited_from_group?: string;
     }>;
-    config: Array<{ code: string; message: string }>;
+    config: Array<{ code: string; message: string; names?: string[]; built_at?: string }>;
   };
   health: {
     livez: { name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string };

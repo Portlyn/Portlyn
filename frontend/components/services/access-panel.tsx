@@ -1,8 +1,10 @@
 "use client";
 
+import { useOperatorNames } from "@/components/access/operator-field";
 import { Button } from "@/components/ui/button";
 import { type Fact, Facts, Panel, PanelHead } from "@/components/ui/panel";
 import { countryName } from "@/lib/countries";
+import { operatorName } from "@/lib/limits";
 import { effectiveSource, whoOf, whoText } from "@/lib/service-access";
 import type { Service } from "@/lib/types";
 import { hoursText } from "./hours-fields";
@@ -30,7 +32,8 @@ export function AccessPanel({ service, groupNames, onEdit }: { service: Service;
   const who = whoOf(source);
   const group = service.use_group_policy ? service.service_groups?.[0]?.name : undefined;
   const mails = source.config?.allowed_emails?.length ? source.config.allowed_emails : [source.config?.allowed_email_domain ?? ""].filter(Boolean);
-  const { ip_allowlist, ip_blocklist, allowed_countries, blocked_countries, access_windows } = service;
+  const { ip_allowlist, ip_blocklist, allowed_countries, blocked_countries, blocked_asns, access_windows } = service;
+  const operators = useOperatorNames(blocked_asns ?? []);
   const items: Fact[] = [
     ["Who", `${who === "members" ? whoText(source, groupNames) : whoLong[who]}${group ? `, set in ${group}` : ""}`],
     source.method === "oidc_only" && ["Sign in", "Only through single sign-on"],
@@ -39,6 +42,10 @@ export function AccessPanel({ service, groupNames, onEdit }: { service: Service;
     ip_blocklist?.length > 0 && ["Blocked networks", <Lines key="blocked" items={ip_blocklist} />],
     ["Countries", allowed_countries?.length ? allowed_countries.map(countryName).join(", ") : "Any"],
     blocked_countries?.length > 0 && ["Blocked countries", blocked_countries.map(countryName).join(", ")],
+    blocked_asns?.length > 0 && [
+      "Blocked operators",
+      <Lines key="operators" items={blocked_asns.map((asn) => operatorName(asn, operators.get(asn)))} />
+    ],
     ["Hours", access_windows?.length ? <Lines key="hours" items={access_windows.map(hoursText)} /> : "Always"],
     Boolean(service.access_message) && ["Message", service.access_message]
   ];

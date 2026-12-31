@@ -1,3 +1,4 @@
+import { limitFields, type Limits, limitsOf } from "@/lib/limits";
 import type { PortForward, PortForwardPayload, PortProtocol } from "@/lib/types";
 
 export const MAX_PORTS = 100;
@@ -64,10 +65,7 @@ export interface PortForwardDraft {
   targetPort: string;
   nodeID: string | null;
   proxyProtocol: boolean;
-  ipAllowlist: string[];
-  ipBlocklist: string[];
-  allowedCountries: string[];
-  blockedCountries: string[];
+  limits: Limits;
 }
 
 export function draftFrom(item?: PortForward | null): PortForwardDraft {
@@ -79,10 +77,7 @@ export function draftFrom(item?: PortForward | null): PortForwardDraft {
     targetPort: item && item.target_port !== item.listen_port ? String(item.target_port) : "",
     nodeID: item?.node_id ? String(item.node_id) : null,
     proxyProtocol: item?.proxy_protocol ?? false,
-    ipAllowlist: item?.ip_allowlist ?? [],
-    ipBlocklist: item?.ip_blocklist ?? [],
-    allowedCountries: item?.allowed_countries ?? [],
-    blockedCountries: item?.blocked_countries ?? []
+    limits: limitsOf(item)
   };
 }
 
@@ -101,9 +96,6 @@ export function payloadFrom(draft: PortForwardDraft, isEdit: boolean): PortForwa
     target_port: target.start,
     ...(draft.nodeID ? { node_id: Number(draft.nodeID) } : isEdit ? { clear_node_id: true } : {}),
     proxy_protocol: draft.protocol !== "udp" && draft.proxyProtocol,
-    ip_allowlist: draft.ipAllowlist,
-    ip_blocklist: draft.ipBlocklist,
-    allowed_countries: draft.allowedCountries,
-    blocked_countries: draft.blockedCountries
+    ...limitFields(draft.limits)
   };
 }
