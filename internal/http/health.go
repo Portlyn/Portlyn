@@ -77,6 +77,9 @@ type HTTPHealthTarget struct {
 	Name string
 	URL  string
 	Host string
+	// Path and Status are only set for services with a check of their own.
+	Path   string
+	Status int
 }
 
 type httpTargetsHealthCheck struct {
@@ -142,6 +145,9 @@ func probeHTTPHealthTarget(ctx context.Context, client *http.Client, target HTTP
 	if err := validateServiceTargetURL(target.URL); err != nil {
 		return err
 	}
+	if target.hasOwnCheck() {
+		return probeOwnCheck(ctx, client, target)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, target.URL, nil)
 	if err != nil {
 		return err
@@ -178,6 +184,9 @@ func probeHTTPHealthTarget(ctx context.Context, client *http.Client, target HTTP
 func ServiceTargetsFromDomain(services []domain.Service) []HTTPHealthTarget {
 	targets := make([]HTTPHealthTarget, 0, len(services))
 	for _, service := range services {
+		if service.IsTerminal() {
+			continue
+		}
 		name := strings.TrimSpace(service.Name)
 		if domainName := strings.TrimSpace(domain.ServiceHost(service)); domainName != "" {
 			name = fmt.Sprintf("%s (%s%s)", name, domainName, strings.TrimSpace(service.Path))
@@ -337,9 +346,12 @@ func (s *Server) evaluateServiceStatus(ctx context.Context) []StatusCondition {
 	out := make([]StatusCondition, 0, len(items))
 	for _, item := range items {
 		health := healthByID[item.ID]
+		if health.Reason == healthNotChecked {
+			continue
+		}
 		level := HealthLevelOK
 		switch health.Status {
-		case "paused":
+		case "paused", "maintenance", "redirect":
 			continue
 		case "pending", "degraded":
 			level = HealthLevelWarn

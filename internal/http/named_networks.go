@@ -230,7 +230,7 @@ func ruleSourceLists(rules domain.AccessRuleList) []domain.JSONStringSlice {
 }
 
 func serviceAddressLists(item domain.Service) []domain.JSONStringSlice {
-	return append(ruleSourceLists(item.AccessRules), item.IPAllowlist, item.IPBlocklist)
+	return append(ruleSourceLists(item.AccessRules), item.IPAllowlist, item.IPBlocklist, item.Delivery.Maintenance.Networks)
 }
 
 // knownClient returns no address when a proxy that is not trusted names somebody

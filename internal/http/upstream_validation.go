@@ -34,7 +34,7 @@ func upstreamTLSClientConfig(item domain.Service) *tls.Config {
 		}
 	}
 	if item.UpstreamSkipVerify {
-		return &tls.Config{InsecureSkipVerify: true}
+		return &tls.Config{InsecureSkipVerify: true, ServerName: serverName}
 	}
 	if serverName != "" {
 		return &tls.Config{ServerName: serverName}
@@ -129,7 +129,7 @@ func parseLegacyIPv4(host string) (netip.Addr, bool) {
 }
 
 func validateServiceTargetURL(raw string) error {
-	return validateTargetURL(raw, netguard.IsBlockedAddr, false)
+	return validateTargetURL(webTarget(raw), netguard.IsBlockedAddr, false)
 }
 
 func validateOutboundURL(raw string, allowPrivate bool) error {

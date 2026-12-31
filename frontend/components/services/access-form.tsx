@@ -7,6 +7,7 @@ import { ownRefusal } from "@/components/access/own-access";
 import { usePlaceNames } from "@/components/access/use-known-places";
 import { WhoFields } from "@/components/access/who-fields";
 import { HoursFields } from "@/components/services/hours-fields";
+import { isTerminal } from "@/components/services/service-state";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Form, Switch, TextArea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
@@ -28,12 +29,12 @@ import {
 import type { AccessWindow, Group, Service, ServiceGroup } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 
-/** What to confirm when a change opens the service to people who could not get in before. */
 /** The group with the lowest number decides, so groups before the chosen one have to go. */
 function groupIDsFor(service: Service, chosen: number) {
   return [chosen, ...(service.service_groups ?? []).map((group) => group.id).filter((id) => id > chosen)];
 }
 
+/** What to confirm when a change opens the service to people who could not get in before. */
 function wideningOf(service: Service, draft: AccessDraft, group: ServiceGroup | undefined, allowlist: string[], names: PlaceNames) {
   const before = whoOf(effectiveSource(service));
   const after = draft.who === "inherit" ? group && whoOf(sourceOfGroup(group)) : draft.who;
@@ -115,6 +116,7 @@ export function AccessForm({
           groups={groups}
           errors={checked ? problems : {}}
           pinExists={pinExists}
+          accountOnly={isTerminal(service.kind)}
           inheritLabel={serviceGroup || service.use_group_policy ? "As set in a service group" : undefined}
         />
         {draft.who === "inherit" && serviceGroup ? (

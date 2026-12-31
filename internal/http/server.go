@@ -39,6 +39,7 @@ import (
 	"portlyn/internal/store"
 	"portlyn/internal/tunnel"
 	"portlyn/internal/updatecheck"
+	"portlyn/internal/wake"
 )
 
 type Server struct {
@@ -86,6 +87,7 @@ type Server struct {
 	bootWarnings     []StatusCondition
 	breakGlass       breakGlassState
 	portForwards     *store.PortForwardStore
+	terminals        *store.TerminalStore
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
 	joins            *store.JoinStore
@@ -100,6 +102,8 @@ type Server struct {
 	namedNetworks    *store.NamedNetworkStore
 	networks         *networks.Book
 	lockdown         *lockdown.Switch
+	wakeSender       func(context.Context, wake.Order) (wake.Answer, error)
+	containers       *containerBook
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -179,6 +183,8 @@ func NewServer(
 		appShortcuts:     store.NewAppShortcutStore(db),
 		namedNetworks:    store.NewNamedNetworkStore(db),
 		joins:            store.NewJoinStore(db),
+		containers:       newContainerBook(store.NewContainerStore(db)),
+		terminals:        store.NewTerminalStore(db),
 		countryUploads:   store.NewCountryDatabaseStore(db),
 		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
@@ -288,6 +294,7 @@ func (s *Server) Router() stdhttp.Handler {
 		r.Post("/nodes/{id}/heartbeat", s.handleHeartbeatNode)
 		r.Post("/nodes/{id}/wg-bootstrap", s.handleNodeSelfBootstrap)
 		r.Get("/nodes/{id}/tunnel-targets", s.handleNodeTunnelTargets)
+		r.Post("/nodes/{id}/containers", s.handleReportContainers)
 		r.Get("/route-auth/service/{id}", s.handleGetRouteAuthService)
 		r.Post("/join", s.handleJoin)
 		r.Post("/route-auth/pin", s.handleRoutePIN)
@@ -428,6 +435,9 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Put("/services", s.handleUpsertService)
 				r.Patch("/services/{id}", s.handleUpdateService)
 				r.Delete("/services/{id}", s.handleDeleteService)
+				r.Get("/containers", s.handleListContainers)
+				r.Put("/containers/hidden", s.handleHideContainer)
+				r.Put("/containers/labels", s.handleAllowContainerLabels)
 				r.Get("/node-enrollment-tokens", s.handleListNodeEnrollmentTokens)
 				r.Post("/node-enrollment-tokens", s.handleCreateNodeEnrollmentToken)
 				r.Delete("/node-enrollment-tokens/{id}", s.handleDeleteNodeEnrollmentToken)
@@ -442,6 +452,10 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/clients/{id}/rotate", s.handleRotateClient)
 				r.Delete("/clients/{id}", s.handleDeleteClient)
 
+				r.Get("/terminal-sessions", s.handleListTerminalSessions)
+				r.Delete("/terminal-sessions/{id}", s.handleEndTerminalSession)
+				r.Get("/services/{id}/host-keys", s.handleListHostKeys)
+				r.Delete("/services/{id}/host-keys", s.handleForgetHostKeys)
 				r.Get("/port-forwards", s.handleListPortForwards)
 				r.Post("/port-forwards", s.handleCreatePortForward)
 				r.Get("/port-forwards/{id}", s.handleGetPortForward)
@@ -471,6 +485,8 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/client-authorities", s.handleListClientAuthorities)
 				r.Post("/client-authorities", s.handleCreateClientAuthority)
 				r.Delete("/client-authorities/{id}", s.handleDeleteClientAuthority)
+				r.Post("/services/{id}/targets/{targetId}/wake", s.handleWakeTarget)
+				r.Get("/mac-address", s.handleFindMAC)
 
 				r.Get("/audit-webhooks", s.handleListAuditWebhooks)
 				r.Post("/audit-webhooks", s.handleCreateAuditWebhook)

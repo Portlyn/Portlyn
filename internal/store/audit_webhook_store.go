@@ -85,6 +85,8 @@ var DefaultWebhookEvents = map[string]struct{}{
 	"break_glass_login_failed":       {},
 	"service_down":                   {},
 	"service_up":                     {},
+	"target_down":                    {},
+	"target_up":                      {},
 	"node_down":                      {},
 	"node_up":                        {},
 	"certificate_failed":             {},

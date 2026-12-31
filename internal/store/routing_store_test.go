@@ -72,8 +72,8 @@ func TestRoutingStoreResolvesServiceSubdomainHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get routes after disabling: %v", err)
 	}
-	if len(routes) != 0 {
-		t.Fatalf("a disabled service must not be routed, got %d routes", len(routes))
+	if len(routes) != 1 || !routes[0].Paused {
+		t.Fatalf("a disabled service must come back as paused, got %+v", routes)
 	}
 
 	service.Enabled = true

@@ -106,10 +106,46 @@ components:
         services: { type: array, items: { type: string }, description: Services that a lockdown closes to people without an account }
         ports: { type: array, items: { type: string }, description: Ports that a lockdown closes }
         stays_open: { type: array, items: { type: string } }
+    HeaderRule:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: "Not X-Portlyn-*, Content-Length or headers of the connection itself. Host only for requests." }
+        value: { type: string, description: "May contain {host}, {client_ip} and {user_email}. The header is left out while one of them is unknown." }
+        remove: { type: boolean }
+        hidden: { type: boolean, description: "The value is a secret and not shown. Sent back like this, it stays as it is." }
+    ServiceDelivery:
+      type: object
+      description: How a service is handed to visitors. On update only the sent fields change, lists are replaced.
+      properties:
+        maintenance:
+          type: object
+          properties:
+            on: { type: boolean, description: "Answers with a page, or 503 and Retry-After for programs" }
+            when_down: { type: boolean, description: Shows the same page while the target does not answer }
+            text: { type: string, maxLength: 2000 }
+            until: { type: string, format: date-time, nullable: true, description: "Expected end, shown to visitors. Maintenance stays on after it." }
+            timezone: { type: string, description: "Time zone the end is shown in, such as Europe/Berlin" }
+            networks: { type: array, items: { type: string }, description: "Addresses, networks and named networks that still get in" }
+        redirect:
+          type: object
+          nullable: true
+          description: Sends visitors to target_url instead of proxying it. Not together with a node.
+          properties:
+            keep_path: { type: boolean }
+            permanent: { type: boolean, description: "308 instead of 307" }
+        request_headers: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/HeaderRule" } }
+        response_headers: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/HeaderRule" } }
+        security_headers: { type: boolean, description: "Adds HSTS, X-Content-Type-Options, X-Frame-Options and Referrer-Policy unless the app sends them" }
+        keep_path: { type: boolean, description: "Passes the path of the service on to the app instead of removing it" }
+        answer_seconds: { type: integer, minimum: 0, maximum: 86400, description: "Longest wait for the start of an answer, 0 for 5 minutes" }
+        upload_mb: { type: integer, minimum: 0, maximum: 1048576, description: "Largest request body, 0 for no limit" }
+        compress: { type: boolean, description: "Packs text with zstd or gzip" }
+        http2: { type: boolean, description: "HTTP/2 to the target, also without TLS, as gRPC needs it" }
     ServiceCreate:
       type: object
       description: Request body for creating/updating/upserting a service.
-      required: [name, domain_id, path, target_url, tls_mode, access_policy]
+      required: [name, domain_id, path, tls_mode, access_policy]
       properties:
         name: { type: string, minLength: 2, maxLength: 255 }
         domain_id: { type: integer }
@@ -118,7 +154,7 @@ components:
         target_url:
           type: string
           format: uri
-          description: Upstream target. The scheme (http/https) determines the upstream leg; tls_mode only controls the edge.
+          description: Upstream target, required unless targets is given. The scheme (http/https) determines the upstream leg; tls_mode only controls the edge. ssh://host:22 and vnc://host:5900 make a service that opens in the browser, it always needs a sign-in with an account and a host name without a path.
         tls_mode:
           type: string
           enum: [offload, passthrough, none]
@@ -141,6 +177,7 @@ components:
           type: object
           properties:
             client_cert: { type: string, enum: ["", required, accepted], description: What a client certificate means next to the sign-in. Stays as it is when left out. }
+        delivery: { $ref: "#/components/schemas/ServiceDelivery" }
         node_id: { type: integer, nullable: true }
         node:
           type: string
@@ -152,6 +189,16 @@ components:
         ip_blocklist: { type: array, items: { type: string } }
         access_rules: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/AccessRule" } }
         stays_open: { type: boolean, description: Keep it open during a lockdown }
+        targets:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: Where the service runs, first choice first. Replaces target_url and node_id, which are always those of the first target. Left out in a PATCH, the list stays.
+          items: { $ref: "#/components/schemas/ServiceTargetWrite" }
+        spread_targets: { type: boolean, description: Use all targets that answer instead of the first. A cookie keeps every visitor on one of them. }
+        health_path: { type: string, maxLength: 255, description: Path that is checked instead of the target address, for example /health }
+        health_status: { type: integer, description: "Status that counts as healthy, 100 to 599. 0 accepts everything below 500." }
+        health_interval: { type: integer, description: "Seconds between two checks, 30 to 900. 0 means 30." }
     ClientCertificate:
       type: object
       properties:
@@ -177,17 +224,107 @@ components:
         can_sign: { type: boolean }
         expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
+    ServiceTargetWrite:
+      type: object
+      required: [url]
+      properties:
+        id: { type: integer, description: Known target that is moved or changed }
+        url: { type: string, format: uri, maxLength: 512 }
+        node_id: { type: integer, nullable: true }
+        mac: { type: string, description: MAC address of a machine that may be asleep. Portlyn wakes it when somebody opens the service. }
+    WakeAnswer:
+      type: object
+      properties:
+        mac: { type: string }
+        same_network: { type: boolean, description: False when the machine is in none of the networks that were asked. A packet does not get to other networks. }
+    ServiceTarget:
+      type: object
+      properties:
+        id: { type: integer, description: 0 for a service with one target that needs no waking }
+        url: { type: string, format: uri }
+        node_id: { type: integer, nullable: true }
+        mac: { type: string }
+        status: { type: string, enum: [healthy, unhealthy, asleep, pending, paused] }
+        error: { type: string }
+        checked_at: { type: string, format: date-time, nullable: true }
+        woken_at: { type: string, format: date-time, nullable: true }
+        container:
+          type: object
+          description: The container behind target_url. The target follows when its address changes.
+          required: [name, port]
+          properties:
+            name: { type: string, maxLength: 255 }
+            port: { type: integer, minimum: 1, maximum: 65535, description: Port inside the container }
+    Container:
+      type: object
+      properties:
+        name: { type: string, maxLength: 255 }
+        image: { type: string, maxLength: 512 }
+        labels: { type: object, additionalProperties: { type: string }, description: The portlyn labels without their prefix }
+        ports:
+          type: array
+          items:
+            type: object
+            properties:
+              protocol: { type: string, enum: [tcp, udp] }
+              host: { type: string, description: Address as the server of the container reaches it }
+              port: { type: integer }
+              container_port: { type: integer }
+    ContainerList:
+      type: object
+      properties:
+        servers:
+          type: array
+          description: Servers that reported in the last three minutes. A node_id of null is the hub itself.
+          items:
+            type: object
+            properties:
+              node_id: { type: integer, nullable: true }
+              labels_allowed: { type: boolean }
+              error: { type: string }
+              reported_at: { type: string, format: date-time }
+        containers:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/Container"
+              - type: object
+                properties:
+                  node_id: { type: integer, nullable: true }
+                  hidden: { type: boolean }
+                  wants_service: { type: boolean, description: Has the label portlyn.enable }
+                  service_id: { type: integer, nullable: true, description: The service that leads to it }
+                  problem: { type: string, description: What is wrong with its labels }
+        services:
+          type: array
+          description: Services that belong to a container, also while it is gone
+          items:
+            type: object
+            properties:
+              service_id: { type: integer }
+              node_id: { type: integer, nullable: true }
+              container: { type: string }
+              by_label: { type: boolean, description: Address and target of the service are read-only }
+              fixed: { type: array, items: { type: string, enum: [name, access] }, description: What else the labels decide }
+              paused: { type: boolean }
+              problem: { type: string }
     Service:
       type: object
       description: Service response. Includes the nested access_policy (mirroring the request) plus flat fields for backward compatibility and read-only derived fields.
       properties:
         id: { type: integer }
         name: { type: string }
+        kind: { type: string, enum: [web, ssh, vnc] }
         domain_id: { type: integer }
         subdomain: { type: string }
         hostname: { type: string, description: Fully-qualified host the service is served on }
         path: { type: string }
-        target_url: { type: string, format: uri }
+        target_url: { type: string, format: uri, description: Address of the first target }
+        targets: { type: array, items: { $ref: "#/components/schemas/ServiceTarget" } }
+        spread_targets: { type: boolean }
+        health_path: { type: string }
+        health_status: { type: integer }
+        health_interval: { type: integer }
         tls_mode: { type: string, enum: [offload, passthrough, none] }
         tls:
           type: object
@@ -204,6 +341,8 @@ components:
         pass_host_header: { type: boolean }
         upstream_skip_verify: { type: boolean }
         upstream_ca_configured: { type: boolean }
+        upstream_server_name: { type: string }
+        delivery: { $ref: "#/components/schemas/ServiceDelivery" }
         access_policy: { $ref: "#/components/schemas/AccessPolicy" }
         access_mode: { type: string, enum: [public, authenticated, restricted] }
         access_method:
@@ -221,7 +360,7 @@ components:
         active_cert_expires: { type: string, format: date-time, nullable: true }
         active_cert_is_bootstrap: { type: boolean }
         active_cert_days_remaining: { type: integer }
-        service_status: { type: string, enum: [pending, healthy, unhealthy] }
+        service_status: { type: string, enum: [pending, healthy, unhealthy, paused, maintenance, redirect] }
         node_id:
           type: integer
           nullable: true
@@ -252,6 +391,7 @@ components:
         ip_allowlist: { type: array, items: { type: string } }
         ip_blocklist: { type: array, items: { type: string } }
         dns_provider_id: { type: integer, nullable: true, description: DNS provider chosen for this domain. Null while the hub picks it by the domains each provider manages. }
+        www_redirect: { type: string, enum: ["", to_bare, to_www], description: "Sends www.example.com to example.com, or the other way round. Refused while the sending name has its own service." }
     DomainCreate:
       type: object
       required: [name, type]
@@ -262,6 +402,7 @@ components:
         notes: { type: string }
         ip_allowlist: { type: array, items: { type: string } }
         ip_blocklist: { type: array, items: { type: string } }
+        www_redirect: { type: string, enum: ["", to_bare, to_www], description: "Sends www.example.com to example.com, or the other way round. Refused while the sending name has its own service." }
         auto_certificate:
           type: boolean
           default: true
@@ -601,6 +742,28 @@ components:
         error: { type: string, enum: [unreachable, missing, checksum, invalid, disk, file], description: Why the last attempt failed }
         error_host: { type: string }
         used_by: { type: integer, description: Active services and ports with country or operator rules }
+    TerminalSession:
+      type: object
+      properties:
+        id: { type: integer }
+        service_id: { type: integer }
+        service_name: { type: string }
+        kind: { type: string, enum: [ssh, vnc] }
+        target: { type: string }
+        user_id: { type: integer }
+        user_email: { type: string }
+        login: { type: string, description: Account on the target, empty until it was accepted there }
+        remote_addr: { type: string }
+        started_at: { type: string, format: date-time }
+    ServiceHostKey:
+      type: object
+      properties:
+        service_id: { type: integer }
+        target: { type: string }
+        algorithm: { type: string }
+        fingerprint: { type: string }
+        confirmed_by: { type: string }
+        confirmed_at: { type: string, format: date-time }
     PortForward:
       type: object
       properties:
@@ -1003,6 +1166,7 @@ paths:
                       properties:
                         id: { type: integer }
                         name: { type: string }
+                        kind: { type: string, enum: [web, ssh, vnc] }
                         host: { type: string }
                         path: { type: string }
                         section: { type: string, description: First service group by name }
@@ -1289,10 +1453,90 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/Service" } } }
       responses:
         "200": { description: Updated }
+        "409": { description: The labels of a container decide this }
     delete:
       summary: Delete service
       responses:
         "204": { description: Deleted }
+        "409": { description: A running container asks for the service by label }
+
+  /containers:
+    get:
+      summary: List the containers found on the hub and its nodes
+      description: Kept in memory. With several hubs, each one knows the nodes that report to it.
+      responses:
+        "200": { description: Containers, content: { application/json: { schema: { $ref: "#/components/schemas/ContainerList" } } } }
+
+  /containers/hidden:
+    put:
+      summary: Hide a container or show it again
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                node_id: { type: integer, nullable: true, description: Null for the hub itself }
+                name: { type: string, maxLength: 255 }
+                hidden: { type: boolean }
+      responses:
+        "200": { description: Containers, content: { application/json: { schema: { $ref: "#/components/schemas/ContainerList" } } } }
+        "404": { description: Node not found }
+
+  /containers/labels:
+    put:
+      summary: Allow containers of a server to publish themselves by label
+      description: Without the permission, services made by labels are paused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                node_id: { type: integer, nullable: true, description: Null for the hub itself }
+                allowed: { type: boolean }
+      responses:
+        "200": { description: Containers, content: { application/json: { schema: { $ref: "#/components/schemas/ContainerList" } } } }
+        "404": { description: Node not found }
+
+  /services/{id}/targets/{targetId}/wake:
+    post:
+      tags: [Services]
+      summary: Wake the machine of a target
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+        - in: path
+          name: targetId
+          required: true
+          schema: { type: integer }
+      responses:
+        "200": { description: Packet sent, content: { application/json: { schema: { $ref: "#/components/schemas/WakeAnswer" } } } }
+        "409": { description: "The target has no MAC address, or the node agent is too old (node_too_old)" }
+        "429": { description: A packet was sent less than a minute ago }
+        "502": { description: The node does not answer or the packet could not be sent }
+  /mac-address:
+    get:
+      tags: [Services]
+      summary: MAC address of a machine next to this hub or a node
+      parameters:
+        - in: query
+          name: host
+          required: true
+          schema: { type: string }
+        - in: query
+          name: node_id
+          description: The node that looks for it. Without one the hub does.
+          schema: { type: integer }
+      responses:
+        "200": { description: The mac is missing when nobody with this address was found, content: { application/json: { schema: { $ref: "#/components/schemas/WakeAnswer" } } } }
+        "409": { description: The node agent is too old (node_too_old) }
+        "502": { description: The node does not answer }
 
   /services/{id}/magic-link:
     parameters:
@@ -2597,6 +2841,55 @@ paths:
         "200": { description: Rotated, content: { application/json: { schema: { $ref: "#/components/schemas/ClientConfig" } } } }
         "404": { description: Not found }
 
+  /terminal-sessions:
+    get:
+      summary: List open SSH and VNC sessions
+      parameters:
+        - in: query
+          name: service_id
+          schema: { type: integer }
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TerminalSession" } } } }
+
+  /terminal-sessions/{id}:
+    delete:
+      summary: End an SSH or VNC session
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Ended }
+        "404": { description: Not found }
+
+  /services/{id}/host-keys:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    get:
+      summary: List the confirmed SSH host keys of a service
+      responses:
+        "200":
+          description: One for every target that an admin has confirmed
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ServiceHostKey" } } } }
+        "404": { description: Not found }
+    delete:
+      summary: Forget the SSH host keys of a service
+      description: The next admin who connects has to confirm the key again.
+      parameters:
+        - in: query
+          name: target
+          description: Forgets only the key of this target
+          schema: { type: string }
+      responses:
+        "204": { description: Forgotten }
+        "404": { description: Not found }
+
   /port-forwards:
     get:
       summary: List port forwards
@@ -2898,6 +3191,29 @@ paths:
                 platform: { type: string, maxLength: 32 }
       responses:
         "200": { description: Accepted }
+        "401": { description: Heartbeat token or certificate rejected }
+
+  /nodes/{id}/containers:
+    post:
+      summary: Containers running on the machine of a node
+      description: Called by the agent with the same credentials as the heartbeat.
+      security: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                containers: { type: array, maxItems: 300, items: { $ref: "#/components/schemas/Container" } }
+                error: { type: string, maxLength: 255, description: Why the containers could not be read }
+      responses:
+        "204": { description: Accepted }
         "401": { description: Heartbeat token or certificate rejected }
 
   /nodes/{id}/tunnel-targets:

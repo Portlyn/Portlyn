@@ -40,6 +40,25 @@ func TestPreflightDoesNotShowThePage(t *testing.T) {
 	}
 }
 
+func TestPreflightDoesNotShowThePageOfSeveralTargets(t *testing.T) {
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "https://app.example.com")
+		_, _ = io.WriteString(w, "private page")
+	}))
+	defer app.Close()
+	route := protectedRoute(app.URL)
+	route.Service.Targets = []domain.ServiceTarget{{ID: 1, URL: app.URL}, {ID: 2, URL: app.URL + "/second"}}
+	route.Service.TargetURL, route.Service.SpreadTargets = app.URL, true
+
+	rec := newGate(t, ManagerOptions{}, route).serve(http.MethodOptions, "https://wiki.other.test/", preflightHeader)
+	if rec.Code != http.StatusOK || rec.Header().Get("Access-Control-Allow-Origin") != "https://app.example.com" {
+		t.Fatalf("the answer of the app is lost: %d %v", rec.Code, rec.Header())
+	}
+	if rec.Body.Len() != 0 || rec.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("a stranger reads %q with %v", rec.Body.String(), rec.Header())
+	}
+}
+
 func TestStrangersCannotCloseAService(t *testing.T) {
 	var fail atomic.Bool
 	arrived := make(chan struct{}, 8)

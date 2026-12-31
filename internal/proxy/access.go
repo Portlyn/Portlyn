@@ -151,7 +151,7 @@ func (m *Manager) askToSignIn(w http.ResponseWriter, r *http.Request, route Rout
 		return
 	}
 	if !domain.LoginAllowedOnHost(route.Service, normalizeHost(r.Host)) {
-		writeVisitorPage(w, http.StatusForbidden, visitorPage{Title: "No sign-in at this address"})
+		writeVisitorPage(w, r, http.StatusForbidden, visitorPage{Title: "No sign-in at this address"})
 		return
 	}
 	location := m.auth.BuildRouteLoginURL(r.Context(), route.ServiceID, m.requestURL(r))
@@ -209,6 +209,14 @@ func (m *Manager) enforceAccessWindows(w http.ResponseWriter, r *http.Request, r
 }
 
 func EffectiveAccessForService(service domain.Service) (domain.AccessPolicy, string, domain.JSONObject, *domain.ServiceGroup) {
+	policy, method, config, group := chosenAccess(service)
+	if service.IsTerminal() {
+		policy, method, config = AccountsOnly(policy, method, config)
+	}
+	return policy, method, config, group
+}
+
+func chosenAccess(service domain.Service) (domain.AccessPolicy, string, domain.JSONObject, *domain.ServiceGroup) {
 	sort.Slice(service.ServiceGroups, func(i, j int) bool {
 		return service.ServiceGroups[i].ID < service.ServiceGroups[j].ID
 	})
@@ -343,7 +351,7 @@ func ValidateService(service domain.Service) error {
 	if _, err := compileAccessRules(service.AccessRules); err != nil {
 		return fmt.Errorf("access rules: %w", err)
 	}
-	return nil
+	return validateDelivery(service)
 }
 
 func parseClientIP(remoteAddr string) (netip.Addr, error) {

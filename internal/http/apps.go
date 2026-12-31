@@ -14,6 +14,7 @@ import (
 type myApp struct {
 	ID       uint       `json:"id"`
 	Name     string     `json:"name"`
+	Kind     string     `json:"kind"`
 	Host     string     `json:"host"`
 	Path     string     `json:"path"`
 	Section  string     `json:"section,omitempty"`
@@ -41,7 +42,7 @@ func (s *Server) handleMyApps(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	for _, item := range services {
 		shortcut := shortcuts[item.ID]
 		apps = append(apps, myApp{
-			ID: item.ID, Name: item.Name, Host: domain.ServiceHost(item), Path: item.Path, Section: sectionName(item),
+			ID: item.ID, Name: item.Name, Kind: item.Kind(), Host: domain.ServiceHost(item), Path: item.Path, Section: sectionName(item),
 			Down: health[item.ID].Status == "unhealthy", Pinned: shortcut.Pinned, OpenedAt: shortcut.OpenedAt,
 		})
 	}

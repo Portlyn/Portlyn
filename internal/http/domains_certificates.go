@@ -30,6 +30,7 @@ func (s *Server) handleCreateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		Notes:         req.Notes,
 		IPAllowlist:   normalizeStringList(req.IPAllowlist),
 		IPBlocklist:   normalizeStringList(req.IPBlocklist),
+		WWWRedirect:   derefString(req.WWWRedirect),
 		DNSProviderID: req.DNSProviderID,
 	}
 	if !s.dnsProviderExists(w, r, item.DNSProviderID) {
@@ -42,8 +43,16 @@ func (s *Server) handleCreateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
+	if err := s.checkWWWRedirect(r.Context(), item); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
 	if err := s.domains.Create(r.Context(), item); err != nil {
 		s.handleWriteError(w, err, domainTaken)
+		return
+	}
+	if err := s.useWWWRedirect(r.Context(), item); err != nil {
+		s.internalError(w, err)
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "domain", &item.ID, item)
@@ -105,6 +114,13 @@ func (s *Server) handleUpdateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 			return
 		}
 	}
+	if req.WWWRedirect != nil && *req.WWWRedirect != item.WWWRedirect {
+		item.WWWRedirect = *req.WWWRedirect
+		if err := s.checkWWWRedirect(r.Context(), item); err != nil {
+			writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+			return
+		}
+	}
 
 	if !s.resolveNetworks(w, r, item.IPAllowlist, item.IPBlocklist) {
 		return
@@ -121,8 +137,14 @@ func (s *Server) handleUpdateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		s.internalError(w, err)
 		return
 	}
+	if req.WWWRedirect != nil {
+		if err := s.useWWWRedirect(r.Context(), item); err != nil {
+			s.internalError(w, err)
+			return
+		}
+	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "domain", &item.ID, item)
-	if item.Name != previousHost || req.DNSProviderID != nil {
+	if item.Name != previousHost || req.DNSProviderID != nil || req.WWWRedirect != nil {
 		s.requestDomainCertificates(w, r, *item, "domain_update")
 	}
 	writeJSON(w, stdhttp.StatusOK, item)

@@ -125,6 +125,7 @@ func reverseProxyForTarget(target *url.URL, transport *http.Transport, routePath
 	normalizedRoutePath := normalizePath(routePath)
 
 	proxy.Director = func(req *http.Request) {
+		keepListedHeaders(req.Header)
 		incomingHost := req.Host
 		incomingProto := directProto(req)
 		if protoForRequest != nil {
@@ -226,7 +227,12 @@ func isPortlynCookieName(name string) bool {
 	case auth.SessionCookieName, auth.RefreshCookieName, auth.CSRFCookieName:
 		return true
 	}
-	return strings.HasPrefix(name, "portlyn_route_access_") || strings.HasPrefix(name, auth.ServiceKeyCookiePrefix)
+	for _, prefix := range []string{"portlyn_route_access_", auth.ServiceKeyCookiePrefix, targetCookie} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) isTargetDegraded(target string) (bool, string) {
@@ -281,6 +287,9 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		base = http.DefaultTransport
 	}
 	attempts := 1 + t.retries
+	if attemptOf(req.Context()) != nil {
+		attempts = 1
+	}
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
 		resp, err := base.RoundTrip(req)

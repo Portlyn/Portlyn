@@ -20,12 +20,7 @@ import (
 
 // serveWithCert is serve for a device that shows a certificate.
 func (g *gate) serveWithCert(cert byte, method, target string, header http.Header, cookies ...*http.Cookie) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, target, nil)
-	req.RemoteAddr = "203.0.113.5:12345"
-	req.TLS = &tls.ConnectionState{ServerName: req.Host}
-	if cert != noCert {
-		req.TLS.PeerCertificates = []*x509.Certificate{{Raw: []byte{cert}}}
-	}
+	req := certRequest(cert, method, target)
 	for name, values := range header {
 		req.Header[name] = values
 	}
@@ -35,6 +30,16 @@ func (g *gate) serveWithCert(cert byte, method, target string, header http.Heade
 	rec := httptest.NewRecorder()
 	g.manager.Handler().ServeHTTP(rec, req)
 	return rec
+}
+
+func certRequest(cert byte, method, target string) *http.Request {
+	req := httptest.NewRequest(method, target, nil)
+	req.RemoteAddr = "203.0.113.5:12345"
+	req.TLS = &tls.ConnectionState{ServerName: req.Host}
+	if cert != noCert {
+		req.TLS.PeerCertificates = []*x509.Certificate{{Raw: []byte{cert}}}
+	}
+	return req
 }
 
 func newWaysGate(t *testing.T, route routing.RouteConfig) *gate {
@@ -128,6 +133,8 @@ func TestEveryWayInPassesTheSameChecks(t *testing.T) {
 		{"access denied", func(r *routing.RouteConfig) {
 			r.AccessRules = []domain.AccessRule{{Action: domain.AccessRuleDeny, Methods: []string{http.MethodGet}, Sources: []string{"network:1"}}}
 		}},
+		{`"code":"maintenance"`, func(r *routing.RouteConfig) { r.Delivery.Maintenance = domain.Maintenance{On: true} }},
+		{`"code":"paused"`, func(r *routing.RouteConfig) { r.Paused = true }},
 		{"client address is refused: country_not_allowed", func(r *routing.RouteConfig) { r.AllowedCountries = []string{"FR"} }},
 		{"client address is refused: network_not_allowed", func(r *routing.RouteConfig) { r.AllowCIDRs = []string{"network:2"} }},
 		{"invalid_configuration", func(r *routing.RouteConfig) { r.TargetURL = "http://[" }},

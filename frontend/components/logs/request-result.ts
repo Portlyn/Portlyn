@@ -5,11 +5,14 @@ export const outcomeOptions = [
   { value: "proxied", label: "Delivered" },
   { value: "denied", label: "Refused" },
   { value: "not_found", label: "No service" },
-  { value: "degraded", label: "Service paused" }
+  { value: "degraded", label: "Target down" },
+  { value: "closed", label: "Paused or maintenance" }
 ];
 
 const reasons: Record<string, string> = {
   login_required: "Sent to sign in",
+  paused: "Not sent, the service is paused",
+  maintenance: "Shown the maintenance page",
   authz: "Refused, no access to this service",
   restricted_policy: "Refused, the user is not in an allowed group",
   /** Entries from 1.7 and older do not say which. */
@@ -38,10 +41,12 @@ const reasons: Record<string, string> = {
   key_unchecked: "The key could not be checked",
   key_scope: "Refused, the key is not for this path or method",
   key_in_address: "Refused, the key may not be in the address",
-  too_many_wrong_keys: "Refused, too many wrong keys"
+  too_many_wrong_keys: "Refused, too many wrong keys",
+  target_asleep: "Waiting for a sleeping machine"
 };
 
 function delivered(status: number) {
+  if (status === 413) return "Refused, the upload is too large";
   if (status >= 502 && status <= 504) return "The service did not answer";
   if (status >= 500) return "Error in the service";
   if (status === 404) return "Not found by the service";

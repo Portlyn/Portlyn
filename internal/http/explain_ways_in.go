@@ -21,31 +21,37 @@ func (s *Server) explainWaysIn(ctx context.Context, e *explanation, item *domain
 	if rule == domain.AccessRuleAuthenticate && policy.AccessMode == domain.AccessModePublic {
 		policy.AccessMode = domain.AccessModeAuthenticated
 	}
-	link := req.SharedLink && !closed
+	link := req.SharedLink && !closed && !item.IsTerminal()
 	if s.explainClientCert(ctx, e, domain.ClientCertDemand(method, config), policy, req.ClientCertificateID, link) {
 		return
 	}
 	if req.ServiceKeyID != 0 && (policy.AccessMode != domain.AccessModePublic || method != domain.AccessMethodSession) {
-		s.explainServiceKey(ctx, e, item.ID, req, closed, at)
+		s.explainServiceKey(ctx, e, item, req, closed, at)
 		return
 	}
 	if link {
 		e.add("shared_link", "ok", "The visitor came with a shared link.")
 		return
 	}
-	if req.SharedLink {
+	if req.SharedLink && item.IsTerminal() {
+		e.add("shared_link", "info", "Shared links do not open SSH and VNC services.")
+	} else if req.SharedLink {
 		e.add("shared_link", "info", "Shared links do not work during a lockdown.")
 	}
 	s.explainLogin(ctx, e, policy, method, strings.TrimSpace(req.UserEmail))
 }
 
-func (s *Server) explainServiceKey(ctx context.Context, e *explanation, serviceID uint, req explainRequest, closed bool, at time.Time) {
+func (s *Server) explainServiceKey(ctx context.Context, e *explanation, item *domain.Service, req explainRequest, closed bool, at time.Time) {
 	const step, decision = "service_key", "deny_service_key"
+	if item.IsTerminal() {
+		e.check(step, decision, false, "", "Keys do not open SSH and VNC services.")
+		return
+	}
 	if closed {
 		e.check(step, decision, false, "", "Keys do not work during a lockdown.")
 		return
 	}
-	keys, err := s.serviceKeys().ListByServiceID(ctx, serviceID)
+	keys, err := s.serviceKeys().ListByServiceID(ctx, item.ID)
 	if err != nil {
 		e.check(step, decision, false, "", "The key cannot be read.")
 		return

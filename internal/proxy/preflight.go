@@ -20,6 +20,12 @@ func isMarkedPreflight(r *http.Request) bool {
 	return r != nil && r.Context().Value(preflightKey{}) != nil
 }
 
+// answersPreflight is false where nothing but Portlyn would answer. A redirect
+// would tell strangers where it leads.
+func answersPreflight(route Route) bool {
+	return route.Service.Delivery.Redirect == nil && !route.Service.IsTerminal()
+}
+
 func openToEverybody(route Route) bool {
 	return opensWithoutSignIn(route) && route.clientCertDemand() == ""
 }

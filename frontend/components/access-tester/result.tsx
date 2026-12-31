@@ -20,7 +20,7 @@ export function Result({ outcome }: { outcome: Outcome | null }) {
       </Panel>
     );
   }
-  const { allowed, tone, text, checks } = evaluate(outcome.service, outcome.response, outcome.asked);
+  const { allowed, tone, text, checks } = evaluate(outcome.response, outcome.asked);
   return (
     <Panel>
       <PanelHead title={allowed ? "Allowed" : "Denied"} note={outcome.service.name} />

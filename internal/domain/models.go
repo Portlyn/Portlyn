@@ -423,6 +423,7 @@ type Domain struct {
 	Notes       string          `gorm:"type:text" json:"notes"`
 	IPAllowlist JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"ip_allowlist"`
 	IPBlocklist JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"ip_blocklist"`
+	WWWRedirect string          `gorm:"column:www_redirect;size:16;not null;default:''" json:"www_redirect"`
 	// DNSProviderID stays empty while the hub picks the provider by itself.
 	DNSProviderID *uint     `gorm:"index" json:"dns_provider_id"`
 	CreatedAt     time.Time `json:"created_at"`
@@ -535,6 +536,7 @@ type Service struct {
 	AccessRules          AccessRuleList   `gorm:"type:text;not null;default:'[]'" json:"access_rules"`
 	LoginHosts           JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"login_hosts"`
 	StaysOpen            bool             `gorm:"not null;default:false" json:"stays_open"`
+	Delivery             ServiceDelivery  `gorm:"type:text;not null;default:'{}'" json:"delivery"`
 	LastDeployedAt       *time.Time       `json:"last_deployed_at"`
 	DeploymentRevision   uint64           `gorm:"not null;default:0" json:"deployment_revision"`
 	Enabled              bool             `gorm:"not null;default:true" json:"enabled"`
@@ -543,6 +545,13 @@ type Service struct {
 	ServiceGroups        []ServiceGroup   `gorm:"many2many:service_group_memberships" json:"service_groups,omitempty"`
 	CreatedAt            time.Time        `json:"created_at"`
 	UpdatedAt            time.Time        `json:"updated_at"`
+
+	Targets        []ServiceTarget `gorm:"-" json:"targets,omitempty"`
+	SpreadTargets  bool            `gorm:"not null;default:false" json:"spread_targets"`
+	HealthPath     string          `gorm:"size:255;not null;default:''" json:"health_path"`
+	HealthStatus   int             `gorm:"not null;default:0" json:"health_status"`
+	HealthInterval int             `gorm:"not null;default:0" json:"health_interval"`
+	tunnelPort     int
 }
 
 type LoginToken struct {

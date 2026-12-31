@@ -192,11 +192,14 @@ func (s *NodeStore) Delete(ctx context.Context, id uint) error {
 	if err := inUse(db, &domain.Service{}, "name", "node_id", id); err != nil {
 		return err
 	}
+	if err := targetsInUse(db, id); err != nil {
+		return err
+	}
 	if err := inUse(db, &domain.PortForward{}, "name", "node_id", id); err != nil {
 		return err
 	}
 	if err := inUse(db, &domain.NamedNetwork{}, "name", "node_id", id); err != nil {
 		return err
 	}
-	return deleteRow(db, &domain.Node{}, id, "node_id", &domain.NodeEnrollmentToken{}, &domain.NodeAddress{})
+	return deleteRow(db, &domain.Node{}, id, "node_id", &domain.NodeEnrollmentToken{}, &domain.NodeAddress{}, &domain.ContainerHost{})
 }

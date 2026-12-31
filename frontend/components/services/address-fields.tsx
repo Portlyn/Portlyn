@@ -30,12 +30,14 @@ export function AddressFields({
   draft,
   onChange,
   domains,
-  checked
+  checked,
+  noPath
 }: {
   draft: AddressDraft;
   onChange: (next: Partial<AddressDraft>) => void;
   domains: Domain[];
   checked: boolean;
+  noPath?: boolean;
 }) {
   const problems = addressProblem(draft);
   const domain = domains.find((item) => String(item.id) === draft.domainID);
@@ -60,15 +62,17 @@ export function AddressFields({
           error={checked && problems.domain}
         />
       </FieldRow>
-      <TextField
-        label="Path"
-        value={draft.path}
-        onChange={(path) => onChange({ path })}
-        placeholder="/"
-        hint={host ? `${host}${draft.path.trim() === "/" ? "" : draft.path.trim()}` : undefined}
-        autoCapitalize="none"
-        spellCheck={false}
-      />
+      {noPath ? null : (
+        <TextField
+          label="Path"
+          value={draft.path}
+          onChange={(path) => onChange({ path })}
+          placeholder="/"
+          hint={host ? `${host}${draft.path.trim() === "/" ? "" : draft.path.trim()}` : undefined}
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+      )}
       {draft.subdomain.trim().startsWith("*") ? (
         <TagsField
           label="Subdomains that may ask for a login"

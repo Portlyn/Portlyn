@@ -9,6 +9,8 @@ func (s *Server) handleRedeployService(w stdhttp.ResponseWriter, r *stdhttp.Requ
 	if !ok {
 		return
 	}
+	s.routes.Lock()
+	defer s.routes.Unlock()
 	deployed, err := s.proxy.ApplyServiceChange(r.Context(), id)
 	if err != nil {
 		s.handleStoreError(w, err)

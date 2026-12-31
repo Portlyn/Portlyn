@@ -36,6 +36,7 @@ func models() []any {
 		&domain.CertificateSAN{},
 		&domain.ServiceGroup{},
 		&domain.Service{},
+		&domain.ServiceTarget{},
 		&domain.ServiceGroupMembership{},
 		&domain.PortForward{},
 		&domain.JoinLink{},
@@ -61,6 +62,10 @@ func models() []any {
 		&domain.NamedNetwork{},
 		&domain.NodeAddress{},
 		&domain.Lockdown{},
+		&domain.ContainerHost{},
+		&domain.ServiceContainer{},
+		&domain.TerminalSession{},
+		&domain.ServiceHostKey{},
 	}
 }
 

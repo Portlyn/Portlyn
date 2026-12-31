@@ -1,3 +1,5 @@
+import type { ServiceDelivery } from "@/lib/service-delivery";
+
 export type UserRole = "admin" | "viewer";
 export type AuthPolicy = "public" | "authenticated" | "admin_only";
 export type AccessMode = "public" | "authenticated" | "restricted";
@@ -148,6 +150,8 @@ export interface AccessMethodConfig {
   client_cert?: "" | "required" | "accepted";
 }
 
+export type WWWRedirect = "" | "to_bare" | "to_www";
+
 export interface Domain {
   id: number;
   name: string;
@@ -158,6 +162,7 @@ export interface Domain {
   ip_blocklist: string[];
   /** Null while the hub picks the provider by itself. */
   dns_provider_id?: number | null;
+  www_redirect?: WWWRedirect;
   created_at: string;
   updated_at: string;
 }
@@ -472,8 +477,11 @@ export interface ServiceGroup {
   updated_at: string;
 }
 
+export type ServiceKind = "web" | "ssh" | "vnc";
+
 export interface Service {
   id: number;
+  kind?: ServiceKind;
   name: string;
   enabled: boolean;
   domain_id: number;
@@ -485,6 +493,8 @@ export interface Service {
   tls_mode: TLSMode;
   pass_host_header: boolean;
   upstream_skip_verify: boolean;
+  upstream_server_name?: string;
+  delivery?: ServiceDelivery;
   auth_policy: AuthPolicy;
   access_mode: AccessMode;
   allowed_roles: UserRole[];
@@ -513,6 +523,11 @@ export interface Service {
   service_overrides_group?: boolean;
   node_id?: number | null;
   node?: Node | null;
+  targets?: ServiceTarget[];
+  spread_targets?: boolean;
+  health_path?: string;
+  health_status?: number;
+  health_interval?: number;
   last_deployed_at: string | null;
   deployment_revision: number;
   service_status?: string;
@@ -521,6 +536,22 @@ export interface Service {
   service_status_since?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ServiceTarget {
+  id: number;
+  url: string;
+  node_id: number | null;
+  mac: string;
+  status: string;
+  error?: string;
+  checked_at?: string | null;
+  woken_at?: string | null;
+}
+
+export interface WakeAnswer {
+  mac?: string;
+  same_network: boolean;
 }
 
 export interface AuditLog {
@@ -839,6 +870,7 @@ export interface DomainPayload {
   notes: string;
   ip_allowlist: string[];
   ip_blocklist: string[];
+  www_redirect: WWWRedirect;
   auto_certificate?: boolean;
   /** Zero lets the hub choose. */
   dns_provider_id?: number;

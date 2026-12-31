@@ -140,7 +140,7 @@ func (s *Server) visitAllowed(ctx context.Context, service domain.Service, visit
 	_, method, config, _ := proxy.EffectiveAccessForService(service)
 	switch visit.Method {
 	case domain.VisitMethodLink:
-		return true, nil
+		return !service.IsTerminal(), nil
 	case domain.AccessMethodPIN:
 		return method == visit.Method && visit.PINFingerprint == s.auth.PINFingerprint(stringValueFromAny(config["pin_hash"])), nil
 	case domain.AccessMethodEmailCode:

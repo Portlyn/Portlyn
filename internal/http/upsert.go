@@ -70,6 +70,13 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		if req.DNSProviderID != nil {
 			existing.DNSProviderID = req.DNSProviderID
 		}
+		if req.WWWRedirect != nil {
+			existing.WWWRedirect = *req.WWWRedirect
+			if err := s.checkWWWRedirect(r.Context(), existing); err != nil {
+				writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+				return
+			}
+		}
 		if err := s.domains.Update(r.Context(), existing); err != nil {
 			s.internalError(w, err)
 			return
@@ -77,6 +84,13 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		if err := s.invalidateServiceHostsForDomain(r.Context(), name, name, affectedServices); err != nil {
 			s.internalError(w, err)
 			return
+		}
+		if req.WWWRedirect != nil {
+			if err := s.useWWWRedirect(r.Context(), existing); err != nil {
+				s.internalError(w, err)
+				return
+			}
+			s.requestDomainCertificates(w, r, *existing, "domain_upsert")
 		}
 		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "domain", &existing.ID, existing)
 		writeJSON(w, stdhttp.StatusOK, existing)
@@ -90,10 +104,19 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		Notes:         req.Notes,
 		IPAllowlist:   allowlist,
 		IPBlocklist:   blocklist,
+		WWWRedirect:   derefString(req.WWWRedirect),
 		DNSProviderID: req.DNSProviderID,
+	}
+	if err := s.checkWWWRedirect(r.Context(), item); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
 	}
 	if err := s.domains.Create(r.Context(), item); err != nil {
 		s.handleWriteError(w, err, domainTaken)
+		return
+	}
+	if err := s.useWWWRedirect(r.Context(), item); err != nil {
+		s.internalError(w, err)
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "domain", &item.ID, item)
@@ -118,6 +141,8 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 
+	s.routes.Lock()
+	defer s.routes.Unlock()
 	existing, findErr := s.services.FindByRoute(r.Context(), req.DomainID, subdomain, req.Path)
 	if findErr != nil && !errors.Is(findErr, store.ErrNotFound) {
 		s.internalError(w, findErr)
@@ -126,6 +151,13 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 
 	var existingConfig domain.JSONObject
 	if existing != nil {
+		if link, err := s.labelLink(r.Context(), existing.ID); err != nil {
+			s.internalError(w, err)
+			return
+		} else if link != nil {
+			writeError(w, stdhttp.StatusConflict, "set_by_label", fmt.Sprintf("the labels of the container %s decide this", link.Name))
+			return
+		}
 		existingConfig = existing.AccessMethodConfig
 	}
 	item := buildServiceFromCreateRequest(req, subdomain, existingConfig)
@@ -136,7 +168,14 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 		item.NodeID = nodeID
 	}
-	if err := validateServiceTargetURL(item.TargetURL); err != nil {
+	var current []domain.ServiceTarget
+	if existing != nil {
+		current, item.Delivery = existing.AllTargets(), existing.Delivery
+	}
+	if !s.applyTargetFields(w, r.Context(), item, current, req.serviceTargetFields) {
+		return
+	}
+	if err := validateTarget(*item); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
@@ -168,8 +207,6 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if existing != nil {
 		item.ID = existing.ID
 	}
-	s.routes.Lock()
-	defer s.routes.Unlock()
 	if !s.routeIsFree(w, r, *item, existing) {
 		return
 	}
@@ -180,7 +217,7 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		item.DeploymentRevision = existing.DeploymentRevision
 		item.LastDeployedAt = existing.LastDeployedAt
 		item.Enabled = existing.Enabled
-		if err := s.services.Update(r.Context(), item); err != nil {
+		if err := s.services.UpdateWithTargets(r.Context(), item); err != nil {
 			s.internalError(w, err)
 			return
 		}
@@ -191,6 +228,10 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 	}
 	if err := s.services.ReplaceServiceGroups(r.Context(), item.ID, req.ServiceGroupIDs); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	if err := s.linkContainer(r.Context(), item, req.Container); err != nil {
 		s.internalError(w, err)
 		return
 	}

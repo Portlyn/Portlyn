@@ -103,7 +103,7 @@ func hasRule(item domain.Service, action string) bool {
 func (s *Server) effectiveAccess(item domain.Service) (domain.AccessPolicy, string, domain.JSONObject, *domain.ServiceGroup) {
 	policy, method, config, group := proxy.EffectiveAccessForService(item)
 	if s.lockdown.Closes(item.StaysOpen) {
-		policy, method, config = proxy.AccessDuringLockdown(policy, method, config)
+		policy, method, config = proxy.AccountsOnly(policy, method, config)
 	}
 	return policy, method, config, group
 }

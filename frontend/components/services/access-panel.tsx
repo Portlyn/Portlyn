@@ -30,7 +30,7 @@ const whoLong = {
   certificate: "Devices with a certificate"
 };
 
-export function AccessPanel({ service, groupNames, onEdit }: { service: Service; groupNames: Map<number, string>; onEdit: () => void }) {
+export function AccessPanel({ service, groupNames, onEdit }: { service: Service; groupNames: Map<number, string>; onEdit?: () => void }) {
   const source = effectiveSource(service);
   const who = whoOf(source);
   const beside = who !== "certificate" && who !== "public" && source.config?.client_cert;
@@ -61,7 +61,7 @@ export function AccessPanel({ service, groupNames, onEdit }: { service: Service;
   return (
     <Panel>
       <PanelHead title="Access">
-        <Button onClick={onEdit}>Edit</Button>
+        {onEdit ? <Button onClick={onEdit}>Edit</Button> : null}
       </PanelHead>
       {who === "certificate" || beside ? <CertificateNotice serviceID={service.id} /> : null}
       <Facts items={items} />

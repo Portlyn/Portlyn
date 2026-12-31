@@ -26,6 +26,7 @@ import (
 	"portlyn/internal/limits"
 	"portlyn/internal/lockdown"
 	"portlyn/internal/observability"
+	"portlyn/internal/webterm"
 )
 
 type Manager struct {
@@ -59,9 +60,13 @@ type Manager struct {
 	accessLog                 *accesslog.Recorder
 	deniedAudit               *denialThrottle
 	forwarders                *forwarderDetector
+	terminals                 *webterm.Gateway
 	forwarderHook             func(context.Context, domain.ForwarderReport)
 	visits                    *visitTracker
 	clientCerts               ClientCertChecker
+	targets                   *targetBook
+	wakes                     wakeBook
+	look                      lookSource
 }
 
 type RuntimeRoute struct {
@@ -98,8 +103,11 @@ type Route struct {
 	CompiledWindows       []compiledAccessWindow
 	AccessRules           []compiledAccessRule
 	DeploymentRevision    uint64
+	Standby               standby
 	ReverseProxyHandler   http.Handler
 	OpenedByKey           *domain.ServiceKey
+	// Targets replaces the handler for services with several targets.
+	Targets []RouteTarget
 }
 
 type compiledAccessWindow struct {
@@ -164,11 +172,11 @@ func ownAPITransport() *http.Transport {
 func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, authService *auth.Service, auditLogger *audit.Logger, logger *slog.Logger, metrics *observability.Metrics, options ManagerOptions) *Manager {
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
+		DialContext: quickWhenSeveral((&net.Dialer{
 			Timeout:   10 * time.Second,
 			KeepAlive: 30 * time.Second,
 			Control:   makeDialControl(options.BlockPrivateUpstreams),
-		}).DialContext,
+		}).DialContext),
 		MaxIdleConns:          512,
 		MaxIdleConnsPerHost:   128,
 		MaxConnsPerHost:       0,
@@ -189,7 +197,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 	if options.TunnelDialer != nil {
 		dialer := options.TunnelDialer
 		tunnelTransport = &http.Transport{
-			DialContext:           dialer.DialContext,
+			DialContext:           quickWhenSeveral(dialer.DialContext),
 			MaxIdleConns:          128,
 			MaxIdleConnsPerHost:   32,
 			IdleConnTimeout:       90 * time.Second,
@@ -201,6 +209,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 
 	manager := &Manager{
 		forwarders:                newForwarderDetector(),
+		targets:                   newTargetBook(),
 		routes:                    routingStore,
 		services:                  options.ServiceDeploymentStore,
 		cache:                     cache,
@@ -225,6 +234,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		accessLog:                 options.AccessLog,
 		deniedAudit:               newDenialThrottle(time.Minute, 60),
 		visits:                    newVisitTracker(),
+		look:                      lookSource{auth: authService},
 	}
 	if options.EmbeddedAdminUI != nil {
 		manager.adminUI = withStaticSecurityHeaders(options.EmbeddedAdminUI, options.EmbeddedAdminUIScriptHashes)
@@ -384,6 +394,7 @@ func (m *Manager) RuntimeRoutes() []RuntimeRoute {
 func (m *Manager) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		startedAt := time.Now()
+		r = m.look.attach(r)
 		writer := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 		var matchedRoute *Route
 		var matchedRule *compiledAccessRule
@@ -417,8 +428,7 @@ func (m *Manager) Handler() http.Handler {
 			outcome = "magic_link"
 			reason = "magic_link"
 			if refused != "" {
-				outcome = "denied"
-				reason = refused
+				outcome, reason = refusalOutcome(refused), refused
 			}
 			return
 		}
@@ -471,12 +481,11 @@ func (m *Manager) Handler() http.Handler {
 		var closed bool
 		var refused string
 		if matchedRule, closed, refused = m.passBeforeSignIn(writer, r, &route, path, requestMethods(r)); refused != "" {
-			outcome = "denied"
-			reason = refused
+			outcome, reason = refusalOutcome(refused), refused
 			return
 		}
 		allowedByRule := !closed && matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
-		preflight := !closed && !allowedByRule && !openToEverybody(route) && isCORSPreflight(r)
+		preflight := !closed && !allowedByRule && !openToEverybody(route) && answersPreflight(route) && isCORSPreflight(r)
 
 		var device *clientcert.Result
 		if !allowedByRule && !preflight {
@@ -533,6 +542,12 @@ func (m *Manager) Handler() http.Handler {
 			}
 		}
 
+		if route.Service.IsTerminal() {
+			tied, leave := m.followVisit(r, route, user, false)
+			defer leave()
+			m.serveTerminal(writer, tied, route, user)
+			return
+		}
 		if user != nil {
 			r.Header.Set("X-Portlyn-User-Email", user.Email)
 			r.Header.Set("X-Portlyn-User-Role", user.Role)
@@ -543,9 +558,13 @@ func (m *Manager) Handler() http.Handler {
 		} else {
 			r.Header.Del("X-Portlyn-Client-Cert-SHA256")
 		}
-		if degraded, degradedReason := m.isTargetDegraded(route.TargetURL); degraded {
+		if degraded, degradedReason := m.isTargetDegraded(route.TargetURL); degraded && route.Targets == nil {
 			outcome = "degraded"
 			reason = degradedReason
+			if route.Standby.WhenDown {
+				refuseForMaintenance(writer, r, route)
+				return
+			}
 			refuse(writer, r, http.StatusServiceUnavailable, "target_degraded", "target temporarily degraded after repeated upstream failures", notAnswering(route))
 			return
 		}
@@ -559,9 +578,14 @@ func (m *Manager) Handler() http.Handler {
 			defer leave()
 			r = tied
 		}
+		sticky := stickyTarget(r, route)
 		m.stripPortlynCredentials(r)
 		if strings.HasPrefix(r.URL.Path, "/") && canonicalPath != r.URL.Path {
 			setCanonicalPath(r.URL, canonicalPath)
+		}
+		if route.Targets != nil {
+			outcome, reason = m.serveTargets(writer, r, &route, sticky, !preflight)
+			return
 		}
 		route.ReverseProxyHandler.ServeHTTP(writer, r)
 	})

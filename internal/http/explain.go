@@ -40,7 +40,8 @@ type explainResponse struct {
 }
 
 // explanation collects the checks in the order in which the proxy makes them:
-// settings, limits, lockdown, rules and hours, then the ways in.
+// settings, limits, pause and maintenance, lockdown, rules and hours, then the
+// ways in.
 // The first one that refuses decides.
 type explanation struct {
 	steps    []explainStep
@@ -78,9 +79,6 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 	client, _ := netip.ParseAddr(strings.TrimSpace(req.ClientIP))
 
 	e := &explanation{}
-	if !item.Enabled {
-		e.check("service_enabled", "deny_paused", false, "", "Service is paused.")
-	}
 	deployed := "Service has never been deployed, no traffic will be served yet."
 	if item.LastDeployedAt != nil {
 		deployed = "Service deployed at " + item.LastDeployedAt.Format(time.RFC3339) + "."
@@ -93,6 +91,13 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 
 	s.explainNames(r.Context(), e, client)
 	s.explainNetwork(e, item, client)
+	if !item.Enabled {
+		e.check("service_enabled", "deny_paused", false, "", "Service is paused.")
+	}
+	if maintenance := item.Delivery.Maintenance; maintenance.On {
+		e.check("maintenance", "deny_maintenance", proxy.PassesMaintenance(s.limits(), maintenance, client),
+			"Service is under maintenance, this network can still get in.", "Service is under maintenance.")
+	}
 	closed := s.lockdown.Closes(item.StaysOpen)
 	if closed {
 		e.add("lockdown", "info", "A lockdown is on, only people with an account get in.")

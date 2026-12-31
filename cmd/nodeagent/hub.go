@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"portlyn/internal/domain"
 )
 
 // hubClient talks to the API of the hub.
@@ -30,10 +32,11 @@ func (e *statusError) Error() string {
 }
 
 const (
-	stepEnroll    = "enroll"
-	stepBootstrap = "bootstrap"
-	stepTargets   = "targets"
-	stepHeartbeat = "heartbeat"
+	stepEnroll     = "enroll"
+	stepBootstrap  = "bootstrap"
+	stepTargets    = "targets"
+	stepHeartbeat  = "heartbeat"
+	stepContainers = "containers"
 )
 
 type enrollRequest struct {
@@ -124,6 +127,10 @@ func (c *hubClient) heartbeat(ctx context.Context, state *agentState, payload he
 		path += "?shared_address=1"
 	}
 	return c.call(ctx, stepHeartbeat, http.MethodPost, path, state.HeartbeatToken, payload, nil)
+}
+
+func (c *hubClient) containers(ctx context.Context, state *agentState, report domain.ContainerReport) error {
+	return c.call(ctx, stepContainers, http.MethodPost, fmt.Sprintf("/nodes/%d/containers", state.NodeID), state.HeartbeatToken, report, nil)
 }
 
 func (c *hubClient) call(ctx context.Context, step, method, path, credential string, payload, result any) error {

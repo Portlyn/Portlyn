@@ -95,6 +95,27 @@ func TestDomainWithoutProviderIsOnlyRequestedWhenItLeadsHere(t *testing.T) {
 	}
 }
 
+func TestNamesThatRedirectGetACertificate(t *testing.T) {
+	hub := newTestHub(t)
+	ctx := context.Background()
+	base := hub.domain(t, "example.com")
+	base.WWWRedirect = domain.WWWToBare
+	if err := hub.domains.Update(ctx, &base); err != nil {
+		t.Fatal(err)
+	}
+	created, err := hub.EnsureDomain(ctx, base)
+	if err != nil || len(created) != 1 || created[0].PrimaryDomain != "www.example.com" {
+		t.Fatalf("got %v %v", namesOf(created), err)
+	}
+	if err := hub.certificates.Delete(ctx, created[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := hub.EnsureAll(ctx); err != nil || hub.only(t).PrimaryDomain != "www.example.com" {
+		t.Fatalf("not requested after a start: %v", err)
+	}
+	hub.settle()
+}
+
 func TestProviderThatComesLaterReplacesFailedRequests(t *testing.T) {
 	hub := newTestHub(t)
 	ctx := context.Background()

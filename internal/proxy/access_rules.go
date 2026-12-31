@@ -234,17 +234,21 @@ func MatchServiceRule(checker limits.Checker, service domain.Service, addr netip
 	if rule == nil {
 		return RuleMatch{}, false
 	}
-	return RuleMatch{Index: rule.Index, Name: rule.Name, Action: rule.Action, Group: rule.Group, Undecided: undecided}, true
+	return RuleMatch{Index: rule.Index, Name: rule.Name, Action: ruleActionFor(service, rule.Action), Group: rule.Group, Undecided: undecided}, true
 }
 
 // EffectiveRulesForService are the own rules and those of the service group the
 // service takes its access from.
 func EffectiveRulesForService(service domain.Service) []domain.AccessRule {
 	_, _, _, group := EffectiveAccessForService(service)
-	if group == nil {
-		return service.AccessRules
+	rules := slices.Clone(service.AccessRules)
+	if group != nil {
+		rules = append(rules, group.AccessRules...)
 	}
-	return slices.Concat(service.AccessRules, group.AccessRules)
+	for i := range rules {
+		rules[i].Action = ruleActionFor(service, rules[i].Action)
+	}
+	return rules
 }
 
 // ValidateAccessRules refuses rules the proxy could not work with.

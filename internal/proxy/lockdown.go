@@ -8,10 +8,11 @@ import (
 	"portlyn/internal/domain"
 )
 
-// AccessDuringLockdown leaves only people with an account. A PIN and a code by
+// AccountsOnly is what is left of the access to a service during a lockdown, and
+// always for SSH and VNC: only people with an account. A PIN and a code by
 // email open a service for people Portlyn does not know. The certificate of a
 // device does not replace the sign-in either, but stays necessary where it was.
-func AccessDuringLockdown(policy domain.AccessPolicy, method string, config domain.JSONObject) (domain.AccessPolicy, string, domain.JSONObject) {
+func AccountsOnly(policy domain.AccessPolicy, method string, config domain.JSONObject) (domain.AccessPolicy, string, domain.JSONObject) {
 	config = cloneJSONObject(config)
 	switch domain.ClientCertDemand(method, config) {
 	case domain.ClientCertAccepted:

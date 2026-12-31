@@ -103,7 +103,7 @@ func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Rout
 			}
 			route = Route{Broken: true, ServiceID: config.ServiceID, ServiceName: config.ServiceName, Host: normalizeHost(config.Host), Path: normalizePath(config.Path), Service: config.Service}
 		}
-		compiled = append(compiled, route)
+		compiled = append(compiled, withSignIn(route))
 	}
 
 	sort.Slice(compiled, func(i, j int) bool {
@@ -114,6 +114,9 @@ func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Rout
 }
 
 func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
+	if len(config.Service.Targets) > 0 {
+		return m.routeWithTargets(config)
+	}
 	targetURL := config.TargetURL
 	nodeTarget, viaNode := domain.ResolveNodeTarget(config.Service, config.TargetURL)
 	if viaNode {
@@ -139,6 +142,10 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 	if err != nil {
 		return Route{}, fmt.Errorf("compile access rules for service %d: %w", config.ServiceID, err)
 	}
+	standby, err := compileStandby(config)
+	if err != nil {
+		return Route{}, fmt.Errorf("compile maintenance networks for service %d: %w", config.ServiceID, err)
+	}
 	revision := config.DeploymentRevision
 	if revision == 0 {
 		revision = atomic.AddUint64(&m.revision, 1)
@@ -161,13 +168,20 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 			chosenTransport = pinned
 		}
 	case config.Service.UpstreamSkipVerify:
-		chosenTransport = m.sharedTransport(chosenTransport, "insecure", insecureUpstreamTransport)
-	case viaNode && upstreamServerName != "" && target.Scheme == "https":
+		chosenTransport = m.sharedTransport(chosenTransport, "insecure "+upstreamServerName, func(base *http.Transport) *http.Transport {
+			return insecureUpstreamTransport(serverNameUpstreamTransport(base, upstreamServerName))
+		})
+	case upstreamServerName != "" && target.Scheme == "https" && (viaNode || strings.TrimSpace(config.Service.UpstreamServerName) != ""):
 		chosenTransport = m.sharedTransport(chosenTransport, "name "+upstreamServerName, func(base *http.Transport) *http.Transport {
 			return serverNameUpstreamTransport(base, upstreamServerName)
 		})
 	}
-	proxy := reverseProxyForTarget(target, chosenTransport, routePath, m.forwardedProto, m.authoritativeClientIP, config.Service.PassHostHeader)
+	chosenTransport = m.withDelivery(chosenTransport, config.Delivery, target.Scheme)
+	strippedPath := routePath
+	if config.Delivery.KeepPath {
+		strippedPath = "/"
+	}
+	proxy := reverseProxyForTarget(target, chosenTransport, strippedPath, m.forwardedProto, m.authoritativeClientIP, config.Service.PassHostHeader)
 	if viaNode && !config.Service.PassHostHeader {
 		director := proxy.Director
 		proxy.Director = func(req *http.Request) {
@@ -176,18 +190,29 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		}
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if try := attemptOf(r.Context()); try != nil {
+			try.err = err
+			return
+		}
 		// Whoever hangs up, or needs no sign-in, must not close the service for the others.
 		if hangs(err) && r.Context().Err() == nil && !isMarkedPreflight(r) {
 			m.recordTargetFailure(effectiveTargetURL, err)
 		}
-		refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", visitorPage{Title: config.ServiceName + " is not answering", Text: "Try again in a few minutes.", Retry: true})
+		m.unanswered(w, r, Route{ServiceName: config.ServiceName, Standby: standby}, err)
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
-		if isMarkedPreflight(resp.Request) {
-			keepPreflightAnswer(resp)
-			return nil
+		try, preflight := attemptOf(resp.Request.Context()), isMarkedPreflight(resp.Request)
+		if try != nil {
+			if err := try.respond(); err != nil {
+				return err
+			}
 		}
-		m.recordTargetSuccess(effectiveTargetURL)
+		switch {
+		case preflight:
+			keepPreflightAnswer(resp)
+		case try == nil:
+			m.recordTargetSuccess(effectiveTargetURL)
+		}
 		return nil
 	}
 
@@ -207,7 +232,8 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		CompiledWindows:       compiledWindows,
 		AccessRules:           accessRules,
 		DeploymentRevision:    revision,
-		ReverseProxyHandler:   proxy,
+		Standby:               standby,
+		ReverseProxyHandler:   m.deliver(proxy, config, target, strippedPath),
 	}, nil
 }
 

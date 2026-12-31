@@ -72,6 +72,10 @@ func (s *Server) loadSharedService(w stdhttp.ResponseWriter, r *stdhttp.Request)
 		writeError(w, stdhttp.StatusBadRequest, "wildcard_service", "links need a service with a fixed hostname")
 		return nil, false
 	}
+	if service.IsTerminal() {
+		writeError(w, stdhttp.StatusBadRequest, "sign_in_required", "SSH and VNC services always need a sign-in")
+		return nil, false
+	}
 	if s.lockdown.Closes(service.StaysOpen) {
 		writeError(w, stdhttp.StatusConflict, "lockdown", "shared links do not work during a lockdown")
 		return nil, false

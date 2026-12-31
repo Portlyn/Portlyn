@@ -48,8 +48,12 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 ### Routing and access control
 
 - Per service routes by domain and path
+- Several targets per service with failover or spreading, and Wake on LAN for machines that sleep
+- Maintenance pages, redirects, own headers, upload and time limits, compression, HTTP/2 and gRPC targets per service
 - Raw TCP and UDP port forwards for game servers, SSH and the like, directly or through a node
 - Game servers: ports of 36 games, friends join by a link, many Minecraft servers on one port, players online
+- Finds Docker and Podman containers on the hub and its nodes and publishes them with one click or by label
+- SSH and VNC in the browser, behind the same sign-in as every other service
 - Access modes: `public`, `authenticated`, `restricted`
 - Access methods per route: session, OIDC SSO, PIN, email code, shared link, device certificate
 - Keys per service for mobile apps and scripts, limited to paths and reading if needed, and ready rules for the mobile apps of Jellyfin, Immich, Nextcloud, Home Assistant and others

@@ -63,6 +63,10 @@ func (s *Server) handleCreateServiceKey(w stdhttp.ResponseWriter, r *stdhttp.Req
 	if !ok {
 		return
 	}
+	if service.IsTerminal() {
+		writeError(w, stdhttp.StatusBadRequest, "sign_in_required", "SSH and VNC services always need a sign-in")
+		return
+	}
 	var req createServiceKeyRequest
 	if !s.decodeAndValidate(w, r, &req) {
 		return

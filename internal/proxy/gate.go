@@ -8,7 +8,8 @@ import (
 )
 
 // passBeforeSignIn makes the checks that hold for everybody, whatever way in
-// they have: broken settings, limits, lockdown, rules and hours, in this order.
+// they have: broken settings, limits, pause and maintenance, lockdown, rules and
+// hours, in this order.
 // Only then a key, a certificate, a shared link, a PIN, a code or an account
 // counts. The explanation in the API has to follow the same order.
 func (m *Manager) passBeforeSignIn(w http.ResponseWriter, r *http.Request, route *Route, path string, methods []string) (rule *compiledAccessRule, closed bool, refused string) {
@@ -19,8 +20,12 @@ func (m *Manager) passBeforeSignIn(w http.ResponseWriter, r *http.Request, route
 	if limit := m.enforceLimits(w, r, *route); limit != "" {
 		return nil, false, string(limit)
 	}
+	if resting := m.closedFor(r, *route); resting != "" {
+		refuseClosed(w, r, *route, resting)
+		return nil, false, resting
+	}
 	if closed = m.lockdown.Closes(route.Service.StaysOpen); closed {
-		route.EffectivePolicy, route.EffectiveMethod, route.EffectiveMethodConfig = AccessDuringLockdown(route.EffectivePolicy, route.EffectiveMethod, route.EffectiveMethodConfig)
+		route.EffectivePolicy, route.EffectiveMethod, route.EffectiveMethodConfig = AccountsOnly(route.EffectivePolicy, route.EffectiveMethod, route.EffectiveMethodConfig)
 	}
 	if rule, refused = m.enforceAccessRules(w, r, route, path, methods); refused != "" {
 		return rule, closed, refused

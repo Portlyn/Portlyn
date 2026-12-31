@@ -20,11 +20,19 @@ func NewServiceStore(db *gorm.DB) *ServiceStore {
 func (s *ServiceStore) List(ctx context.Context) ([]domain.Service, error) {
 	var items []domain.Service
 	err := s.db.WithContext(ctx).Preload("Domain").Preload("ServiceGroups").Preload("Node").Order("id asc").Find(&items).Error
-	return items, err
+	if err != nil {
+		return nil, err
+	}
+	return items, loadTargets(s.db.WithContext(ctx), items)
 }
 
 func (s *ServiceStore) Create(ctx context.Context, item *domain.Service) error {
-	return s.db.WithContext(ctx).Create(item).Error
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(item).Error; err != nil {
+			return err
+		}
+		return saveTargets(tx, item)
+	})
 }
 
 func (s *ServiceStore) Count(ctx context.Context) (int64, error) {
@@ -42,7 +50,7 @@ func (s *ServiceStore) GetByID(ctx context.Context, id uint) (*domain.Service, e
 	if err != nil {
 		return nil, err
 	}
-	return &item, nil
+	return &item, loadTargetsOf(s.db.WithContext(ctx), &item)
 }
 
 func (s *ServiceStore) Update(ctx context.Context, item *domain.Service) error {
@@ -50,7 +58,9 @@ func (s *ServiceStore) Update(ctx context.Context, item *domain.Service) error {
 }
 
 func (s *ServiceStore) Delete(ctx context.Context, id uint) error {
-	return deleteRow(s.db.WithContext(ctx), &domain.Service{}, id, "service_id", &domain.ServiceGroupMembership{}, &domain.ServiceExposureReport{}, &domain.SharedLink{}, &domain.Visit{}, &domain.ServiceKey{})
+	return deleteRow(s.db.WithContext(ctx), &domain.Service{}, id, "service_id",
+		&domain.ServiceGroupMembership{}, &domain.ServiceExposureReport{}, &domain.ServiceTarget{}, &domain.ServiceContainer{},
+		&domain.ServiceHostKey{}, &domain.SharedLink{}, &domain.Visit{}, &domain.ServiceKey{})
 }
 
 func (s *ServiceStore) ReplaceServiceGroups(ctx context.Context, serviceID uint, groupIDs []uint) error {
@@ -76,7 +86,7 @@ func (s *ServiceStore) FindByRoute(ctx context.Context, domainID uint, subdomain
 	if err != nil {
 		return nil, err
 	}
-	return &item, nil
+	return &item, loadTargetsOf(s.db.WithContext(ctx), &item)
 }
 
 func (s *ServiceStore) ListByDomainID(ctx context.Context, domainID uint) ([]domain.Service, error) {
@@ -88,5 +98,8 @@ func (s *ServiceStore) ListByDomainID(ctx context.Context, domainID uint) ([]dom
 		Where("domain_id = ?", domainID).
 		Order("id asc").
 		Find(&items).Error
-	return items, err
+	if err != nil {
+		return nil, err
+	}
+	return items, loadTargets(s.db.WithContext(ctx), items)
 }

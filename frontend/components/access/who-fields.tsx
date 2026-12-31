@@ -31,7 +31,8 @@ export function WhoFields({
   groups,
   errors,
   pinExists,
-  inheritLabel
+  inheritLabel,
+  accountOnly
 }: {
   draft: AccessDraft;
   onChange: (next: Partial<AccessDraft>) => void;
@@ -40,14 +41,17 @@ export function WhoFields({
   pinExists?: boolean;
   /** Offers to take over the access of a service group. */
   inheritLabel?: string;
+  /** SSH and VNC are never open to people without an account. */
+  accountOnly?: boolean;
 }) {
+  const offered = accountOnly ? options.filter(({ value }) => value === "account" || value === "members") : options;
   return (
     <>
       <Choices<Who>
         label="Who gets in"
         value={draft.who}
         onChange={(who) => onChange({ who })}
-        options={inheritLabel ? [{ value: "inherit", label: inheritLabel }, ...options] : options}
+        options={inheritLabel ? [{ value: "inherit", label: inheritLabel }, ...offered] : offered}
       />
       {draft.who === "members" || draft.who === "certificate" ? (
         <MultiSelect
@@ -94,7 +98,7 @@ export function WhoFields({
           label="Device certificate"
           clearLabel="Not asked for"
           placeholder="Not asked for"
-          options={certificateOptions}
+          options={accountOnly ? certificateOptions.filter(({ value }) => value === "required") : certificateOptions}
           value={draft.certificate || null}
           onChange={(value) => onChange({ certificate: (value ?? "") as AccessDraft["certificate"] })}
         />

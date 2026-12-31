@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"portlyn/internal/auth"
 	"portlyn/internal/domain"
 )
 
@@ -54,9 +55,12 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) (handl
 	// Messengers load links for a preview, so only the button uses the link up.
 	opens := r.Method == http.MethodPost
 	var err error
-	if opens {
+	switch {
+	case route.Service.IsTerminal():
+		err = auth.ErrInvalidToken
+	case opens:
 		err = m.auth.OpenMagicLink(r.Context(), w, route.ServiceID, token, m.visitor(r))
-	} else {
+	default:
 		err = m.auth.CheckMagicLink(r.Context(), route.ServiceID, token)
 	}
 	if err != nil {
@@ -65,7 +69,7 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) (handl
 		return true, ""
 	}
 	if !opens {
-		writeVisitorPage(w, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
+		writeVisitorPage(w, r, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
 		return true, ""
 	}
 	http.Redirect(w, r, safeRedirectPath(route.Path), http.StatusSeeOther)
@@ -100,7 +104,7 @@ func (m *Manager) sharedRoute(r *http.Request, host string) (Route, bool) {
 // openedBySharedLink holds for any way a service asks people to sign in. Blocked
 // networks, rules that refuse and access windows still apply.
 func (m *Manager) openedBySharedLink(r *http.Request, route Route) bool {
-	if m.auth == nil {
+	if m.auth == nil || route.Service.IsTerminal() {
 		return false
 	}
 	claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID)

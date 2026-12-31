@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { evaluate, type ExplainResponse, type ExplainStep } from "@/components/access-tester/checks";
-import type { Service } from "@/lib/types";
 
-const service = (values: Partial<Service> = {}) =>
-  ({ enabled: true, allowed_countries: [], blocked_countries: [], ...values }) as Service;
 const response = (steps: ExplainStep[] = [], allowed = false, decision = "deny_unauthenticated"): ExplainResponse => ({
   service_id: 1,
   allowed,
@@ -13,7 +10,7 @@ const response = (steps: ExplainStep[] = [], allowed = false, decision = "deny_u
 });
 const nothing = { email: "", address: "" };
 const text = (name: string, status: string, message: string, asked = nothing) =>
-  evaluate(service(), response([{ name, status, message }]), asked).checks[0].text;
+  evaluate(response([{ name, status, message }]), asked).checks[0].text;
 
 describe("checks", () => {
   it("tells a missing user from an unknown one", () => {
@@ -40,7 +37,7 @@ describe("checks", () => {
   it("keeps the matching rule and unknown checks", () => {
     expect(text("access_rules", "fail", "Rule #2 (Office) denies the request.")).toBe("Rule #2 (Office) denies the request");
     const steps = [{ name: "country_check", status: "info", message: "Blocked \u2014 no country" }];
-    expect(evaluate(service(), response(steps), nothing).checks).toEqual([
+    expect(evaluate(response(steps), nothing).checks).toEqual([
       { label: "Country check", tone: "off", text: "Blocked, no country" }
     ]);
   });
@@ -48,15 +45,17 @@ describe("checks", () => {
 
 describe("decision", () => {
   it("explains known and unknown decisions", () => {
-    expect(evaluate(service(), response(), nothing).text).toBe("The service needs a login.");
-    expect(evaluate(service(), response([], false, "deny_new"), nothing).text).toBe("The request is denied.");
-    expect(evaluate(service(), response([], true, "allowed"), nothing)).toMatchObject({ allowed: true, tone: "ok" });
+    expect(evaluate(response(), nothing).text).toBe("The service needs a login.");
+    expect(evaluate(response([], false, "deny_new"), nothing).text).toBe("The request is denied.");
+    expect(evaluate(response([], true, "allowed"), nothing)).toMatchObject({ allowed: true, tone: "ok" });
   });
 
   it("denies a paused service", () => {
-    expect(evaluate(service({ enabled: false }), response([], true, "allowed"), nothing)).toMatchObject({
+    const steps = [{ name: "service_enabled", status: "fail", message: "Service is paused." }];
+    expect(evaluate(response(steps, false, "deny_paused"), nothing)).toMatchObject({
       allowed: false,
-      text: "The service is paused."
+      text: "The service is paused.",
+      checks: [{ label: "Paused", tone: "bad", text: "No request is answered" }]
     });
   });
 
@@ -67,6 +66,6 @@ describe("decision", () => {
     expect(text("operator", "fail", "Operator Example Net (AS64500) is not allowed.")).toBe("Example Net (AS64500) is not allowed");
     expect(text("country", "ok", "Local addresses are not subject to this rule.")).toBe("Does not apply to local addresses");
     expect(text("country", "fail", "No country database is loaded, requests are refused.")).toBe("The country database is not loaded");
-    expect(evaluate(service(), response([], false, "deny_operator"), nothing).text).toBe("The network operator of the address is blocked.");
+    expect(evaluate(response([], false, "deny_operator"), nothing).text).toBe("The network operator of the address is blocked.");
   });
 });

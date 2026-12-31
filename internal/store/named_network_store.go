@@ -70,7 +70,7 @@ func (s *NamedNetworkStore) UsedBy(ctx context.Context, id uint) ([]string, erro
 		model any
 		where string
 	}{
-		{&domain.Service{}, "ip_allowlist LIKE @ref OR ip_blocklist LIKE @ref OR access_rules LIKE @ref"},
+		{&domain.Service{}, "ip_allowlist LIKE @ref OR ip_blocklist LIKE @ref OR access_rules LIKE @ref OR delivery LIKE @ref"},
 		{&domain.PortForward{}, "ip_allowlist LIKE @ref OR ip_blocklist LIKE @ref"},
 		{&domain.Domain{}, "ip_allowlist LIKE @ref OR ip_blocklist LIKE @ref"},
 		{&domain.ServiceGroup{}, "access_rules LIKE @ref"},

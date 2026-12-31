@@ -3,6 +3,7 @@ import { getApiBaseUrl } from "@/lib/api";
 
 const IMAGE = "ghcr.io/portlyn/portlyn-nodeagent:latest";
 const CONTAINER = "portlyn-nodeagent";
+const SOCKET = "/var/run/docker.sock";
 
 export type InstallMethod = "script" | "docker" | "compose" | "windows";
 
@@ -60,19 +61,24 @@ export function browserOrigin() {
   return current.origin;
 }
 
+/** The other systems have no group that may use Docker. */
+export const findsContainers = (method: InstallMethod) => method === "script" || method === "docker";
+
 /** Without a name the agent uses the hostname of its machine. */
-export function installCommand(method: InstallMethod, hub: string, token: string, name?: string) {
+export function installCommand(method: InstallMethod, hub: string, token: string, name?: string, containers = false) {
   switch (method) {
     case "script": {
-      const args = [`--token ${shell(token)}`, name && `--name ${shell(name)}`].filter(Boolean).join(" ");
+      const args = [`--token ${shell(token)}`, name && `--name ${shell(name)}`, containers && "--docker"].filter(Boolean).join(" ");
       return `curl -fsSL ${shell(`${hub}/install.sh`)} | sudo sh -s -- ${args}`;
     }
-    case "docker":
+    case "docker": {
+      const socket = containers ? ` -v ${SOCKET}:${SOCKET} --group-add "$(stat -c %g ${SOCKET})"` : "";
       return [
         `docker rm -f ${CONTAINER} 2>/dev/null; docker run -d --pull always --restart unless-stopped --network host`,
-        `--name ${CONTAINER} -v ${CONTAINER}:/data ${IMAGE}`,
+        `--name ${CONTAINER} -v ${CONTAINER}:/data${socket} ${IMAGE}`,
         `--api ${shell(hub)} --token ${shell(token)} --name ${name ? shell(name) : '"$(hostname)"'}`
       ].join(" ");
+    }
     case "compose":
       return [
         "services:",
