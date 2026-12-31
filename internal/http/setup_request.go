@@ -8,6 +8,7 @@ import (
 	"fmt"
 	stdhttp "net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -78,9 +79,32 @@ func (r *setupRun) takeSecrets(kind *setupKind, name string, wanted, have map[st
 			out[key], ok = inner, ok && fine
 			continue
 		}
+		if list, isList := value.([]any); isList {
+			items := make([]any, 0, len(list))
+			for _, item := range list {
+				if fields, isMap := item.(map[string]any); isMap {
+					named := textOf(fields["name"])
+					inner, fine := r.takeSecrets(kind, name, fields, namedItem(have[key], named), strings.TrimSuffix(path+key+"."+named, ".")+".")
+					item, ok = inner, ok && fine
+				}
+				items = append(items, item)
+			}
+			value = items
+		}
 		out[key] = value
 	}
 	return out, ok
+}
+
+// namedItem finds the entry of a list by its name, headers for example.
+func namedItem(list any, name string) map[string]any {
+	items, _ := list.([]any)
+	for _, item := range items {
+		if fields, ok := item.(map[string]any); ok && name != "" && strings.EqualFold(textOf(fields["name"]), name) {
+			return fields
+		}
+	}
+	return nil
 }
 
 // openSecrets turns the settings of an entry into those of a request. What
@@ -127,6 +151,7 @@ func (r *setupRun) addToRequest(kind *setupKind, field setupField, value any, ha
 			}
 			switch {
 			case !update:
+			case kind.whole:
 			case field.ref.section == setup.Nodes:
 				body["clear_node_id"] = true
 			default:
@@ -248,12 +273,17 @@ func (r *setupRun) innerRefs(value any) (any, error) {
 }
 
 func (r *setupRun) innerRef(key string, value any) (string, any, error) {
+	if slices.Contains(setupInnerSkip, key) {
+		return "", nil, fmt.Errorf("unknown field %q", key)
+	}
 	for name, ref := range setupInnerRefs {
 		switch {
 		case ref.field == key && ref.section == setup.Users:
 			ids, err := r.peopleOf(value)
 			return name, ids, wrapInner(key, err)
-		case ref.field == key && name == "group_id":
+		case ref.field == key && ref.section == setup.Nodes && isEmptyValue(value):
+			return name, nil, nil
+		case ref.field == key && strings.HasSuffix(name, "_id"):
 			id, err := r.idOf(ref.section, textOf(value))
 			return name, id, err
 		case ref.field == key:
@@ -335,6 +365,14 @@ func changedSecrets(wanted, have map[string]any, path string) []string {
 		case map[string]any:
 			fields, _ := wanted[key].(map[string]any)
 			out = append(out, changedSecrets(fields, stored, path+key+".")...)
+		case []any:
+			for _, item := range stored {
+				if fields, ok := item.(map[string]any); ok {
+					if name := textOf(fields["name"]); name != "" {
+						out = append(out, changedSecrets(namedItem(wanted[key], name), fields, path+key+"."+name+".")...)
+					}
+				}
+			}
 		}
 	}
 	return out

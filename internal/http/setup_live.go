@@ -57,6 +57,9 @@ func (s *Server) setupApplied(ctx context.Context, run *setupRun) {
 			"name": change.Name, "fields": change.Fields, "file": run.opts.File,
 		})
 	}
+	if touched[setup.Networks] {
+		s.refreshNetworks(ctx)
+	}
 	s.setupCertificates(ctx, run.result.Changes)
 	s.setupPeople(ctx, run)
 	// The devices of a person end with the person.

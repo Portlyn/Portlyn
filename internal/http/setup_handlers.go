@@ -79,7 +79,7 @@ func (s *Server) handleApplySetup(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	writeJSON(w, stdhttp.StatusOK, result)
 }
 
-var lockedEntryPath = regexp.MustCompile(`/api/v1/([a-z-]+)/(\d+)(?:/(?:members|services|people)(?:/(\d+))?)?$`)
+var lockedEntryPath = regexp.MustCompile(`/api/v1/([a-z-]+)/(\d+)(?:/(?:members|services|people|rotate-secret)(?:/(\d+))?)?$`)
 
 // setupLockMiddleware keeps what comes from the setup file from being changed
 // elsewhere, where the next start would undo it.
@@ -238,8 +238,8 @@ func peekFields(w stdhttp.ResponseWriter, r *stdhttp.Request, request any) (map[
 	}
 	ok := json.NewDecoder(bytes.NewReader(data)).Decode(request) == nil
 	fields, values := map[string]any{}, reflect.ValueOf(request).Elem()
-	for i, field := range requestFields(values.Type(), func(*setupField) bool { return true }) {
-		if value := values.Field(i); value.Kind() != reflect.Pointer || !value.IsNil() {
+	for _, field := range requestFields(values.Type(), func(*setupField) bool { return true }) {
+		if value := values.FieldByIndex(field.index); value.Kind() != reflect.Pointer || !value.IsNil() {
 			fields[field.name] = jsonMap(map[string]any{"": value.Interface()})[""]
 		}
 	}

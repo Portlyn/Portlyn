@@ -71,7 +71,7 @@ func differing(fields, defaults map[string]any, prefix string) map[string]any {
 	out := map[string]any{}
 	for name, value := range fields {
 		if _, secret := value.(storedSecret); secret {
-			out[name] = map[string]any{"env": strings.TrimPrefix(prefix+"_"+secretName(name), "_")}
+			out[name] = map[string]any{"env": strings.TrimSuffix(strings.TrimPrefix(prefix+"_"+secretName(name), "_"), "_VALUE")}
 			continue
 		}
 		inner, isMap := value.(map[string]any)
@@ -84,7 +84,7 @@ func differing(fields, defaults map[string]any, prefix string) map[string]any {
 			list = slices.Clone(list)
 			for i := range list {
 				if item, isMap := list[i].(map[string]any); isMap {
-					list[i] = differing(item, nil, prefix)
+					list[i] = differing(item, nil, strings.TrimSuffix(prefix+"_"+secretName(textOf(item["name"])), "_"))
 				}
 			}
 			value = list

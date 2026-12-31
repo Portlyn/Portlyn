@@ -7,8 +7,8 @@ import (
 	"portlyn/internal/domain"
 )
 
-// What a file cannot express yet has to stay as it is.
-func TestAFileKeepsWhatItDoesNotKnow(t *testing.T) {
+// An entry of a file is complete, what it leaves out goes back to its default.
+func TestAFileSetsBackWhatItLeavesOut(t *testing.T) {
 	h := &hub{Server: newSetupTestServer(t), t: t}
 	_, login := addUser(t, h.Server, "root@example.com", domain.RoleAdmin)
 	send := func(method, path string, body map[string]any) {
@@ -28,10 +28,6 @@ func TestAFileKeepsWhatItDoesNotKnow(t *testing.T) {
 		"access_policy": map[string]any{"access_mode": "authenticated"}, "access_method_config": map[string]any{"client_cert": "required"},
 		"access_rules": []map[string]any{{"action": "deny", "sources": []string{"!network:Home"}, "methods": []string{"POST"}}},
 	})
-	before, err := h.services.GetByID(t.Context(), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
 	exported, err := h.ExportSetup(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -50,10 +46,10 @@ services:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(after.Targets) != len(before.Targets) || !after.Delivery.Maintenance.On || after.Delivery.UploadMB != 7 {
-		t.Errorf("lost targets or delivery: %+v", after)
+	if len(after.AllTargets()) != 1 || after.Delivery.Maintenance.On || after.Delivery.UploadMB != 0 || after.StaysOpen || len(after.AccessRules) != 0 {
+		t.Errorf("something stayed: %+v", after)
 	}
-	if domain.ClientCertDemand(after.AccessMethod, after.AccessMethodConfig) != domain.ClientCertRequired {
-		t.Errorf("no certificate is needed any more: %+v", after.AccessMethodConfig)
+	if demand := domain.ClientCertDemand(after.AccessMethod, after.AccessMethodConfig); demand != "" {
+		t.Errorf("a certificate is still %s", demand)
 	}
 }

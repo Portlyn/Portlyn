@@ -3,10 +3,13 @@ package http
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"portlyn/internal/dnsprovider"
+	"portlyn/internal/domain"
 	"portlyn/internal/setup"
 )
 
@@ -106,8 +109,14 @@ func schemaType(typ reflect.Type, tag string) map[string]any {
 	case reflect.Map:
 		return map[string]any{"type": "object", "additionalProperties": schemaType(typ.Elem(), "")}
 	case reflect.Struct:
-		fields := requestFields(typ, func(*setupField) bool { return true })
+		if typ == reflect.TypeFor[time.Time]() {
+			return map[string]any{"type": "string", "format": "date-time"}
+		}
+		fields := requestFields(typ, func(field *setupField) bool { return !slices.Contains(setupInnerSkip, field.name) })
 		properties, required := schemaFields(fields, nil), []string{}
+		if typ == reflect.TypeFor[domain.ServiceRedirect]() {
+			properties["on"] = map[string]any{"type": "boolean"}
+		}
 		for _, field := range fields {
 			name := field.name
 			if ref, ok := setupInnerRefs[name]; ok {
