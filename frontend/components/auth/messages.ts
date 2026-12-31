@@ -27,6 +27,26 @@ const messages: Record<string, string> = {
   webauthn_unavailable: "Passkeys are not available on this server."
 };
 
+const ssoMessages: Record<string, string> = {
+  email_domain_not_allowed: "Accounts with this email address are not let in here.",
+  email_not_verified: "The provider has not confirmed your email address yet.",
+  no_account: "There is no account for you here. Ask an admin to create one.",
+  no_email: "The provider did not send an email address.",
+  oidc_link_denied: "An account with this email address exists already. Sign in to it and connect the provider under Account and security.",
+  identity_taken: "One of the two accounts is already connected.",
+  awaiting_approval: "Your account is ready. An admin has to approve it before you can use it.",
+  oidc_disabled: "This way to sign in is turned off.",
+  oidc_state_rejected: "This took too long or was started in another browser. Start again.",
+  oidc_failed: "The provider did not confirm the sign-in. Start again.",
+  provider_unreachable: "The provider does not answer. Try again later."
+};
+
+/** The same codes mean something else when they come from a sign-in through a provider. */
+export function ssoMessage(err: unknown) {
+  const known = err instanceof ApiError ? ssoMessages[err.code ?? ""] : undefined;
+  return known ?? authMessage(err, "The sign-in could not be completed.");
+}
+
 function sentence(text: string) {
   const start = text.charAt(0).toUpperCase() + text.slice(1);
   return /[.!?]$/.test(start) ? start : `${start}.`;

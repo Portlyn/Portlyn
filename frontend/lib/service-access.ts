@@ -15,6 +15,8 @@ export interface AccessDraft {
   who: Who;
   /** Only sign-ins through the identity provider count. */
   sso: boolean;
+  /** IDs of the accepted providers, none means all of them. */
+  providers: string[];
   /** "role:admin" or "group:3" */
   members: string[];
   pin: string;
@@ -56,6 +58,7 @@ export function draftOf(source: AccessSource, inherit = false): AccessDraft {
   return {
     who: inherit ? "inherit" : whoOf(source),
     sso: source.method === "oidc_only",
+    providers: (source.config?.provider_ids ?? []).map(String),
     members: [...source.roles.map((role) => `role:${role}`), ...source.groups.map((id) => `group:${id}`)],
     pin: "",
     hint: source.config?.hint ?? "",
@@ -91,6 +94,9 @@ function configOf(draft: AccessDraft): AccessMethodConfig {
     const [first] = draft.emails;
     if (first && !first.includes("@")) return { ...hint, allowed_email_domain: first };
     return { ...hint, ...(first ? { allowed_emails: draft.emails } : {}) };
+  }
+  if (methodOf(draft) === "oidc_only" && draft.providers.length > 0) {
+    return { provider_ids: draft.providers.map(Number) };
   }
   return {};
 }

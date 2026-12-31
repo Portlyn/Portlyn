@@ -1,5 +1,6 @@
 "use client";
 
+import { ProviderChoice } from "@/components/access/provider-choice";
 import { Choices, Switch, TextField } from "@/components/ui/field";
 import { MultiSelect, TagsField } from "@/components/ui/select";
 import type { TagParseResult } from "@/lib/access-rules";
@@ -58,7 +59,10 @@ export function WhoFields({
         />
       ) : null}
       {draft.who === "account" || draft.who === "members" ? (
-        <Switch label="Only through single sign-on" checked={draft.sso} onChange={(sso) => onChange({ sso })} />
+        <>
+          <Switch label="Only through single sign-on" checked={draft.sso} onChange={(sso) => onChange({ sso })} />
+          {draft.sso ? <ProviderChoice values={draft.providers} onChange={(providers) => onChange({ providers })} /> : null}
+        </>
       ) : null}
       {draft.who === "email" ? (
         <TagsField

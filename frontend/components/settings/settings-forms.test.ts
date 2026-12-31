@@ -9,7 +9,6 @@ const stored = {
   auth_button_color: "#2f6fed",
   auth_login_title: "Login",
   auth_route_pin_label: "Let me in",
-  oidc_enabled: false,
   smtp_port: 465
 } as AuthSettings;
 
@@ -20,7 +19,6 @@ describe("toAuthForm", () => {
     expect(form.auth_route_pin_label).toBe("Let me in");
     expect(form.auth_button_color).toBe(standardColors.auth_button_color);
     expect(form.smtp_port).toBe("465");
-    expect(form.oidc_client_secret).toBe("");
   });
 
   it("sends nothing but the look from the sign-in page area", () => {

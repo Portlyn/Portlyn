@@ -5,10 +5,11 @@ import { Suspense, useEffect } from "react";
 
 import { landingPath, sanitizeNextPath } from "@/components/auth/next-path";
 import { SignIn } from "@/components/auth/sign-in";
+import { SignOutOffer } from "@/components/auth/sign-out-offer";
 import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { useAuth } from "@/components/providers";
 import { LoadingPage } from "@/components/ui/empty";
-import { ownText, ssoLabel } from "@/lib/auth-ui";
+import { ownText } from "@/lib/auth-ui";
 
 function LoginContent() {
   const { user, isLoading } = useAuth();
@@ -32,7 +33,8 @@ function LoginContent() {
       title={ownText(config.ui, "login_title", "Sign in")}
       note={config.ui.login_subtitle}
       submitLabel={ownText(config.ui, "login_password_label", "Sign in")}
-      ssoLabel={ssoLabel(config, "login_oidc_label")}
+      ssoLabel="login_oidc_label"
+      message={<SignOutOffer />}
       ssoNext={sanitizeNextPath(next) ?? "/"}
       onSignedIn={(signedIn) => window.location.assign(landingPath(next, signedIn.role))}
     />

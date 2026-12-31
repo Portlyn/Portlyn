@@ -131,6 +131,9 @@ func TestSignInThroughAProviderOverTheAPI(t *testing.T) {
 	if code, body, _ := run(http.MethodGet, "/api/v1/auth/oidc/start", ""); code != http.StatusForbidden || !strings.Contains(body, "awaiting_approval") {
 		t.Fatalf("newcomer: %d %s", code, body)
 	}
+	if waiting := waitingAccounts([]domain.User{{Email: "max@example.com"}, {Email: "lena@example.com", AwaitingApproval: true}}); len(waiting) != 1 || waiting[0]["names"].([]string)[0] != "lena@example.com" {
+		t.Fatalf("warnings %v", waiting)
+	}
 	_, admin := addUser(t, server, "root@example.com", domain.RoleAdmin)
 	lena, err := server.users.GetByEmail(context.Background(), "lena@example.com")
 	if err != nil {
@@ -142,6 +145,9 @@ func TestSignInThroughAProviderOverTheAPI(t *testing.T) {
 	code, body, session := run(http.MethodGet, "/api/v1/auth/oidc/start?provider="+strconv.Itoa(int(settings.ID)), "")
 	if code != http.StatusOK || session == "" {
 		t.Fatalf("approved: %d %s", code, body)
+	}
+	if rec := callAPI(t, server, http.MethodGet, "/api/v1/me", "", session); !strings.Contains(rec.Body.String(), `"sign_in_provider_id":`+strconv.Itoa(int(settings.ID))) {
+		t.Fatalf("me: %s", rec.Body)
 	}
 	if rec := callAPI(t, server, http.MethodGet, "/api/v1/users", "", admin.Token); !strings.Contains(rec.Body.String(), `"sign_in_providers":["Home"]`) {
 		t.Fatalf("users: %s", rec.Body)

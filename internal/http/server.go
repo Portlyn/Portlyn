@@ -471,19 +471,23 @@ func (s *Server) handleMe(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	dismissed := false
+	var providerID *uint
 	if session, ok := auth.SessionFromContext(r.Context()); ok && session != nil {
 		dismissed = session.BootstrapDismissed
+		providerID = session.ProviderID
 	}
 	response := struct {
 		*domain.User
-		BootstrapRequired  bool `json:"bootstrap_required"`
-		BootstrapDismissed bool `json:"bootstrap_dismissed"`
-		MFARequiredForRole bool `json:"mfa_required_for_role"`
+		BootstrapRequired  bool  `json:"bootstrap_required"`
+		BootstrapDismissed bool  `json:"bootstrap_dismissed"`
+		MFARequiredForRole bool  `json:"mfa_required_for_role"`
+		SignInProviderID   *uint `json:"sign_in_provider_id"`
 	}{
 		User:               user,
 		BootstrapRequired:  s.auth.BootstrapRequired(r.Context(), user),
 		BootstrapDismissed: dismissed,
 		MFARequiredForRole: s.auth.MFARequiredForUser(r.Context(), user),
+		SignInProviderID:   providerID,
 	}
 	writeJSON(w, stdhttp.StatusOK, response)
 }

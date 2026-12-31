@@ -6,7 +6,6 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
 import { mergeAuthUI, ownText, ssoLabel } from "@/lib/auth-ui";
-import type { AuthConfigResponse } from "@/lib/types";
 import styles from "./settings.module.css";
 
 export type Scene = "login" | "loginCode" | "service" | "serviceSso" | "pin" | "email" | "emailCode" | "denied";
@@ -33,7 +32,7 @@ export function SignInPreview({
   provider: string;
 }) {
   const ui = mergeAuthUI(lookOf(form));
-  const config = { ui, oidc_label: provider } as AuthConfigResponse;
+  const ssoText = (key: "login_oidc_label" | "route_oidc_label") => ssoLabel(ui, key, provider, true);
   const main = (text: string) => (
     <Button variant="primary" wide>
       {text}
@@ -65,7 +64,7 @@ export function SignInPreview({
   const scenes: Record<Scene, () => ReactNode> = {
     login: () => (
       <AuthFrame ui={ui} title={ownText(ui, "login_title", "Sign in")} note={ui.login_subtitle.trim()}>
-        {account(signIn, ssoLabel(config, "login_oidc_label"))}
+        {account(signIn, ssoText("login_oidc_label"))}
       </AuthFrame>
     ),
     loginCode: () => (
@@ -76,12 +75,12 @@ export function SignInPreview({
     ),
     service: () => (
       <AuthFrame {...ofService} title={ownTitle || `Sign in to ${SERVICE}`} note={note}>
-        {account(ownText(ui, "route_continue_label", signIn), ssoLabel(config, "route_oidc_label"))}
+        {account(ownText(ui, "route_continue_label", signIn), ssoText("route_oidc_label"))}
       </AuthFrame>
     ),
     serviceSso: () => (
       <AuthFrame {...ofService} title={ownTitle || `Sign in to ${SERVICE}`} note={note}>
-        {main(ssoLabel(config, "route_oidc_label"))}
+        {main(ssoText("route_oidc_label"))}
       </AuthFrame>
     ),
     pin: () => (

@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -257,7 +258,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 			FailedCertificates:   failed,
 			OfflineNodes:         offlineNodeItems,
 			RiskyServices:        riskyServices,
-			Config:               append(summarizeConfigWarnings(settings), countryWarnings...),
+			Config:               slices.Concat(summarizeConfigWarnings(settings), countryWarnings, waitingAccounts(users)),
 		},
 		Health: SystemHealthBreakdown{
 			Livez:    StatusCondition{Name: "process", Scope: "livez", Level: HealthLevelOK, Summary: "process is serving requests", Required: true, CheckedAt: now},

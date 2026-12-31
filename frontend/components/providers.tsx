@@ -14,6 +14,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Setup } from "@/components/setup/setup";
 import { LoadingPage } from "@/components/ui/empty";
 import { ToastProvider } from "@/components/ui/toast";
+import { forgetSignOut, rememberSignOut } from "@/lib/sign-in-providers";
 import {
   getCurrentUser,
   login as loginRequest,
@@ -63,9 +64,11 @@ function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const handleLogout = useCallback(() => {
-    void logoutRequest();
     clearSession();
-    router.push("/login");
+    void logoutRequest().then((provider) => {
+      rememberSignOut(provider);
+      router.push("/login");
+    });
   }, [clearSession, router]);
 
   const askToSignIn = useCallback(() => {
@@ -95,6 +98,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
     getCurrentUser()
       .then((currentUser) => {
         setUser(currentUser);
+        forgetSignOut();
       })
       .catch(() => {
         if (isPublicAuthRoute) {

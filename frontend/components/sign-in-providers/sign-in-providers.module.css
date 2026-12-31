@@ -1,0 +1,29 @@
+.mapping {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.result {
+  display: grid;
+  gap: 16px;
+}
+
+.result p {
+  margin: 0;
+}
+
+.value {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .mapping {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .mapping > :first-child {
+    grid-column: 1 / -1;
+  }
+}

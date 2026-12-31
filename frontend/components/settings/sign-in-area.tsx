@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { AreaPanel, FieldGroup } from "@/components/settings/area-panel";
 import { type AuthArea, type LookForm, lookPayload, standardColors } from "@/components/settings/auth-form";
 import { ColorField, isColor } from "@/components/settings/color-field";
@@ -62,7 +63,8 @@ const textsFor = (provider: string): Record<Page, Text[]> => ({
 export function SignInArea({ form, update, save, busy }: AuthArea) {
   const [page, setPage] = useState<Page>("login");
   const [scene, setScene] = useState<Scene>("login");
-  const provider = form.oidc_provider_label.trim() || "SSO";
+  const providers = useAuthConfig()?.providers ?? [];
+  const provider = providers[0]?.name ?? "SSO";
   const [title, note, ...buttons] = textsFor(provider)[page];
   const set = (key: Key, value: string) => update({ [key]: value } as Partial<LookForm>);
 
@@ -89,7 +91,7 @@ export function SignInArea({ form, update, save, busy }: AuthArea) {
       title="Sign-in page"
       busy={busy}
       onSave={submit}
-      aside={<SignInPreview form={form} scene={scene} sso={form.oidc_enabled} codes={form.otp_enabled} provider={provider} />}
+      aside={<SignInPreview form={form} scene={scene} sso={providers.length > 0} codes={form.otp_enabled} provider={provider} />}
     >
       <FieldRow>
         <TextField label="Name" value={form.auth_brand_name} onChange={(value) => set("auth_brand_name", value)} />

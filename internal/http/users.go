@@ -33,6 +33,12 @@ func (s *Server) handleGetUser(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	if !ok {
 		return
 	}
+	names, err := s.auth.SignInProviders().ProviderNames(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	item.SignInProviders = names[item.ID]
 	writeJSON(w, stdhttp.StatusOK, item)
 }
 

@@ -7,11 +7,11 @@ import { AuthFrame, type FrameLook, Or } from "@/components/auth/frame";
 import { askForCode } from "@/components/auth/messages";
 import { signInWithPasskey } from "@/components/auth/passkeys";
 import { PasswordForm } from "@/components/auth/password-form";
+import { ProviderButtons } from "@/components/auth/provider-buttons";
 import { SecondFactor } from "@/components/auth/second-factor";
 import { useSubmit } from "@/components/auth/use-submit";
-import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
-import { login, requestOTP, startOIDCLogin, verifyOTP } from "@/lib/auth";
+import { login, requestOTP, verifyOTP } from "@/lib/auth";
 import { ownText } from "@/lib/auth-ui";
 import type { AuthConfigResponse, LoginResponse, User } from "@/lib/types";
 
@@ -23,7 +23,7 @@ interface SignInProps {
   /** Shown above the fields, for example a message from the owner of the service. */
   message?: ReactNode;
   submitLabel: string;
-  ssoLabel: string;
+  ssoLabel: "login_oidc_label" | "route_oidc_label";
   /** Path on this host that single sign-on returns to. */
   ssoNext: string;
   onSignedIn: (user: User) => void;
@@ -68,17 +68,8 @@ export function SignIn({ look, config, title, note, message, submitLabel, ssoLab
   return (
     <AuthFrame {...look} title={title} note={note}>
       {message}
-      {config.oidc_enabled ? (
-        <Button
-          wide
-          variant={local ? "default" : "primary"}
-          busy={busy === "sso"}
-          onClick={() => void run("sso", () => startOIDCLogin(ssoNext), "Single sign-on could not be started.")}
-        >
-          {ssoLabel}
-        </Button>
-      ) : null}
-      {config.oidc_enabled && local ? <Or /> : null}
+      <ProviderButtons providers={config.providers} ui={ui} label={ssoLabel} next={ssoNext} primary={!local} busy={busy} run={run} />
+      {config.providers.length > 0 && local ? <Or /> : null}
       {local ? (
         <PasswordForm
           email={email}

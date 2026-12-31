@@ -1,127 +1,228 @@
-import { useState } from "react";
+import { IconPencil, IconPlayerPause, IconPlayerPlay, IconPlugConnected, IconTrash } from "@tabler/icons-react";
+import { useEffect, useState } from "react";
 
-import { AreaPanel, FieldGroup } from "@/components/settings/area-panel";
+import { ProviderIcon } from "@/components/auth/provider-buttons";
 import type { AuthArea } from "@/components/settings/auth-form";
-import { FieldRow, PasswordField, Switch, TextField } from "@/components/ui/field";
-import { TagsField } from "@/components/ui/select";
-import type { TagParseResult } from "@/lib/access-rules";
+import { PasswordPanel } from "@/components/sign-in-providers/password-panel";
+import { presets } from "@/components/sign-in-providers/presets";
+import { switched } from "@/components/sign-in-providers/provider-draft";
+import { ProviderForm } from "@/components/sign-in-providers/provider-form";
+import { TestResult } from "@/components/sign-in-providers/test-result";
+import { IconTile } from "@/components/ui/app-icon";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog, Dialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
+import { LoadingRows } from "@/components/ui/empty";
+import { RowMenu } from "@/components/ui/menu";
+import { LoadError } from "@/components/ui/notice";
+import { Panel, PanelHead } from "@/components/ui/panel";
+import { Status } from "@/components/ui/status";
+import { type Column, DataTable } from "@/components/ui/table";
+import { ApiError, apiFetch } from "@/lib/api";
+import { formatRelative } from "@/lib/format";
+import { type SignInProvider, type SignInProviderPayload, type Trip, tripResult, visitProvider } from "@/lib/sign-in-providers";
+import type { Group } from "@/lib/types";
+import { useAction } from "@/lib/use-action";
+import { useLayer } from "@/lib/use-layer";
+import { useResource } from "@/lib/use-resource";
 
-function parseDomain(raw: string): TagParseResult {
-  const value = raw.trim().replace(/^@/, "").toLowerCase();
-  return /^([a-z0-9-]+\.)+[a-z0-9-]{2,}$/.test(value) ? { value } : { error: `${raw} is not a domain` };
+const FORM = "sign-in-provider-form";
+const URL = "/api/v1/sign-in-providers";
+const PAGE = "/settings?area=sso";
+
+function StateCell({ item }: { item: SignInProvider }) {
+  if (!item.enabled) return <Status tone="off">Turned off</Status>;
+  if (item.last_test_result === "failed") return <Status tone="bad">Test failed</Status>;
+  return <Status tone="ok">On</Status>;
 }
 
-export function SsoArea({ settings, form, update, save, busy }: AuthArea) {
-  const [checked, setChecked] = useState(false);
-  const base = form.frontend_base_url.replace(/\/+$/, "") || "https://portlyn.example.com";
-  const missing = (value: string) => checked && form.oidc_enabled && !value.trim() && "Needed for single sign-on";
-  const hasSecret = settings.oidc_client_secret_configured || form.oidc_client_secret.trim() !== "";
+const columns: Column<SignInProvider>[] = [
+  {
+    key: "test",
+    label: "Last test",
+    width: "minmax(120px, 0.8fr)",
+    show: "tablet",
+    render: (item) => <span className="muted">{item.last_tested_at ? formatRelative(item.last_tested_at) : "Never"}</span>
+  },
+  { key: "state", label: "Status", width: "minmax(110px, 0.7fr)", render: (item) => <StateCell item={item} /> }
+];
 
-  const submit = () => {
-    setChecked(true);
-    const complete = [form.oidc_issuer_url, form.oidc_client_id, form.oidc_redirect_url].every((value) => value.trim()) && hasSecret;
-    if (form.oidc_enabled && !complete) return;
-    void save({
-      oidc_enabled: form.oidc_enabled,
-      oidc_issuer_url: form.oidc_issuer_url,
-      oidc_client_id: form.oidc_client_id,
-      oidc_client_secret: form.oidc_client_secret,
-      oidc_redirect_url: form.oidc_redirect_url,
-      oidc_allowed_email_domains: form.oidc_allowed_email_domains,
-      oidc_admin_role_claim_path: form.oidc_admin_role_claim_path,
-      oidc_admin_role_value: form.oidc_admin_role_value,
-      oidc_provider_label: form.oidc_provider_label,
-      oidc_allow_email_linking: form.oidc_allow_email_linking,
-      oidc_require_verified_email: form.oidc_require_verified_email,
-      local_login_disabled: form.oidc_enabled && form.local_login_disabled
-    });
+export function SsoArea(area: AuthArea) {
+  const { data, error, reload } = useResource(
+    () => Promise.all([apiFetch<{ items: SignInProvider[]; redirect_url: string }>(URL), apiFetch<Group[]>("/api/v1/groups")]),
+    "The sign-in providers could not be loaded."
+  );
+  const form = useLayer<SignInProvider>();
+  const created = useLayer<SignInProvider>();
+  const result = useLayer<Trip>();
+  const deletion = useLayer<SignInProvider>();
+  const { busy, run } = useAction();
+  const [refused, setRefused] = useState<string | null>(null);
+  const [list, groups] = data ?? [null, []];
+  const items = list?.items;
+  const { show: showResult } = result;
+
+  useEffect(() => {
+    const trip = tripResult(PAGE);
+    if (trip) showResult(trip);
+  }, []);
+
+  const edit = (item: SignInProvider | null) => {
+    setRefused(null);
+    form.show(item);
   };
 
+  const test = (item: SignInProvider) =>
+    run(
+      () => visitProvider(() => apiFetch(`${URL}/${item.id}/test`, { method: "POST" }), { back: PAGE, provider: item.name, providerId: item.id }),
+      `${item.name} could not be opened.`
+    );
+
+  const save = async (payload: SignInProviderPayload) => {
+    setRefused(null);
+    const done = await run(async () => {
+      try {
+        const saved = await apiFetch<SignInProvider>(form.item ? `${URL}/${form.item.id}` : URL, {
+          method: form.item ? "PUT" : "POST",
+          body: JSON.stringify(payload)
+        });
+        form.close();
+        if (!form.item) created.show(saved);
+      } catch (err) {
+        setRefused(err instanceof ApiError ? err.message.charAt(0).toUpperCase() + err.message.slice(1) : "The hub did not answer.");
+      }
+    }, "");
+    if (done) await reload();
+  };
+
+  const toggle = async (item: SignInProvider) => {
+    await run(() => apiFetch(`${URL}/${item.id}`, { method: "PUT", body: JSON.stringify(switched(item, !item.enabled)) }), "The provider could not be changed.");
+    await reload();
+  };
+
+  const remove = async () => {
+    if (await run(() => apiFetch(`${URL}/${deletion.item?.id}`, { method: "DELETE" }), "The provider could not be deleted.")) {
+      deletion.close();
+      await reload();
+    }
+  };
+
+  const tested = items?.find((item) => item.id === result.item?.providerId);
   return (
-    <AreaPanel title="Single sign-on" busy={busy} onSave={submit}>
-      <Switch label="Allow single sign-on" checked={form.oidc_enabled} onChange={(oidc_enabled) => update({ oidc_enabled })} />
-      <FieldGroup title="Provider">
-        <TextField
-          label="Name"
-          placeholder="SSO"
-          value={form.oidc_provider_label}
-          onChange={(oidc_provider_label) => update({ oidc_provider_label })}
-        />
-        <TextField
-          label="Issuer address"
-          type="url"
-          placeholder="https://auth.example.com/realms/home"
-          value={form.oidc_issuer_url}
-          onChange={(oidc_issuer_url) => update({ oidc_issuer_url })}
-          error={missing(form.oidc_issuer_url)}
-        />
-        <FieldRow>
-          <TextField
-            label="Client ID"
-            value={form.oidc_client_id}
-            onChange={(oidc_client_id) => update({ oidc_client_id })}
-            error={missing(form.oidc_client_id)}
+    <>
+      {error ? <LoadError message={error} onRetry={reload} /> : null}
+      <Panel>
+        <PanelHead title="Single sign-on">
+          <Button variant="primary" onClick={() => edit(null)} disabled={!items}>
+            New provider
+          </Button>
+        </PanelHead>
+        {items ? (
+          <DataTable
+            items={items}
+            rowKey={(item) => item.id}
+            main={(item) => ({
+              title: item.name,
+              sub: presets[item.kind].label === item.name ? undefined : presets[item.kind].label,
+              icon: (
+                <IconTile>
+                  <ProviderIcon kind={item.kind} />
+                </IconTile>
+              ),
+              onClick: () => edit(item)
+            })}
+            columns={columns}
+            actions={(item) => (
+              <RowMenu
+                label={`Actions for ${item.name}`}
+                entries={[
+                  { label: "Edit", icon: <IconPencil />, onSelect: () => edit(item) },
+                  { label: "Test sign-in", icon: <IconPlugConnected />, onSelect: () => void test(item) },
+                  {
+                    label: item.enabled ? "Turn off" : "Turn on",
+                    icon: item.enabled ? <IconPlayerPause /> : <IconPlayerPlay />,
+                    onSelect: () => void toggle(item)
+                  },
+                  "line",
+                  { label: "Delete", icon: <IconTrash />, danger: true, onSelect: () => deletion.show(item) }
+                ]}
+              />
+            )}
+            empty="Sign in with Google, Microsoft, GitHub or your own server."
           />
-          <PasswordField
-            label="Client secret"
-            autoComplete="new-password"
-            placeholder={settings.oidc_client_secret_configured ? "Unchanged" : ""}
-            value={form.oidc_client_secret}
-            onChange={(oidc_client_secret) => update({ oidc_client_secret })}
-            error={hasSecret ? null : missing(form.oidc_client_secret)}
-          />
-        </FieldRow>
-        <TextField
-          label="Redirect address"
-          hint="Enter the same address at the provider"
-          type="url"
-          placeholder={`${base}/oidc/callback`}
-          value={form.oidc_redirect_url}
-          onChange={(oidc_redirect_url) => update({ oidc_redirect_url })}
-          error={missing(form.oidc_redirect_url)}
+        ) : error ? null : (
+          <LoadingRows />
+        )}
+      </Panel>
+      {items?.some((item) => item.enabled) || area.settings.local_login_disabled ? <PasswordPanel {...area} /> : null}
+
+      <Drawer
+        open={form.open}
+        onClose={form.close}
+        title={form.item?.name ?? "New provider"}
+        roomy
+        footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel={form.item ? "Save" : "Create"} />}
+      >
+        <ProviderForm
+          key={form.item?.id ?? "new"}
+          id={FORM}
+          item={form.item}
+          groups={groups}
+          taken={(items ?? []).filter((item) => item.id !== form.item?.id).map((item) => item.name)}
+          redirectURL={form.item?.redirect_url ?? list?.redirect_url ?? ""}
+          error={refused}
+          onSubmit={(payload) => void save(payload)}
         />
-      </FieldGroup>
-      <FieldGroup title="Accounts">
-        <TagsField
-          label="Allowed email domains"
-          placeholder="Any, or example.com"
-          values={form.oidc_allowed_email_domains}
-          onChange={(oidc_allowed_email_domains) => update({ oidc_allowed_email_domains })}
-          parse={parseDomain}
-        />
-        <FieldRow>
-          <TextField
-            label="Claim with the roles"
-            placeholder="realm_access.roles"
-            value={form.oidc_admin_role_claim_path}
-            onChange={(oidc_admin_role_claim_path) => update({ oidc_admin_role_claim_path })}
-          />
-          <TextField
-            label="Role that makes an admin"
-            placeholder="None"
-            value={form.oidc_admin_role_value}
-            onChange={(oidc_admin_role_value) => update({ oidc_admin_role_value })}
-          />
-        </FieldRow>
-        <Switch
-          label="Connect to existing accounts with the same email"
-          checked={form.oidc_allow_email_linking}
-          onChange={(oidc_allow_email_linking) => update({ oidc_allow_email_linking })}
-        />
-        <Switch
-          label="Only accept confirmed email addresses"
-          hint="Refuses accounts the provider reports as not confirmed"
-          checked={form.oidc_require_verified_email}
-          onChange={(oidc_require_verified_email) => update({ oidc_require_verified_email })}
-        />
-        <Switch
-          label="Turn off sign-in with password"
-          hint="The emergency sign-in keeps working"
-          disabled={!form.oidc_enabled}
-          checked={form.oidc_enabled && form.local_login_disabled}
-          onChange={(local_login_disabled) => update({ local_login_disabled })}
-        />
-      </FieldGroup>
-    </AreaPanel>
+      </Drawer>
+
+      <Dialog
+        open={created.open}
+        onClose={created.close}
+        title={`${created.item?.name} is set up`}
+        footer={
+          <>
+            <Button onClick={created.close}>Close</Button>
+            <Button variant="primary" busy={busy} onClick={() => created.item && void test(created.item)}>
+              Test sign-in
+            </Button>
+          </>
+        }
+      >
+        <p>Sign in there once to see what comes back. No account is changed.</p>
+      </Dialog>
+
+      <Dialog
+        open={result.open}
+        onClose={result.close}
+        title={`Test of ${result.item?.provider}`}
+        footer={
+          <>
+            <Button onClick={result.close}>Close</Button>
+            {tested ? (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  result.close();
+                  edit(tested);
+                }}
+              >
+                Edit provider
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        {result.item ? <TestResult trip={result.item} /> : null}
+      </Dialog>
+
+      <ConfirmDialog
+        open={deletion.open}
+        onClose={deletion.close}
+        onConfirm={() => void remove()}
+        title={`Delete ${deletion.item?.name}?`}
+        busy={busy}
+      >
+        <p>Accounts stay, but nobody can sign in with it any more. Groups that it gave are taken back.</p>
+      </ConfirmDialog>
+    </>
   );
 }

@@ -187,3 +187,16 @@ func sessionProviders(session *domain.Session) []uint {
 	}
 	return []uint{*session.ProviderID}
 }
+
+func waitingAccounts(users []domain.User) []map[string]any {
+	var names []string
+	for _, user := range users {
+		if user.AwaitingApproval {
+			names = append(names, user.Email)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return []map[string]any{{"code": "accounts_waiting", "message": "Accounts wait for approval.", "names": names}}
+}

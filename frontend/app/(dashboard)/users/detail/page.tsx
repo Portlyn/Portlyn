@@ -9,10 +9,10 @@ import { LoadingPage } from "@/components/ui/empty";
 import { RowMenu } from "@/components/ui/menu";
 import { LoadError } from "@/components/ui/notice";
 import { Columns, Facts, Panel, PanelHead } from "@/components/ui/panel";
-import { Status } from "@/components/ui/status";
 import { useUserActions } from "@/components/users/use-user-actions";
 import { UserGroups } from "@/components/users/user-groups";
 import { UserSessions } from "@/components/users/user-sessions";
+import { UserStatus } from "@/components/users/user-status";
 import { displayName, roleLabel, signInLabel } from "@/components/users/users";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -54,12 +54,7 @@ function UserDetail({ id }: { id: number }) {
             <Facts
               narrow
               items={[
-                [
-                  "Status",
-                  <Status key="status" tone={user.active ? "ok" : "off"}>
-                    {user.active ? "Active" : "Deactivated"}
-                  </Status>
-                ],
+                ["Status", <UserStatus key="status" user={user} />],
                 ["Email", user.email],
                 user.username !== "" && ["Username", user.username],
                 ["Role", roleLabel(user)],
