@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"portlyn/internal/clientcert"
@@ -113,10 +114,37 @@ func TestClientCertificateBelongsToTheConnection(t *testing.T) {
 	}); rec.Code != http.StatusForbidden {
 		t.Errorf("the certificate of a proxy in front: %d", rec.Code)
 	}
+	if rec := serve(noCert, func(r *http.Request) {
+		r.RemoteAddr = "10.0.0.2:4711"
+		r.TLS.ServerName = "hub.internal"
+		r.Header.Set("X-Forwarded-For", "203.0.113.5")
+	}); rec.Code != http.StatusForbidden {
+		t.Errorf("a proxy in front that connects by another name: %d", rec.Code)
+	}
 	if rec := serve(noCert, func(r *http.Request) { r.TLS = nil }); rec.Code != http.StatusForbidden {
 		t.Errorf("without TLS: %d", rec.Code)
 	}
 	if rec := serve(noCert, func(r *http.Request) { r.URL.Path = "/hook" }); rec.Code != http.StatusOK {
 		t.Errorf("a rule that lets everybody in: %d", rec.Code)
+	}
+}
+
+func TestDeviceWithoutPersonKeepsWhoIsSignedIn(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("user=" + r.Header.Get("X-Portlyn-User-Email")))
+	}))
+	t.Cleanup(upstream.Close)
+	route := protectedRoute(upstream.URL)
+	route.EffectiveMethodConfig = domain.JSONObject{domain.ClientCertKey: domain.ClientCertAccepted}
+	gate := newGate(t, ManagerOptions{}, route)
+	gate.manager.SetClientCertificates(fakeCerts{deviceCert: {Certificate: &domain.ClientCertificate{Name: "tablet"}}})
+	_, handover := gate.signIn(t, "lena@example.com", route.Host, "/")
+	req := httptest.NewRequest(http.MethodGet, "https://"+route.Host+"/", nil)
+	req.TLS = &tls.ConnectionState{ServerName: route.Host, PeerCertificates: []*x509.Certificate{{Raw: []byte{deviceCert}}}}
+	req.AddCookie(hostCookie(t, handover))
+	rec := httptest.NewRecorder()
+	gate.manager.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.HasSuffix(rec.Body.String(), "user=lena@example.com") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }

@@ -509,6 +509,9 @@ func (m *Manager) Handler() http.Handler {
 			ok = true
 		} else if device != nil {
 			user, groupIDs, ok, sharedLink = device.User, device.GroupIDs, true, false
+			if user == nil && route.EffectivePolicy.AccessMode != domain.AccessModeRestricted {
+				user, groupIDs, _, _ = m.authenticateProxyRequest(r)
+			}
 		} else if sharedLink {
 			user, groupIDs, _, _ = m.authenticateProxyRequest(r)
 			ok = true
