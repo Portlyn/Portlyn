@@ -1,0 +1,7 @@
+.code {
+  justify-self: center;
+  width: 200px;
+  height: 200px;
+  border-radius: var(--radius);
+  background: #fff;
+}
