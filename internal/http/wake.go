@@ -41,21 +41,24 @@ func (s *Server) wakeTarget(ctx context.Context, target domain.ServiceTarget) (w
 		return wake.Answer{}, errWokenJustNow
 	}
 	order := wake.Order{MAC: target.MAC, Host: target.Host()}
-	var failure error
+	var (
+		failure error
+		sent    bool
+	)
 	own := isLoopbackHost(order.Host)
 	if target.Node != nil && !own {
 		answer, err := s.askNode(ctx, *target.Node, "/wake", order)
 		if err == nil && answer.SameNetwork {
 			return answer, nil
 		}
-		failure = err
+		failure, sent = err, err == nil
 	}
 	answer, err := s.wakeFromEverywhere(ctx, target.NodeID, order)
 	// Which network a machine is in that only knows itself as 127.0.0.1 is open.
 	if err == nil && (answer.SameNetwork || own) {
 		return wake.Answer{MAC: order.MAC, SameNetwork: true}, nil
 	}
-	if err != nil {
+	if err != nil && !sent {
 		return answer, errors.Join(failure, err, s.services.ForgetWake(ctx, target.ID))
 	}
 	return answer, errors.Join(failure, s.services.MissedWake(ctx, target.ID))
@@ -123,7 +126,11 @@ func askNodeOver(ctx context.Context, dial func(context.Context, string, string)
 	if err != nil {
 		return wake.Answer{}, err
 	}
-	client := &stdhttp.Client{Transport: &stdhttp.Transport{DialContext: dial, DisableKeepAlives: true}}
+	client := &stdhttp.Client{
+		Transport: &stdhttp.Transport{DialContext: dial, DisableKeepAlives: true},
+		// A node must not send the hub on to other nodes, which trust it.
+		CheckRedirect: func(*stdhttp.Request, []*stdhttp.Request) error { return stdhttp.ErrUseLastResponse },
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		if strings.Contains(err.Error(), "refused") {
