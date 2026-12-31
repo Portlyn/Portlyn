@@ -37,9 +37,10 @@ describe("target", () => {
   });
 
   it("splits and joins addresses", () => {
-    for (const url of ["http://192.168.1.5:8096", "https://nas.lan", "http://[fd00::5]:80/app"]) {
-      expect(joinTarget(splitTarget(url))).toBe(url.replace(":80/", ":80/").replace("http://[fd00::5]:80", "http://[fd00::5]"));
+    for (const url of ["http://192.168.1.5:8096", "https://nas.lan"]) {
+      expect(joinTarget(splitTarget(url))).toBe(url);
     }
+    expect(joinTarget(splitTarget("http://[fd00::5]:80/app"))).toBe("http://[fd00::5]/app");
     expect(joinTarget({ scheme: "http", host: "nas", port: "81", path: "ui" })).toBe("http://nas:81/ui");
   });
 

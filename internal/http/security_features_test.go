@@ -25,7 +25,7 @@ func TestBreakGlassLoginBypassesAdminMFARequirement(t *testing.T) {
 	})
 	defer cleanup()
 
-	hash, err := auth.HashPassword("StrongPass123!")
+	hash, err := cheapHash("StrongPass123!")
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestValidateServiceTargetURL(t *testing.T) {
 
 func loginAsAdmin(t *testing.T, server *Server, email, password string) string {
 	t.Helper()
-	hash, err := auth.HashPassword(password)
+	hash, err := cheapHash(password)
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}

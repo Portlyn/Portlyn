@@ -299,8 +299,9 @@ func (s *Server) buildRouteAccessBridgeURL(r *stdhttp.Request, service *domain.S
 	if err != nil {
 		return "", err
 	}
+	// Only a hub that is used without HTTPS altogether hands over without it.
 	scheme := "https"
-	if s.cfg.AllowInsecureDevMode {
+	if s.cfg.AllowInsecureDevMode || (!s.requestSecure(r) && strings.HasPrefix(s.cfg.FrontendBaseURL, "http://")) {
 		scheme = "http"
 	}
 	values := url.Values{}

@@ -294,7 +294,7 @@ func TestAuthorizationHeaderOfTheAppPassesTheLogin(t *testing.T) {
 }
 
 func TestOnlyPagesAreSentToTheSignInPage(t *testing.T) {
-	pinHash, err := auth.HashPassword("4711")
+	pinHash, err := cheapHash("4711")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +388,7 @@ func TestPreflightReachesTheAppAfterTheOtherChecks(t *testing.T) {
 
 func TestChangedPINEndsAccess(t *testing.T) {
 	hash := func(pin string) string {
-		value, err := auth.HashPassword(pin)
+		value, err := cheapHash(pin)
 		if err != nil {
 			t.Fatal(err)
 		}

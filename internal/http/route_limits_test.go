@@ -55,7 +55,7 @@ func TestPINGuessesFromOneIPv6ConnectionCountTogether(t *testing.T) {
 		cfg.AuthRateLimit = config.RateLimitConfig{LoginAttempts: 3, Window: time.Minute}
 	})
 	defer cleanup()
-	pin, err := auth.HashPassword("4711")
+	pin, err := cheapHash("4711")
 	if err != nil {
 		t.Fatal(err)
 	}
