@@ -79,7 +79,7 @@ func (s *Server) handleApplySetup(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	writeJSON(w, stdhttp.StatusOK, result)
 }
 
-var lockedEntryPath = regexp.MustCompile(`/api/v1/([a-z-]+)/(\d+)(?:/(?:members|services)(?:/(\d+))?)?$`)
+var lockedEntryPath = regexp.MustCompile(`/api/v1/([a-z-]+)/(\d+)(?:/(?:members|services|people)(?:/(\d+))?)?$`)
 
 // setupLockMiddleware keeps what comes from the setup file from being changed
 // elsewhere, where the next start would undo it.
@@ -208,6 +208,10 @@ func (s *Server) refuseLockedSettings(w stdhttp.ResponseWriter, r *stdhttp.Reque
 
 // refuseLocked answers the request when the entry comes from the setup file.
 func (s *Server) refuseLocked(w stdhttp.ResponseWriter, r *stdhttp.Request, section string, id uint) bool {
+	return s.refuseLockedAs(w, r, section, id, "this")
+}
+
+func (s *Server) refuseLockedAs(w stdhttp.ResponseWriter, r *stdhttp.Request, section string, id uint, name string) bool {
 	file, err := s.setupMarks().Find(r.Context(), section, id)
 	if err != nil {
 		s.internalError(w, err)
@@ -216,7 +220,7 @@ func (s *Server) refuseLocked(w stdhttp.ResponseWriter, r *stdhttp.Request, sect
 	if file == "" {
 		return false
 	}
-	writeSetupLock(w, "this comes", file)
+	writeSetupLock(w, name+" comes", file)
 	return true
 }
 

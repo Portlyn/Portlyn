@@ -8,12 +8,14 @@ import { Panel, PanelHead } from "@/components/ui/panel";
 import { DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
 import { throughText, type UserService } from "@/lib/people";
+import { fileOf, useSetupFile } from "@/lib/setup-file";
 import type { User } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useResource } from "@/lib/use-resource";
 
 export function UserServices({ user }: { user: User }) {
   const { data, error, reload } = useResource(() => apiFetch<UserService[]>(`/api/v1/users/${user.id}/services`), "Services could not be loaded.");
+  const setup = useSetupFile();
   const { busy, run } = useAction();
 
   const change = async (service: UserService, allowed: boolean) => {
@@ -31,6 +33,7 @@ export function UserServices({ user }: { user: User }) {
       {data ? (
         <DataTable
           items={data}
+          section="services"
           rowKey={(service) => service.id}
           main={(service) => ({
             title: service.name,
@@ -50,7 +53,7 @@ export function UserServices({ user }: { user: User }) {
                     hideLabel
                     label={`Direct access to ${service.name}`}
                     checked={service.direct}
-                    disabled={busy}
+                    disabled={busy || Boolean(fileOf(setup, "services", service.id))}
                     onChange={(allowed) => void change(service, allowed)}
                   />
                 ) : null

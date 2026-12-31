@@ -9,6 +9,7 @@ import (
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/setup"
 	"portlyn/internal/store"
 )
 
@@ -69,8 +70,12 @@ func (s *Server) handleCreateInvitation(w stdhttp.ResponseWriter, r *stdhttp.Req
 		return
 	}
 	for _, id := range item.GroupIDs {
-		if _, err := s.groups.GetByID(r.Context(), id); err != nil {
+		group, err := s.groups.GetByID(r.Context(), id)
+		if err != nil {
 			s.handleStoreError(w, err)
+			return
+		}
+		if s.refuseLockedAs(w, r, setup.Groups, id, group.Name) {
 			return
 		}
 	}
@@ -82,6 +87,9 @@ func (s *Server) handleCreateInvitation(w stdhttp.ResponseWriter, r *stdhttp.Req
 		}
 		if !limitedToPeople(*service) {
 			writeError(w, stdhttp.StatusConflict, "not_limited", service.Name+" is not limited to some people")
+			return
+		}
+		if s.refuseLockedAs(w, r, setup.Services, id, service.Name) {
 			return
 		}
 	}

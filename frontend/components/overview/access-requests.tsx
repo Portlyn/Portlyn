@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
 import type { AccessRequest } from "@/lib/people";
+import { fileOf, useSetupFile } from "@/lib/setup-file";
 import type { Service } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import styles from "./overview.module.css";
@@ -21,6 +22,7 @@ export function AccessRequests({
   onAnswered: () => Promise<void>;
 }) {
   const [answering, setAnswering] = useState<number | null>(null);
+  const setup = useSetupFile();
   const { busy, run } = useAction();
 
   const answer = async (request: AccessRequest, action: "allow" | "refuse") => {
@@ -33,6 +35,7 @@ export function AccessRequests({
   return requests.map((request) => {
     const name = request.user_name || request.user_email;
     const service = services.find((item) => item.id === request.service_id);
+    const file = fileOf(setup, "services", request.service_id);
     const waits = busy && answering === request.id;
     return (
       <div key={request.id} className={styles.item}>
@@ -41,12 +44,12 @@ export function AccessRequests({
           <strong>
             {name} asks for {request.service_name}
           </strong>
-          <span>{[request.user_name && request.user_email, formatRelative(request.created_at)].filter(Boolean).join(", ")}</span>
+          <span>{[request.user_name && request.user_email, formatRelative(request.created_at), file && `allow it in ${file}`].filter(Boolean).join(", ")}</span>
         </div>
         <Button disabled={waits} aria-label={`Refuse ${name}`} onClick={() => void answer(request, "refuse")}>
           Refuse
         </Button>
-        <Button variant="primary" busy={waits} aria-label={`Allow ${name}`} onClick={() => void answer(request, "allow")}>
+        <Button variant="primary" busy={waits} disabled={Boolean(file)} aria-label={`Allow ${name}`} onClick={() => void answer(request, "allow")}>
           Allow
         </Button>
       </div>

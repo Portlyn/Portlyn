@@ -137,6 +137,7 @@ export function SsoArea(area: AuthArea) {
               onClick: () => edit(item)
             })}
             columns={columns}
+            section="sign_in_providers"
             actions={(item) => (
               <RowMenu
                 label={`Actions for ${item.name}`}
@@ -166,6 +167,7 @@ export function SsoArea(area: AuthArea) {
         onClose={form.close}
         title={form.item?.name ?? "New provider"}
         roomy
+        source={{ section: "sign_in_providers", id: form.item?.id }}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel={form.item ? "Save" : "Create"} />}
       >
         <ProviderForm

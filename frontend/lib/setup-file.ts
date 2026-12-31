@@ -12,7 +12,7 @@ export interface SetupFile {
   settings: string[];
 }
 
-export type SetupSection = "nodes" | "users" | "groups" | "dns_providers" | "domains" | "service_groups" | "services" | "ports";
+export type SetupSection = "nodes" | "users" | "groups" | "sign_in_providers" | "dns_providers" | "domains" | "service_groups" | "services" | "ports";
 
 export interface SetupField {
   name: string;

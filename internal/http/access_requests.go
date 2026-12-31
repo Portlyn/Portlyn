@@ -7,6 +7,7 @@ import (
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/setup"
 	"portlyn/internal/store"
 )
 
@@ -171,6 +172,9 @@ func (s *Server) handleAllowAccessRequest(w stdhttp.ResponseWriter, r *stdhttp.R
 		return
 	}
 	if limitedToPeople(*service) {
+		if s.refuseLockedAs(w, r, setup.Services, service.ID, service.Name) {
+			return
+		}
 		if err := s.setServicePerson(r, service, user, true); err != nil {
 			s.handleStoreError(w, err)
 			return

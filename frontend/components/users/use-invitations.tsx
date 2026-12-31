@@ -13,6 +13,7 @@ import { InviteLink } from "@/components/users/invite-link";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import { type Invitation, type InvitationLink, invitationName } from "@/lib/people";
+import { fileOf, useSetupFile } from "@/lib/setup-file";
 import type { Group, Service } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useLayer } from "@/lib/use-layer";
@@ -40,6 +41,7 @@ export function useInvitations() {
   const form = useLayer<true>();
   const link = useLayer<InvitationLink>();
   const withdraw = useLayer<Invitation>();
+  const setup = useSetupFile();
   const { busy, run } = useAction();
 
   const invite = () =>
@@ -105,7 +107,13 @@ export function useInvitations() {
         title="Invite somebody"
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel="Invite" />}
       >
-        <InviteForm key={choices.key} id={FORM} groups={choices.groups} services={choices.services} onSubmit={(payload) => void send(payload)} />
+        <InviteForm
+          key={choices.key}
+          id={FORM}
+          groups={choices.groups.filter((group) => !fileOf(setup, "groups", group.id))}
+          services={choices.services.filter((service) => !fileOf(setup, "services", service.id))}
+          onSubmit={(payload) => void send(payload)}
+        />
       </Drawer>
       <InviteLink open={link.open} invitation={link.item} onClose={link.close} />
       <ConfirmDialog

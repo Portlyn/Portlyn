@@ -2412,7 +2412,7 @@ paths:
       responses:
         "204": { description: Allowed }
         "404": { description: Not found }
-        "409": { description: The service is not limited to some people }
+        "409": { description: The service is not limited to some people or comes from the setup file }
     delete:
       summary: Take direct access back
       responses:
@@ -2445,7 +2445,7 @@ paths:
                 expires_in_days: { type: integer, minimum: 1, maximum: 90, default: 7 }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/InvitationLink" } } } }
-        "409": { description: "Email already taken or invited, a service is not limited to some people, or nobody could use the link: email_needed or no_provider_for_invitation" }
+        "409": { description: "Email already taken or invited, a service is not limited to some people, a group or service comes from the setup file, or nobody could use the link: email_needed or no_provider_for_invitation" }
 
   /invitations/{id}:
     delete:
@@ -2503,6 +2503,7 @@ paths:
       responses:
         "204": { description: Allowed }
         "404": { description: Not found }
+        "409": { description: The service comes from the setup file }
 
   /access-requests/{id}/refuse:
     post:
