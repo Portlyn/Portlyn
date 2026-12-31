@@ -16,23 +16,28 @@ import (
 )
 
 const (
-	Settings        = "settings"
-	Nodes           = "nodes"
-	Users           = "users"
-	Groups          = "groups"
-	SignInProviders = "sign_in_providers"
-	DNSProviders    = "dns_providers"
-	Domains         = "domains"
-	ServiceGroups   = "service_groups"
-	Services        = "services"
-	Ports           = "ports"
+	Settings          = "settings"
+	Nodes             = "nodes"
+	Networks          = "networks"
+	Users             = "users"
+	Groups            = "groups"
+	SignInProviders   = "sign_in_providers"
+	ClientAuthorities = "client_authorities"
+	DNSProviders      = "dns_providers"
+	Domains           = "domains"
+	ServiceGroups     = "service_groups"
+	Services          = "services"
+	Ports             = "ports"
+	Webhooks          = "webhooks"
 
 	SchemaURL = "https://docs.portlyn.dev/setup.schema.json"
 	MaxBytes  = 4 << 20
 )
 
 // Sections with entries, in the order in which they build on each other.
-var Sections = []string{Nodes, Users, Groups, SignInProviders, DNSProviders, Domains, ServiceGroups, Services, Ports}
+var Sections = []string{
+	Nodes, Networks, Users, Groups, SignInProviders, ClientAuthorities, DNSProviders, Domains, ServiceGroups, Services, Ports, Webhooks,
+}
 
 type Entry = map[string]any
 

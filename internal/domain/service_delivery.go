@@ -73,7 +73,8 @@ func (s Service) Resting() string {
 	return ""
 }
 
-func (r HeaderRule) secret() bool {
+// Secret is true for values that are better not shown.
+func (r HeaderRule) Secret() bool {
 	if r.Value == "" || slices.Contains(HeaderPlaceholders, r.Value) {
 		return false
 	}
@@ -90,7 +91,7 @@ func (d ServiceDelivery) MarshalJSON() ([]byte, error) {
 	shown := StoredDelivery(d)
 	shown.RequestHeaders = make([]HeaderRule, 0, len(d.RequestHeaders))
 	for _, rule := range d.RequestHeaders {
-		if rule.secret() {
+		if rule.Secret() {
 			rule.Value, rule.Hidden = "", true
 		}
 		shown.RequestHeaders = append(shown.RequestHeaders, rule)

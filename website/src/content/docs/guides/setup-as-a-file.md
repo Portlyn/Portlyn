@@ -5,7 +5,9 @@ sidebar:
   order: 8
 ---
 
-The whole setup fits into a YAML file: settings, nodes, users, groups, sign-in providers, DNS providers, domains, service groups, services and ports. Phones and laptops stay out, their keys only exist on the device. So do invitations and requests for access.
+The whole setup fits into a YAML file: settings, nodes, networks, users, groups, sign-in providers, client authorities, DNS providers, domains, service groups, services, ports and webhooks.
+
+What only works with a secret of its own stays out: phones and laptops, device certificates, API tokens, keys of services, invitations, join links and shared links. So do certificates, the hub gets new ones, and services that belong to [Docker labels](/guides/docker/).
 
 ```yaml
 # yaml-language-server: $schema=https://docs.portlyn.dev/setup.schema.json
@@ -27,6 +29,44 @@ services:
 ```
 
 The fields are those of the [API](/guides/api/), with names instead of numbers. A field that is missing has its default, so a service without `access_policy` asks for an account. Settings that are missing stay as they are. The first line gives editors completion and checks.
+
+## Targets, networks and pages
+
+```yaml
+networks:
+  - name: Home
+    addresses: [203.0.113.0/24]
+  - name: Parents
+    kind: node            # the address of a node, or devices for all devices
+    node: parents
+services:
+  - name: Photos
+    domain: example.com
+    subdomain: photos
+    targets:              # instead of target_url and node
+      - { url: "http://10.0.0.5:2342", node: nas, mac: "00:11:22:33:44:55" }
+      - { url: "http://10.0.0.6:2342" }
+    spread_targets: true  # otherwise the next one is used when the first is down
+    health_path: /health
+    ip_allowlist: ["network:Home", "network:Parents"]
+    delivery:
+      upload_mb: 500
+      request_headers:
+        - { name: X-Api-Key, value: { env: PHOTOS_KEY } }
+      maintenance: { on: true, text: Back soon, networks: ["network:Home"] }
+  - name: Old address
+    domain: example.com
+    subdomain: old
+    target_url: https://photos.example.com
+    delivery:
+      redirect: { on: true, keep_path: true }
+```
+
+## Containers
+
+A service that was made from a container has `container: { name: jellyfin, port: 8096 }`. Its address follows the container, everything else comes from the file. That stays so when the file has no `container`. To use the address of the file again, write `container: {}`.
+
+`docker_labels: true` allows [labels](/guides/docker/) on a node, and under `settings` on the hub itself.
 
 ## People and sign-in providers
 
@@ -73,7 +113,7 @@ api_token: { env: CLOUDFLARE_TOKEN }
 api_token: { file: secrets/cloudflare }
 ```
 
-A secret that is missing is named and nothing is changed, unless the hub already has it. The password of a user only counts when the user is created.
+The addresses of webhooks and headers that hold a key count as secrets. A secret that is missing is named and nothing is changed, unless the hub already has it. The password of a user only counts when the user is created. Client authorities only have their certificate in the file, not their key. The one that Portlyn made stays on its hub.
 
 ## Apply
 
@@ -96,7 +136,7 @@ curl --fail-with-body -H "Authorization: Bearer $PORTLYN_TOKEN" -H "Content-Type
 
 The hub does not look up references that arrive this way.
 
-Services are recognised by their address and ports by their number, so both can be renamed. Everything else is recognised by its name. A node can be in the file before it exists. The agent that enrols with this name takes its place.
+Services are recognised by their address, ports by their number and hostname and client authorities by their certificate, so they can be renamed. Everything else is recognised by its name. A node can be in the file before it exists. The agent that enrols with this name takes its place.
 
 ## Follow a file
 
@@ -113,4 +153,4 @@ portlyn import pangolin blueprint.yaml --output setup.yaml
 portlyn import npm data/database.sqlite --output setup.yaml
 ```
 
-This writes a setup file and lists what could not be taken over. Where a login cannot be taken over, the service asks for an account instead. A Pangolin resource with SSO but without roles is only open to administrators.
+This writes a setup file and lists what could not be taken over. Several targets, headers, health checks and maintenance pages come along from Pangolin, redirections and access lists from Nginx Proxy Manager. An access list becomes a network. Where a login cannot be taken over, the service asks for an account instead. A Pangolin resource with SSO but without roles is only open to administrators.

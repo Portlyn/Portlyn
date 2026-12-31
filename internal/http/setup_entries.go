@@ -110,13 +110,13 @@ func (r *setupRun) applySection(kind *setupKind) error {
 }
 
 func (r *setupRun) applyEntry(kind *setupKind, entry setup.Entry) error {
-	name := textOf(entry[kind.key])
-	if name == "" {
-		return fmt.Errorf("an entry has no %s", kind.key)
-	}
 	wanted, err := kind.complete(entry)
 	if err != nil {
 		return err
+	}
+	name := textOf(wanted[kind.key])
+	if name == "" {
+		return fmt.Errorf("an entry has no %s", kind.key)
 	}
 	identity := setupAddress(kind.section, wanted)
 	if identity == "" {
@@ -136,8 +136,14 @@ func (r *setupRun) applyEntry(kind *setupKind, entry setup.Entry) error {
 			return errors.New("is in the file twice")
 		}
 		if current.foreign && kind.section != setup.Users {
+			if kind.section == setup.Services {
+				return errSetByLabels
+			}
 			return errors.New("cannot be changed by a file")
 		}
+	}
+	if kind.section == setup.Services {
+		r.followContainer(name, wanted, have)
 	}
 	if kind.section == setup.Users && current != nil {
 		delete(wanted, "password")
@@ -171,12 +177,29 @@ func (r *setupRun) applyEntry(kind *setupKind, entry setup.Entry) error {
 	// The API clears the settings of a method when it gets only the method.
 	if _, method := body["access_method"]; method || body["access_method_config"] != nil {
 		body["access_method"] = textOf(wanted["access_method"])
-		if body["access_method_config"], err = r.innerRefs(openSecrets(wanted["access_method_config"])); err != nil {
+		config := openSecrets(wanted["access_method_config"])
+		if config[domain.ClientCertKey] == nil {
+			config[domain.ClientCertKey] = ""
+		}
+		if body["access_method_config"], err = r.innerRefs(config); err != nil {
 			return err
 		}
 	}
+	if kind.section == setup.Services {
+		if err := r.serviceRequest(wanted, have, body, current != nil); err != nil {
+			return err
+		}
+	}
+	if kind.section == setup.ClientAuthorities {
+		delete(body, "name")
+	}
 	if err := r.send(kind, name, current, wanted, body); err != nil {
 		return err
+	}
+	if kind.section == setup.Services && current != nil {
+		if err := r.linkContainer(current.id, wanted, have); err != nil {
+			return err
+		}
 	}
 	r.listed[identity] = true
 	return nil
@@ -194,7 +217,9 @@ func (r *setupRun) mayCreateUser(wanted map[string]any) bool {
 
 func (r *setupRun) send(kind *setupKind, name string, current *setupItem, wanted, body map[string]any) error {
 	members, changesMembers := body["members"]
+	labels, changesLabels := body[dockerLabels]
 	delete(body, "members")
+	delete(body, dockerLabels)
 	var id uint
 	if current != nil {
 		id = current.id
@@ -220,6 +245,9 @@ func (r *setupRun) send(kind *setupKind, name string, current *setupItem, wanted
 		if err != nil {
 			return err
 		}
+		if webhook, ok := created["webhook"].(map[string]any); ok {
+			created = webhook
+		}
 		number, _ := created["id"].(float64)
 		if id = uint(number); id == 0 {
 			return errInternalSetup
@@ -234,6 +262,13 @@ func (r *setupRun) send(kind *setupKind, name string, current *setupItem, wanted
 	r.seen[kind.section][id] = true
 	if current != nil {
 		r.secrets[setupEntryKey(kind.section, id)] = changedSecrets(wanted, current.fields, "")
+	}
+	if changesLabels {
+		allowed, ok := labels.(bool)
+		if !ok {
+			return errors.New(dockerLabels + " must be true or false")
+		}
+		return r.s.containers.store.AllowLabels(r.ctx, id, allowed)
 	}
 	if changesMembers {
 		return r.setMembers(name, id, current, members)
@@ -301,8 +336,10 @@ func (k *setupKind) complete(entry setup.Entry) (map[string]any, error) {
 			out[field.name] = value
 		}
 	}
-	if k.section == setup.Ports && out["target_port"] == nil {
-		out["target_port"] = out["listen_port"]
+	if k.tidy != nil {
+		if err := k.tidy(out); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -320,6 +357,10 @@ func (r *setupRun) find(kind *setupKind, wanted map[string]any) *setupItem {
 	}
 	id := r.ids[kind.section][nameKey(kind.section, textOf(wanted[kind.key]))]
 	for i := range items {
+		// Labels only keep the address, others can have the name as well.
+		if items[i].foreign && kind.section == setup.Services {
+			continue
+		}
 		// The one with this name may be meant by another entry with its address.
 		if items[i].id == id && !r.claimed(kind, &items[i]) {
 			return &items[i]
@@ -345,7 +386,9 @@ func setupAddress(section string, fields map[string]any) string {
 		}
 		return strings.ToLower(textOf(fields["domain"])) + "|" + subdomain + "|" + textOf(fields["path"])
 	case setup.Ports:
-		return fmt.Sprint(fields["protocol"], "|", fields["listen_port"])
+		return fmt.Sprint(fields["protocol"], "|", fields["listen_port"], "|", strings.ToLower(textOf(fields["hostname"])))
+	case setup.ClientAuthorities:
+		return textOf(fields["certificate_pem"])
 	}
 	return ""
 }

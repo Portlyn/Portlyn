@@ -224,6 +224,8 @@ func newIntegrationServer(t *testing.T, mutate ...func(*config.Config)) (*Server
 			return sqlDB.PingContext(ctx)
 		}),
 	)
+	server.auditWebhooks = store.NewAuditWebhookStore(db)
+	server.auditWebhooks.SetDataEncryptionSecrets(cfg.DataEncryptionSecrets())
 	return server, func() {
 		sqlDB, _ := db.DB()
 		if sqlDB != nil {

@@ -38,6 +38,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "client_authorities": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "certificate_pem": {
+            "$ref": "#/$defs/text"
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "certificate_pem"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
     "dns_providers": {
       "items": {
         "additionalProperties": false,
@@ -154,6 +172,38 @@
       },
       "type": "array"
     },
+    "networks": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "default": "addresses",
+            "enum": [
+              "addresses",
+              "node",
+              "devices"
+            ]
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          },
+          "node": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
     "nodes": {
       "items": {
         "additionalProperties": false,
@@ -163,6 +213,9 @@
           },
           "description": {
             "$ref": "#/$defs/text"
+          },
+          "docker_labels": {
+            "type": "boolean"
           },
           "heartbeat_auth_mode": {
             "default": "token",
@@ -211,6 +264,12 @@
             "default": true,
             "type": "boolean"
           },
+          "game": {
+            "$ref": "#/$defs/text"
+          },
+          "hostname": {
+            "$ref": "#/$defs/text"
+          },
           "ip_allowlist": {
             "items": {
               "$ref": "#/$defs/text"
@@ -222,6 +281,9 @@
               "$ref": "#/$defs/text"
             },
             "type": "array"
+          },
+          "join_required": {
+            "type": "boolean"
           },
           "listen_port": {
             "maximum": 65535,
@@ -250,6 +312,10 @@
           },
           "proxy_protocol": {
             "type": "boolean"
+          },
+          "proxy_protocol_version": {
+            "default": 2,
+            "type": "integer"
           },
           "stays_open": {
             "type": "boolean"
@@ -600,6 +666,128 @@
             },
             "type": "array"
           },
+          "container": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/text"
+              },
+              "port": {
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "answer_seconds": {
+                "type": "integer"
+              },
+              "compress": {
+                "type": "boolean"
+              },
+              "http2": {
+                "type": "boolean"
+              },
+              "keep_path": {
+                "type": "boolean"
+              },
+              "maintenance": {
+                "additionalProperties": false,
+                "properties": {
+                  "networks": {
+                    "items": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "type": "array"
+                  },
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "timezone": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "until": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "when_down": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "redirect": {
+                "additionalProperties": false,
+                "properties": {
+                  "keep_path": {
+                    "type": "boolean"
+                  },
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "permanent": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "request_headers": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "remove": {
+                      "type": "boolean"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/text"
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "response_headers": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "remove": {
+                      "type": "boolean"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/text"
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "security_headers": {
+                "type": "boolean"
+              },
+              "upload_mb": {
+                "type": "integer"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
           "device_sign_in_disabled": {
             "type": "boolean"
           },
@@ -612,6 +800,15 @@
           "enabled": {
             "default": true,
             "type": "boolean"
+          },
+          "health_interval": {
+            "type": "integer"
+          },
+          "health_path": {
+            "$ref": "#/$defs/text"
+          },
+          "health_status": {
+            "type": "integer"
           },
           "ip_allowlist": {
             "items": {
@@ -650,6 +847,9 @@
             },
             "type": "array"
           },
+          "spread_targets": {
+            "type": "boolean"
+          },
           "stays_open": {
             "type": "boolean"
           },
@@ -658,6 +858,27 @@
           },
           "target_url": {
             "$ref": "#/$defs/text"
+          },
+          "targets": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "mac": {
+                  "$ref": "#/$defs/text"
+                },
+                "node": {
+                  "type": "string"
+                },
+                "url": {
+                  "$ref": "#/$defs/text"
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           },
           "tls_mode": {
             "default": "offload",
@@ -682,8 +903,7 @@
         },
         "required": [
           "name",
-          "domain",
-          "target_url"
+          "domain"
         ],
         "type": "object"
       },
@@ -803,6 +1023,9 @@
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
+        },
+        "docker_labels": {
+          "type": "boolean"
         },
         "frontend_base_url": {
           "$ref": "#/$defs/text"
@@ -1054,6 +1277,47 @@
         },
         "required": [
           "email"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "webhooks": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "default": true,
+            "type": "boolean"
+          },
+          "event_types": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "format": {
+            "default": "generic",
+            "enum": [
+              "generic",
+              "slack",
+              "discord",
+              "ntfy"
+            ]
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          },
+          "secret": {
+            "$ref": "#/$defs/text"
+          },
+          "url": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "name",
+          "url"
         ],
         "type": "object"
       },

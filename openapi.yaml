@@ -2067,6 +2067,7 @@ paths:
       responses:
         "200": { description: Containers, content: { application/json: { schema: { $ref: "#/components/schemas/ContainerList" } } } }
         "404": { description: Node not found }
+        "409": { description: This comes from the setup file }
 
   /services/{id}/targets/{targetId}/wake:
     post:
@@ -3807,6 +3808,7 @@ paths:
       responses:
         "200": { description: Setup, content: { application/yaml: { schema: { type: string } } } }
         "404": { description: Service not found }
+        "409": { description: The service belongs to the labels of a container }
 
   /setup-file/apply:
     post:

@@ -3,10 +3,13 @@ package http
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"portlyn/internal/dnsprovider"
+	"portlyn/internal/domain"
 	"portlyn/internal/setup"
 )
 
@@ -19,7 +22,7 @@ func SetupSchema() ([]byte, error) {
 		kind := &setupKinds[i]
 		required := []string{}
 		for _, field := range kind.fields() {
-			if strings.HasPrefix(field.tag, "required") && kind.defaults[field.name] == nil && field.name != "password" {
+			if isRequired(field) && kind.defaults[field.name] == nil && field.name != "password" {
 				required = append(required, field.name)
 			}
 		}
@@ -51,6 +54,11 @@ func SetupSchema() ([]byte, error) {
 	return append(data, '\n'), err
 }
 
+func isRequired(field setupField) bool {
+	rule, _, _ := strings.Cut(field.tag, ",")
+	return rule == "required"
+}
+
 func schemaReference(kind string) map[string]any {
 	return map[string]any{
 		"type": "object", "additionalProperties": false, "required": []string{kind},
@@ -69,6 +77,10 @@ func schemaFields(fields []setupField, defaults map[string]any) map[string]any {
 			item = map[string]any{"type": "string"}
 		default:
 			item = schemaType(field.typ, field.tag)
+		}
+		if field.name == "container" {
+			// An empty one ends following.
+			delete(item, "required")
 		}
 		if value, ok := defaults[field.name]; ok {
 			item["default"] = value
@@ -106,8 +118,14 @@ func schemaType(typ reflect.Type, tag string) map[string]any {
 	case reflect.Map:
 		return map[string]any{"type": "object", "additionalProperties": schemaType(typ.Elem(), "")}
 	case reflect.Struct:
-		fields := requestFields(typ, func(*setupField) bool { return true })
+		if typ == reflect.TypeFor[time.Time]() {
+			return map[string]any{"type": "string", "format": "date-time"}
+		}
+		fields := requestFields(typ, func(field *setupField) bool { return !slices.Contains(setupInnerSkip, field.name) })
 		properties, required := schemaFields(fields, nil), []string{}
+		if typ == reflect.TypeFor[domain.ServiceRedirect]() {
+			properties["on"] = map[string]any{"type": "boolean"}
+		}
 		for _, field := range fields {
 			name := field.name
 			if ref, ok := setupInnerRefs[name]; ok {
@@ -118,7 +136,7 @@ func schemaType(typ reflect.Type, tag string) map[string]any {
 					properties[name] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 				}
 			}
-			if strings.HasPrefix(field.tag, "required") {
+			if isRequired(field) {
 				required = append(required, name)
 			}
 		}

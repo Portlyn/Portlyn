@@ -79,12 +79,13 @@ func (s *Server) within(tx *gorm.DB, rehearse rehearsal) (*Server, error) {
 	out := NewServer(s.cfg, s.logger, tx, authService, quiet, nil, routes, users, groups, nodes,
 		clients, store.NewDomainStore(tx), store.NewCertificateStore(tx), store.NewDNSProviderStore(tx),
 		store.NewServiceGroupStore(tx), services, settings, loginTokens, nil, sessions, store.NewNodeEnrollmentTokenStore(tx),
-		nil, store.NewExposureReportStore(tx), nil, nil, nil, nil, nil)
+		store.NewAuditWebhookStore(tx), store.NewExposureReportStore(tx), nil, nil, nil, nil, nil)
 	out.tunnel = rehearse(nodes, clients, settings)
 	out.inContainer = s.inContainer
 	if s.lookupHost != nil {
 		out.lookupHost = s.lookupHost
 	}
+	out.auditWebhooks.SetDataEncryptionSecrets(s.cfg.DataEncryptionSecrets())
 	out.setup.rehearsal = true
 	return out, nil
 }
@@ -312,8 +313,11 @@ func (s *Server) callHandler(ctx context.Context, handler stdhttp.HandlerFunc, m
 func lookUpTargets(ctx context.Context, file *setup.File) {
 	limit := make(chan struct{}, 16)
 	var wg sync.WaitGroup
-	for _, entry := range file.Entries[setup.Services] {
-		target, _ := entry["target_url"].(string)
+	lookUp := func(value any) {
+		target, ok := value.(string)
+		if !ok {
+			return
+		}
 		wg.Go(func() {
 			limit <- struct{}{}
 			defer func() { <-limit }()
@@ -321,6 +325,18 @@ func lookUpTargets(ctx context.Context, file *setup.File) {
 				_ = validateServiceTargetURL(target)
 			}
 		})
+	}
+	for _, entry := range file.Entries[setup.Services] {
+		lookUp(entry["target_url"])
+		targets, _ := entry["targets"].([]any)
+		for _, target := range targets[:min(len(targets), 10)] {
+			if fields, ok := target.(map[string]any); ok {
+				lookUp(fields["url"])
+			}
+		}
+	}
+	for _, entry := range file.Entries[setup.Webhooks] {
+		lookUp(entry["url"])
 	}
 	wg.Wait()
 }

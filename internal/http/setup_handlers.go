@@ -37,6 +37,10 @@ func (s *Server) handleExportSetup(w stdhttp.ResponseWriter, r *stdhttp.Request)
 		name = "service.yaml"
 	}
 	data, err := s.ExportSetup(r.Context(), uint(service))
+	if errors.Is(err, errSetByLabels) {
+		writeError(w, stdhttp.StatusConflict, "set_by_label", err.Error())
+		return
+	}
 	if err != nil {
 		s.handleStoreError(w, err)
 		return
@@ -79,7 +83,7 @@ func (s *Server) handleApplySetup(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	writeJSON(w, stdhttp.StatusOK, result)
 }
 
-var lockedEntryPath = regexp.MustCompile(`/api/v1/([a-z-]+)/(\d+)(?:/(?:members|services|people)(?:/(\d+))?)?$`)
+var lockedEntryPath = regexp.MustCompile(`/api/v1/([a-z-]+)/(\d+)(?:/(?:members|services|people|rotate-secret)(?:/(\d+))?)?$`)
 
 // setupLockMiddleware keeps what comes from the setup file from being changed
 // elsewhere, where the next start would undo it.
@@ -197,6 +201,10 @@ func (s *Server) refuseLockedSettings(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		return true
 	}
 	current := settingsFields(settings)
+	if current[dockerLabels], err = s.containers.store.LabelsAllowed(r.Context(), 0); err != nil {
+		s.internalError(w, err)
+		return true
+	}
 	for _, mark := range marks {
 		if value, given := wanted[mark.Key]; mark.Section == setup.Settings && given && !sameValue(current[mark.Key], value) {
 			writeSetupLock(w, mark.Key+" comes", mark.File)
@@ -238,8 +246,8 @@ func peekFields(w stdhttp.ResponseWriter, r *stdhttp.Request, request any) (map[
 	}
 	ok := json.NewDecoder(bytes.NewReader(data)).Decode(request) == nil
 	fields, values := map[string]any{}, reflect.ValueOf(request).Elem()
-	for i, field := range requestFields(values.Type(), func(*setupField) bool { return true }) {
-		if value := values.Field(i); value.Kind() != reflect.Pointer || !value.IsNil() {
+	for _, field := range requestFields(values.Type(), func(*setupField) bool { return true }) {
+		if value := values.FieldByIndex(field.index); value.Kind() != reflect.Pointer || !value.IsNil() {
 			fields[field.name] = jsonMap(map[string]any{"": value.Interface()})[""]
 		}
 	}

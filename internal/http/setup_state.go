@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"portlyn/internal/auth"
 	"portlyn/internal/dnsprovider"
@@ -39,6 +40,7 @@ type setupState struct {
 	hosts    []string
 	stored   *domain.AppSettings
 	nodes    []domain.Node
+	networks map[uint]string
 }
 
 func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
@@ -49,6 +51,16 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 	}
 	state.stored, state.settings = settings, settingsFields(settings)
 
+	hosts, err := s.containers.store.Hosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	labels := map[uint]bool{}
+	for _, item := range hosts {
+		labels[item.NodeID] = item.LabelsAllowed
+	}
+	state.settings[dockerLabels] = labels[0]
+
 	nodes, err := s.nodes.List(ctx)
 	if err != nil {
 		return nil, err
@@ -57,7 +69,20 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 	nodeNames := map[uint]string{}
 	for _, item := range nodes {
 		nodeNames[item.ID] = item.Name
-		state.add(setup.Nodes, item.ID, jsonMap(item), false)
+		fields := jsonMap(item)
+		fields[dockerLabels] = labels[item.ID]
+		state.add(setup.Nodes, item.ID, fields, false)
+	}
+	named, err := s.namedNetworks.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	state.networks = map[uint]string{}
+	for _, item := range named {
+		state.networks[item.ID] = item.Name
+		fields := jsonMap(item)
+		fields["node"] = nameOf(item.NodeID, nodeNames)
+		state.add(setup.Networks, item.ID, fields, false)
 	}
 	users, err := s.users.List(ctx)
 	if err != nil {
@@ -127,6 +152,14 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 		delete(out, "provider_ids")
 		return out
 	}
+	authorities, err := s.clientCerts.Authorities(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range authorities {
+		// Without its list of revoked certificates the own one would let them in.
+		state.add(setup.ClientAuthorities, item.ID, jsonMap(item), !item.Uploaded || !time.Now().Before(item.ExpiresAt))
+	}
 	providers, err := s.dnsProviders.List(ctx)
 	if err != nil {
 		return nil, err
@@ -192,21 +225,25 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 	if err != nil {
 		return nil, err
 	}
+	links, err := s.containerLinks(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, item := range services {
-		fields := jsonMap(item)
+		fields, link := jsonMap(item), links[item.ID]
 		groups := make([]uint, 0, len(item.ServiceGroups))
 		for _, group := range item.ServiceGroups {
 			groups = append(groups, group.ID)
 		}
 		fields["domain"] = item.Domain.Name
-		fields["node"] = nameOf(item.NodeID, nodeNames)
+		s.addServiceFields(fields, item, link, nodeNames)
 		fields["service_groups"] = namesOf(groups, serviceGroupNames)
 		fields["access_policy"] = policy(domain.AccessPolicy{
 			AccessMode: item.AccessMode, AllowedRoles: item.AllowedRoles,
 			AllowedGroups: item.AllowedGroups, AllowedServiceGroups: item.AllowedServiceGroups, AllowedUsers: item.AllowedUsers,
 		})
 		fields["access_method_config"] = methodConfig(item.AccessMethod, item.AccessMethodConfig)
-		state.add(setup.Services, item.ID, fields, false)
+		state.add(setup.Services, item.ID, fields, link != nil && link.ByLabel)
 		state.hosts = append(state.hosts, domain.ServiceHost(item))
 	}
 	ports, err := s.portForwards.List(ctx)
@@ -218,6 +255,19 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 		fields["node"] = nameOf(item.NodeID, nodeNames)
 		state.add(setup.Ports, item.ID, fields, false)
 	}
+	webhooks, err := s.auditWebhooks.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range webhooks {
+		fields := jsonMap(item)
+		// The addresses of chat programs work like a password.
+		fields["url"] = plainSecret(item.URL)
+		if item.Format == "generic" && item.SecretEncrypted != "" {
+			fields["secret"] = plainSecret(item.SecretEncrypted)
+		}
+		state.add(setup.Webhooks, item.ID, fields, false)
+	}
 	return state, nil
 }
 
@@ -228,6 +278,7 @@ func (st *setupState) add(section string, id uint, all map[string]any, foreign b
 			item.fields[field.name] = value
 		}
 	}
+	nameNetworks(item.fields, st.networks)
 	st.items[section] = append(st.items[section], item)
 }
 

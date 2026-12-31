@@ -57,6 +57,18 @@ func (s *Server) setupApplied(ctx context.Context, run *setupRun) {
 			"name": change.Name, "fields": change.Fields, "file": run.opts.File,
 		})
 	}
+	for _, change := range run.result.Changes {
+		at := slices.IndexFunc(change.Fields, func(field SetupFieldChange) bool { return field.Name == dockerLabels })
+		if change.Section != setup.Nodes || at < 0 {
+			continue
+		}
+		if err := s.useLabels(ctx, change.ID, change.Fields[at].To == "on"); err != nil {
+			s.logger.Warn("setup: the services of containers could not be refreshed", "node_id", change.ID, "error", err)
+		}
+	}
+	if touched[setup.Networks] {
+		s.refreshNetworks(ctx)
+	}
 	s.setupCertificates(ctx, run.result.Changes)
 	s.setupPeople(ctx, run)
 	// The devices of a person end with the person.
