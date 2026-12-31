@@ -2,18 +2,14 @@
 
 import { useState } from "react";
 
+import { NetworkFields } from "@/components/access/network-fields";
 import { Form, Segments, Switch, TextArea, TextField } from "@/components/ui/field";
-import { Select, TagsField } from "@/components/ui/select";
-import { parseSource, type TagParseResult } from "@/lib/access-rules";
+import { Select } from "@/components/ui/select";
 import type { DNSProvider, Domain, DomainPayload } from "@/lib/types";
 
 export type DomainRequest = DomainPayload & { dns_provider_id?: number };
 
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
-
-function parseAddress(raw: string): TagParseResult {
-  return raw.trim().startsWith("!") ? { error: `${raw.trim()} is not an IP address or CIDR range` } : parseSource(raw);
-}
 
 function hostnameError(name: string, taken: string[]) {
   if (name.startsWith("*")) return "Enter the domain without *. and add a wildcard certificate for it";
@@ -105,19 +101,11 @@ export function DomainForm({
           error={checked && errors.provider}
         />
       ) : null}
-      <TagsField
-        label="Allowed networks"
-        placeholder="Any, or 192.168.1.0/24"
-        values={draft.ip_allowlist}
-        onChange={(ip_allowlist) => update({ ip_allowlist })}
-        parse={parseAddress}
-      />
-      <TagsField
-        label="Blocked networks"
-        placeholder="None"
-        values={draft.ip_blocklist}
-        onChange={(ip_blocklist) => update({ ip_blocklist })}
-        parse={parseAddress}
+      <NetworkFields
+        allowed={draft.ip_allowlist}
+        blocked={draft.ip_blocklist}
+        onAllowed={(ip_allowlist) => update({ ip_allowlist })}
+        onBlocked={(ip_blocklist) => update({ ip_blocklist })}
       />
       <TextField label="Provider" value={draft.provider} onChange={(provider) => update({ provider })} maxLength={255} />
       <TextArea label="Notes" rows={3} value={draft.notes} onChange={(notes) => update({ notes })} />

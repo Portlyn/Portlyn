@@ -1,21 +1,15 @@
 "use client";
 
+import { NetworkFields } from "@/components/access/network-fields";
 import { OperatorField } from "@/components/access/operator-field";
 import { useCountryDatabase } from "@/components/access/use-country-database";
 import { Button } from "@/components/ui/button";
-import { MultiSelect, TagsField } from "@/components/ui/select";
+import { MultiSelect } from "@/components/ui/select";
 import { Status } from "@/components/ui/status";
-import { parseSource, type TagParseResult } from "@/lib/access-rules";
-import { apiFetch } from "@/lib/api";
 import { countryOptions } from "@/lib/countries";
 import { databaseState } from "@/lib/country-database";
 import { hasPlaceRules, type Limits } from "@/lib/limits";
-import { useResource } from "@/lib/use-resource";
 import styles from "./access.module.css";
-
-function parseAddress(raw: string): TagParseResult {
-  return raw.trim().startsWith("!") ? { error: `${raw.trim()} is not an IP address or CIDR range` } : parseSource(raw);
-}
 
 interface LimitProps {
   limits: Limits;
@@ -24,29 +18,13 @@ interface LimitProps {
 
 /** The address, country and operator lists that services and ports share. */
 export function AccessLimits({ limits, onChange }: LimitProps) {
-  const here = useResource(() => apiFetch<{ network?: string }>("/api/v1/geo/lookup"), "").data?.network;
   return (
     <>
-      <TagsField
-        label="Allowed networks"
-        placeholder="Any, or 192.168.1.0/24"
-        values={limits.allowedIPs}
-        onChange={(allowedIPs) => onChange({ allowedIPs })}
-        parse={parseAddress}
-        action={
-          here && !limits.allowedIPs.includes(here) ? (
-            <Button variant="link" className={styles.here} onClick={() => onChange({ allowedIPs: [...limits.allowedIPs, here] })}>
-              This network ({here})
-            </Button>
-          ) : null
-        }
-      />
-      <TagsField
-        label="Blocked networks"
-        placeholder="None"
-        values={limits.blockedIPs}
-        onChange={(blockedIPs) => onChange({ blockedIPs })}
-        parse={parseAddress}
+      <NetworkFields
+        allowed={limits.allowedIPs}
+        blocked={limits.blockedIPs}
+        onAllowed={(allowedIPs) => onChange({ allowedIPs })}
+        onBlocked={(blockedIPs) => onChange({ blockedIPs })}
       />
       <PlaceLimits limits={limits} onChange={onChange} />
     </>
