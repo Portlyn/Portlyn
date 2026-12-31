@@ -32,7 +32,7 @@ func (s *Server) handleUpdateAuthSettings(w stdhttp.ResponseWriter, r *stdhttp.R
 	}
 
 	if req.FrontendBaseURL != nil {
-		item.FrontendBaseURL = strings.TrimSpace(*req.FrontendBaseURL)
+		s.moveDashboard(r, item, strings.TrimSpace(*req.FrontendBaseURL))
 	}
 	enablingUpdateCheck := false
 	if req.UpdateCheckEnabled != nil {
@@ -203,6 +203,7 @@ func (s *Server) handleUpdateAuthSettings(w stdhttp.ResponseWriter, r *stdhttp.R
 		return
 	}
 
+	s.ApplyDashboardAddress(context.WithoutCancel(r.Context()))
 	if enablingUpdateCheck && s.updates != nil {
 		go s.updates.CheckNow(context.WithoutCancel(r.Context()))
 	}
@@ -346,7 +347,7 @@ func (s *Server) validateAuthSettings(item *domain.AppSettings) string {
 			return "enabled oidc requires issuer url, client id, client secret and redirect url"
 		}
 		if strings.Contains(strings.ToLower(item.OIDCRedirectURL), "/api/") {
-			return "oidc redirect url points at an API path; use the dashboard callback instead, e.g. " + oidcCallbackSuggestion(s.cfg.FrontendBaseURL)
+			return "oidc redirect url points at an API path; use the dashboard callback instead, e.g. " + oidcCallbackSuggestion(s.dashboardURL())
 		}
 		if !s.cfg.AllowInsecureDevMode {
 			if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(item.OIDCIssuerURL)), "https://") {

@@ -83,6 +83,7 @@ type Server struct {
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
 	monitoring       *store.MonitorStore
+	dashboard        dashboardAddress
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -461,6 +462,7 @@ func (s *Server) handleMe(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		writeErrorRequest(w, r, stdhttp.StatusUnauthorized, "unauthorized", "missing auth context")
 		return
 	}
+	s.closeTemporaryHost(r, user)
 	dismissed := false
 	if session, ok := auth.SessionFromContext(r.Context()); ok && session != nil {
 		dismissed = session.BootstrapDismissed

@@ -40,6 +40,7 @@ const (
 	LoginTokenScopeAccountLogin = "account_login"
 	LoginTokenScopeRouteAccess  = "route_access"
 	LoginTokenScopeMagicLink    = "magic_link"
+	LoginTokenScopeRescue       = "rescue"
 )
 
 const (
@@ -653,6 +654,7 @@ type AppSettings struct {
 	CrowdSecPollIntervalSecs  int             `gorm:"not null;default:60" json:"crowdsec_poll_interval_secs"`
 	UpdateCheckDisabled       bool            `gorm:"not null;default:false" json:"update_check_disabled"`
 	AlertEmails               JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"alert_emails"`
+	DashboardTemporaryHost    string          `gorm:"size:255;not null;default:''" json:"-"`
 	CreatedAt                 time.Time       `json:"created_at"`
 	UpdatedAt                 time.Time       `json:"updated_at"`
 }
