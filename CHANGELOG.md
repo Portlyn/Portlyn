@@ -89,6 +89,7 @@ API:
   certificate answer 202 and do not wait.
 - `PUT` on a service resets everything it does not name, also the new fields for
   targets, network operators and people.
+- Names with control characters or only spaces are refused with 400.
 
 ### Added
 
@@ -96,7 +97,8 @@ Dashboard:
 
 - A new dashboard with an overview, a search for everything, light and dark, and
   every page on a phone.
-- A start page for everybody with an account, with their own apps.
+- A start page for everybody with an account, with their own apps and the game
+  servers you put there. It can be installed on a phone.
 - Setup in the browser. A new hub needs one container and no variables, it
   prints a link to its log.
 - `portlyn rescue` prints a link that lets a locked out admin back in.
@@ -153,6 +155,14 @@ Running it:
 
 - People stay signed in while they use Portlyn, on the dashboard and on
   services, for up to 30 days without a visit.
+- Taking away access ends running downloads, WebSockets and terminals within
+  seconds.
+- Several hubs on one database follow each other within about a second, also
+  without Redis. Redis is still needed for shared rate limits and for passkeys
+  across hubs.
+- Deleting a domain also deletes the certificates that the hub requested for it.
+- The overview says when a proxy or a container network hides the addresses of
+  visitors.
 - Tunnel settings apply without a restart.
 - The packet size in the tunnel is 1380 instead of 1420.
 - The hub tells nodes about changes at once.
