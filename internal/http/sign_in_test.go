@@ -261,7 +261,7 @@ func TestAppsOfAViewer(t *testing.T) {
 func TestPINHandoverKeepsThePort(t *testing.T) {
 	server, cleanup := newIntegrationServer(t, func(cfg *config.Config) { cfg.FrontendBaseURL = "http://localhost:8443" })
 	defer cleanup()
-	pin, err := auth.HashPassword("4711")
+	pin, err := cheapHash("4711")
 	if err != nil {
 		t.Fatal(err)
 	}
