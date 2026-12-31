@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { maySkipFactor, stepsFor } from "@/components/setup/steps";
-import type { User } from "@/lib/types";
+import { knownDomain, maySkipFactor, stepsFor } from "@/components/setup/steps";
+import type { Domain, User } from "@/lib/types";
 
 const user = (values: Partial<User>) => ({ role: "viewer", must_change_password: false, mfa_enabled: false, ...values }) as User;
 
@@ -21,5 +21,16 @@ describe("first setup", () => {
     expect(maySkipFactor(user({ role: "admin", mfa_required_for_role: true }))).toBe(false);
     expect(maySkipFactor(user({ role: "admin", mfa_required_for_role: false }))).toBe(true);
     expect(maySkipFactor(user({}))).toBe(true);
+  });
+});
+
+describe("domain of the installation", () => {
+  const domains = ["example.org", "portlyn.example.com"].map((name, id) => ({ id, name }) as Domain);
+
+  it("is the one of the dashboard", () => {
+    expect(knownDomain(domains, "https://Portlyn.example.com")?.name).toBe("portlyn.example.com");
+    expect(knownDomain(domains, "http://localhost")).toBeNull();
+    expect(knownDomain([domains[0]], "http://localhost")?.name).toBe("example.org");
+    expect(knownDomain([], "nonsense")).toBeNull();
   });
 });
