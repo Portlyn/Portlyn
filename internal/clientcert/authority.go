@@ -82,7 +82,7 @@ func ParseAuthority(certificatePEM, keyPEM string, now time.Time) (*domain.Clien
 	if name == "" {
 		name = certs[0].Subject.String()
 	}
-	return &domain.ClientAuthority{Name: name, CertificatePEM: canonical.String(), ExpiresAt: certs[0].NotAfter.UTC(), Uploaded: true}, nil
+	return &domain.ClientAuthority{Name: shorten(name), CertificatePEM: canonical.String(), ExpiresAt: certs[0].NotAfter.UTC(), Uploaded: true}, nil
 }
 
 func parseCertificates(value string) ([]*x509.Certificate, error) {

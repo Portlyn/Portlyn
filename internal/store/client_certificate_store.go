@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -15,6 +16,8 @@ import (
 type ClientCertificateStore struct {
 	db      *gorm.DB
 	secrets [][]byte
+	// Signing is held while the first authority is made, so that there is only one.
+	Signing sync.Mutex
 }
 
 func NewClientCertificateStore(db *gorm.DB, secrets []string) *ClientCertificateStore {

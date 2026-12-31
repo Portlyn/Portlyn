@@ -134,10 +134,16 @@ func (c *Checker) remember(ctx context.Context, peer []*x509.Certificate) (*doma
 }
 
 func nameOf(cert *x509.Certificate) string {
-	name := strings.ToValidUTF8(cert.Subject.CommonName, "")
+	name := shorten(cert.Subject.CommonName)
 	if name == "" {
 		name = "Certificate " + cert.SerialNumber.Text(16)
 	}
+	return name
+}
+
+// shorten makes a name from a certificate fit for the database.
+func shorten(name string) string {
+	name = strings.ReplaceAll(strings.ToValidUTF8(name, ""), "\x00", "")
 	if letters := []rune(name); len(letters) > 100 {
 		name = string(letters[:100])
 	}

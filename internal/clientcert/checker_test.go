@@ -224,3 +224,14 @@ func TestChangedSignatureStaysRevoked(t *testing.T) {
 		t.Fatalf("a revoked certificate with another signature: %q", got)
 	}
 }
+
+func TestLongNameOfAnAuthority(t *testing.T) {
+	made, _, err := NewAuthority(strings.Repeat("\u00fc", 300), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploaded, err := ParseAuthority(made.CertificatePEM, "", time.Now())
+	if err != nil || len([]rune(uploaded.Name)) > 100 {
+		t.Fatalf("%d letters, %v", len([]rune(uploaded.Name)), err)
+	}
+}

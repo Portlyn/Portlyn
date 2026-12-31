@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,5 +109,35 @@ func TestClientCertDemandIsKeptUnlessChanged(t *testing.T) {
 		if err := validate.Struct(accessMethodConfigRequest{ClientCert: value}); (err == nil) != ok {
 			t.Errorf("%v: %v", value, err)
 		}
+	}
+}
+
+func TestFirstCertificatesShareOneAuthority(t *testing.T) {
+	server, cleanup := newIntegrationServer(t)
+	defer cleanup()
+	admin := loginAsAdmin(t, server, "admin@example.com", "StrongPass123!")
+	create := func(name string) int {
+		raw, _ := json.Marshal(map[string]string{"name": name})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/client-certificates", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+admin)
+		rec := httptest.NewRecorder()
+		server.Router().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	var wait sync.WaitGroup
+	for range 5 {
+		wait.Go(func() {
+			if code := create("phone"); code != http.StatusCreated {
+				t.Errorf("got %d", code)
+			}
+		})
+	}
+	wait.Wait()
+	if items, err := server.clientCerts.Authorities(t.Context()); err != nil || len(items) != 1 {
+		t.Fatalf("%d authorities, %v", len(items), err)
+	}
+	if code := create("a\x00b"); code != http.StatusBadRequest {
+		t.Fatalf("a name that PostgreSQL cannot store: %d", code)
 	}
 }

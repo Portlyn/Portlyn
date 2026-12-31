@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"portlyn/internal/clientcert"
 	"portlyn/internal/domain"
@@ -112,8 +113,8 @@ func (s *Server) handleCreateClientCertificate(w stdhttp.ResponseWriter, r *stdh
 	}
 	ctx, now := r.Context(), time.Now().UTC()
 	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		writeError(w, stdhttp.StatusBadRequest, "invalid_name", "a name is needed")
+	if name == "" || strings.ContainsFunc(name, unicode.IsControl) {
+		writeError(w, stdhttp.StatusBadRequest, "invalid_name", "a name is needed, without control characters")
 		return
 	}
 	email := ""
@@ -163,6 +164,8 @@ func (s *Server) handleCreateClientCertificate(w stdhttp.ResponseWriter, r *stdh
 // signingClientAuthority takes the newest authority with a key and makes one on
 // first use.
 func (s *Server) signingClientAuthority(ctx context.Context, now time.Time) (domain.ClientAuthority, string, error) {
+	s.clientCerts.Signing.Lock()
+	defer s.clientCerts.Signing.Unlock()
 	authorities, err := s.clientCerts.Authorities(ctx)
 	if err != nil {
 		return domain.ClientAuthority{}, "", err
