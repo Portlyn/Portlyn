@@ -14,17 +14,21 @@ func PrintLink(out io.Writer, listen, code string) {
 }
 
 func printLink(out io.Writer, host, listen, code string) {
-	address := host
-	if addr, err := netip.ParseAddr(host); err == nil && addr.Is6() {
-		address = "[" + host + "]"
-	}
-	if _, port, err := net.SplitHostPort(listen); err == nil && port != "80" {
-		address = net.JoinHostPort(host, port)
-	}
-	fmt.Fprintf(out, "\n  Portlyn has no account yet. Open this link to set it up:\n\n  http://%s/setup?code=%s\n\n", address, code)
+	fmt.Fprintf(out, "\n  Portlyn has no account yet. Open this link to set it up:\n\n  %s/setup?code=%s\n\n", HTTPAddress(host, listen), code)
 	if addr, err := netip.ParseAddr(host); err != nil || addr.IsPrivate() || addr.IsLoopback() {
 		fmt.Fprintf(out, "  If it does not open, put the address of your server in place of %s.\n\n", host)
 	}
+}
+
+// HTTPAddress is where a browser finds a host that listens without HTTPS.
+func HTTPAddress(host, listen string) string {
+	if _, port, err := net.SplitHostPort(listen); err == nil && port != "80" {
+		return "http://" + net.JoinHostPort(host, port)
+	}
+	if addr, err := netip.ParseAddr(host); err == nil && addr.Is6() {
+		host = "[" + host + "]"
+	}
+	return "http://" + host
 }
 
 // ownHost is the address that other machines most likely reach this one with. In

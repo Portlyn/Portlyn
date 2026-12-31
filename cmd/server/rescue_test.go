@@ -12,7 +12,7 @@ import (
 )
 
 func TestRescueCommand(t *testing.T) {
-	cfg := config.Config{DatabaseDriver: "sqlite", DatabasePath: filepath.Join(t.TempDir(), "portlyn.db"), FrontendBaseURL: "http://localhost", FrontendBaseURLDefault: true, AuditHMACSecret: "0123456789abcdef0123456789abcdef"}
+	cfg := config.Config{DatabaseDriver: "sqlite", DatabasePath: filepath.Join(t.TempDir(), "portlyn.db"), FrontendBaseURL: "http://localhost", FrontendBaseURLDefault: true, AuditHMACSecret: "0123456789abcdef0123456789abcdef", ProxyHTTPAddr: ":8000"}
 	db, err := store.NewDatabase(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestRescueCommand(t *testing.T) {
 	add("viewer@example.com", domain.RoleViewer)
 	add("admin@example.com", domain.RoleAdmin)
 	printed, err := run("")
-	if err != nil || !strings.Contains(printed, "admin@example.com") || !strings.Contains(printed, "https://portlyn.example.com/rescue#") || !strings.Contains(printed, "http://203.0.113.9/rescue#") {
+	if err != nil || !strings.Contains(printed, "admin@example.com") || !strings.Contains(printed, "https://portlyn.example.com/rescue#") || !strings.Contains(printed, "http://203.0.113.9:8000/rescue#") {
 		t.Fatalf("%s %v", printed, err)
 	}
 	if _, err := run("viewer@example.com"); err == nil {

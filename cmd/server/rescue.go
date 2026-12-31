@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"strings"
 
@@ -16,6 +15,7 @@ import (
 	"portlyn/internal/auth"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
+	"portlyn/internal/setup"
 	"portlyn/internal/store"
 )
 
@@ -49,7 +49,7 @@ func rescue(ctx context.Context, out io.Writer, cfg config.Config, db *gorm.DB, 
 	useStoredAddress(ctx, &cfg, settings)
 	addresses := []string{cfg.FrontendBaseURL}
 	if stored, err := settings.Get(ctx); err == nil && stored.DashboardTemporaryHost != "" {
-		addresses = append(addresses, "http://"+urlHost(stored.DashboardTemporaryHost))
+		addresses = append(addresses, setup.HTTPAddress(stored.DashboardTemporaryHost, cfg.ProxyHTTPAddr))
 	}
 
 	token, err := auth.NewRescueToken(ctx, store.NewLoginTokenStore(db), admin)
@@ -94,11 +94,4 @@ func adminToRescue(ctx context.Context, users *store.UserStore, email string) (*
 	default:
 		return nil, errors.New("there is no admin")
 	}
-}
-
-func urlHost(host string) string {
-	if addr, err := netip.ParseAddr(host); err == nil && addr.Is6() {
-		return "[" + host + "]"
-	}
-	return host
 }
