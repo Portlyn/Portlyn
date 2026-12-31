@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/proxy"
 	"portlyn/internal/store"
 )
 
@@ -39,6 +40,14 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		return
 	}
 	name := normalizeHostname(req.Name)
+	allowlist, blocklist := normalizeStringList(req.IPAllowlist), normalizeStringList(req.IPBlocklist)
+	if !s.resolveNetworks(w, r, allowlist, blocklist) {
+		return
+	}
+	if err := proxy.ValidateService(domain.Service{IPAllowlist: allowlist, IPBlocklist: blocklist}); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
 	existing, err := s.domains.GetByName(r.Context(), name)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.internalError(w, err)
@@ -54,8 +63,8 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		existing.Type = req.Type
 		existing.Provider = req.Provider
 		existing.Notes = req.Notes
-		existing.IPAllowlist = normalizeStringList(req.IPAllowlist)
-		existing.IPBlocklist = normalizeStringList(req.IPBlocklist)
+		existing.IPAllowlist = allowlist
+		existing.IPBlocklist = blocklist
 		if err := s.domains.Update(r.Context(), existing); err != nil {
 			s.internalError(w, err)
 			return
@@ -74,8 +83,8 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		Type:        req.Type,
 		Provider:    req.Provider,
 		Notes:       req.Notes,
-		IPAllowlist: normalizeStringList(req.IPAllowlist),
-		IPBlocklist: normalizeStringList(req.IPBlocklist),
+		IPAllowlist: allowlist,
+		IPBlocklist: blocklist,
 	}
 	if err := s.domains.Create(r.Context(), item); err != nil {
 		s.internalError(w, err)

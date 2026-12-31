@@ -84,6 +84,8 @@ func TestNamedNetworksCanBeUsedInEveryList(t *testing.T) {
 		{"POST", "/services", `{` + serviceBody + `,"ip_allowlist":["network:office"],"access_rules":[{"action":"deny","sources":["!network:Office"]}]}`, 201, &service},
 		{"POST", "/service-groups", `{"name":"family","default_access_policy":{"access_mode":"public"},"access_rules":[{"action":"allow","sources":["network:1"],"methods":["get"]}]}`, 201, &group},
 		{"POST", "/port-forwards", `{"name":"game","protocol":"tcp","listen_port":25565,"target_host":"10.0.0.5","ip_blocklist":["network:Office"]}`, 201, &port},
+		{"PUT", "/domains", `{"name":"example.org","type":"root","ip_blocklist":["network:Office"]}`, 201, &zone},
+		{"PUT", "/domains", `{"name":"example.org","type":"root","ip_allowlist":["network:Office"]}`, 200, &zone},
 		{"PATCH", "/domains/1", `{"ip_allowlist":["network:Office"]}`, 200, &zone},
 	} {
 		if status := api.call(call.method, call.path, call.body, call.out); status != call.status {
@@ -98,13 +100,16 @@ func TestNamedNetworksCanBeUsedInEveryList(t *testing.T) {
 	}
 
 	var problem errorEnvelope
-	if status := api.call("DELETE", "/networks/1", "", &problem); status != 409 || problem.Error.Message != "still in use by photos, game, example.com, family" {
+	if status := api.call("DELETE", "/networks/1", "", &problem); status != 409 || problem.Error.Message != "still in use by photos, game, example.com, example.org, family" {
 		t.Fatalf("delete while in use: %d %s", status, problem.Error.Message)
 	}
 	if status := api.call("PATCH", "/services/1", `{"ip_allowlist":["network:Holiday"]}`, &problem); status != 400 || !strings.Contains(problem.Error.Message, "Holiday") {
 		t.Fatalf("unknown network: %d %s", status, problem.Error.Message)
 	}
 
+	if status := api.call("PUT", "/domains", `{"name":"example.org","type":"root","ip_allowlist":["10.0.0.300"]}`, &problem); status != 400 {
+		t.Fatalf("broken address through PUT: %d", status)
+	}
 	if status := api.call("PATCH", "/networks/1", `{"name":"Work","kind":"addresses","addresses":["198.51.100.4"]}`, &office); status != 200 {
 		t.Fatalf("rename: %d", status)
 	}
