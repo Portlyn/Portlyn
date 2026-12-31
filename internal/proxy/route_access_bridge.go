@@ -28,34 +28,32 @@ func (m *Manager) handleRouteAccessBridge(w http.ResponseWriter, r *http.Request
 		writeProxyError(w, http.StatusUnauthorized, "invalid_token", "route access bridge token already used")
 		return true
 	}
-	if err := m.auth.SetRouteAccessCookie(w, claims.ServiceID, claims.Method, claims.Email); err != nil {
+	if err := m.auth.SetRouteAccessCookie(w, claims.RouteGrant); err != nil {
 		writeProxyError(w, http.StatusInternalServerError, "cookie_error", "could not establish route access")
 		return true
 	}
-	target := sanitizeReturnPath(claims.ReturnTo, r.Host, m.forwardedProto(r))
-	if target == "" {
-		target = "/"
-	}
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	http.Redirect(w, r, target, http.StatusFound)
+	redirectToReturnPath(w, r, claims.ReturnTo)
 	return true
 }
 
-func sanitizeReturnPath(returnTo, host, scheme string) string {
-	value := strings.TrimSpace(returnTo)
-	if value == "" {
-		return ""
+func redirectToReturnPath(w http.ResponseWriter, r *http.Request, returnTo string) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Location", returnPath(returnTo, r.Host))
+	w.WriteHeader(http.StatusFound)
+}
+
+// returnPath drops the host, so the redirect cannot leave the one it is sent from.
+func returnPath(returnTo, host string) string {
+	parsed, err := url.Parse(strings.TrimSpace(returnTo))
+	if err != nil || parsed.Opaque != "" || (parsed.Host != "" && normalizeHost(parsed.Host) != normalizeHost(host)) {
+		return "/"
 	}
-	parsed, err := url.Parse(value)
-	if err != nil {
-		return ""
+	target := "/" + strings.TrimLeft(parsed.EscapedPath(), "/")
+	if parsed.RawQuery != "" {
+		target += "?" + parsed.RawQuery
 	}
-	if parsed.Scheme == "" && parsed.Host == "" {
-		return parsed.RequestURI()
+	if fragment := parsed.EscapedFragment(); fragment != "" {
+		target += "#" + fragment
 	}
-	if normalizeHost(parsed.Host) != normalizeHost(host) {
-		return ""
-	}
-	parsed.Scheme = scheme
-	return parsed.String()
+	return target
 }

@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"portlyn/internal/auth"
 )
 
 const sharedLinkMethod = "magic_link"
@@ -47,7 +49,7 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 		writeVisitorPage(w, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
 		return true
 	}
-	if err := m.auth.SetRouteAccessCookie(w, route.ServiceID, sharedLinkMethod, ""); err != nil {
+	if err := m.auth.SetRouteAccessCookie(w, auth.RouteGrant{ServiceID: route.ServiceID, Method: sharedLinkMethod}); err != nil {
 		writeProxyError(w, http.StatusInternalServerError, "cookie_error", "could not establish route access")
 		return true
 	}

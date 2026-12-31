@@ -634,6 +634,11 @@ func (s *Service) getCachedAuthResult(ctx context.Context, tokenString string) (
 
 	s.cacheMu.RLock()
 	cached, ok := s.authCache[tokenKey]
+		// A missing entry can mean that another hub removed it, the local copy
+		// would bring back what was taken away.
+		if err == nil {
+			return nil, nil, false
+		}
 	s.cacheMu.RUnlock()
 	if !ok || now.After(cached.expiresAt) {
 		if ok {

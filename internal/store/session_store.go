@@ -112,6 +112,19 @@ func (s *SessionStore) Touch(ctx context.Context, id uint, at time.Time) error {
 	return nil
 }
 
+func (s *SessionStore) Extend(ctx context.Context, id uint, at, expiresAt time.Time) error {
+	result := s.db.WithContext(ctx).Model(&domain.Session{}).
+		Where("id = ? AND revoked_at IS NULL", id).
+		Updates(map[string]any{"last_seen_at": at, "expires_at": expiresAt})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *SessionStore) MarkBootstrapDismissed(ctx context.Context, id uint, now time.Time) error {
 	result := s.db.WithContext(ctx).Model(&domain.Session{}).Where("id = ?", id).Updates(map[string]any{
 		"bootstrap_dismissed": true,
