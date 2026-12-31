@@ -48,7 +48,7 @@ export function TunnelArea({
   return (
     <>
       {settings.enabled && settings.error ? <Notice>The tunnel is not running, {settings.error}.</Notice> : null}
-      <AreaPanel title="Tunnel for nodes" busy={busy} onSave={submit}>
+      <AreaPanel title="Tunnel" busy={busy} onSave={submit}>
         <Switch
           label="Connect nodes through a WireGuard tunnel"
           checked={form.enabled}

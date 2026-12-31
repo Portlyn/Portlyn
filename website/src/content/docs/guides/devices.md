@@ -20,7 +20,7 @@ A deactivated person or a blocked or removed device loses access at once. A devi
 
 ## Let people add their own
 
-Turn on "People can add their own devices" under Settings, Tunnel for nodes, and set how many. People find them under Account and security. Their devices reach the services and no network until an admin allows more.
+Turn on "People can add their own devices" under Settings, Tunnel, and set how many. People find them under Account and security. Their devices reach the services and no network until an admin allows more.
 
 ## Names
 

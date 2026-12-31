@@ -1,6 +1,6 @@
 ---
 title: Maintenance, redirects and headers
-description: What visitors get while a service is off, how to send them elsewhere, and the settings under More.
+description: What visitors get while a service is off, how to send them elsewhere, and the settings under Options.
 ---
 
 ## Paused and under maintenance
