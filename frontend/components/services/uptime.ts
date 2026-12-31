@@ -1,3 +1,5 @@
+import { LOCALE } from "@/lib/format";
+
 export interface UptimeHour {
   /** Hours since 1970-01-01 UTC. */
   hour: number;
@@ -38,7 +40,7 @@ export function uptimeShare(items: Array<{ checks: number; failures: number }>) 
   if (checks === 0) return null;
   if (failures === 0) return "100%";
   const share = Math.floor(((checks - failures) / checks) * 10_000) / 100;
-  return `${share.toLocaleString("de-DE", { maximumFractionDigits: 2 })}%`;
+  return `${share.toLocaleString(LOCALE, { maximumFractionDigits: 2 })}%`;
 }
 
 /** Average answer time over the last day in milliseconds. */

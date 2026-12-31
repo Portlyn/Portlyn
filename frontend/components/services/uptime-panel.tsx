@@ -6,10 +6,11 @@ import { Panel, PanelHead } from "@/components/ui/panel";
 import { apiFetch } from "@/lib/api";
 import { cx } from "@/lib/cx";
 import { useResource } from "@/lib/use-resource";
+import { LOCALE } from "@/lib/format";
 import { answerTime, type UptimeHour, uptimeDays, uptimeShare } from "./uptime";
 import styles from "./uptime.module.css";
 
-const dayName = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
+const dayName = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
 
 export function UptimePanel({ serviceID }: { serviceID: number }) {
   const { data } = useResource(

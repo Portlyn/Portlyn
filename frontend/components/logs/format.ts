@@ -1,6 +1,8 @@
-const clock = new Intl.DateTimeFormat("de-DE", { timeStyle: "medium" });
-const day = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
-const exact = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "medium" });
+import { LOCALE } from "@/lib/format";
+
+const clock = new Intl.DateTimeFormat(LOCALE, { timeStyle: "medium" });
+const day = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
+const exact = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "medium" });
 
 export function formatClock(value: string) {
   return clock.format(new Date(value));

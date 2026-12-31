@@ -10,13 +10,13 @@ import { QrCode } from "@/components/ui/qr-code";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { apiFetch } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, LOCALE } from "@/lib/format";
 import type { Service } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { dayOf, type End, endOf, endOfNight, MAX_PEOPLE, type People, peopleOf, type SharedLink, type ShareDraft } from "./sharing";
 
 const FORM = "share-form";
-const clock = new Intl.DateTimeFormat("de-DE", { timeStyle: "short" });
+const clock = new Intl.DateTimeFormat(LOCALE, { timeStyle: "short" });
 
 const fresh: ShareDraft = { name: "", end: "tonight", date: "", people: "one", count: "5" };
 

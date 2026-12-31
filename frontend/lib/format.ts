@@ -1,3 +1,6 @@
+/** The dashboard speaks English, with the day before the month. */
+export const LOCALE = "en-GB";
+
 export function hasDate(value?: string | null): value is string {
   if (!value) {
     return false;
@@ -11,14 +14,14 @@ export function formatDateTime(value?: string | null, empty = "Never") {
     return empty;
   }
 
-  return new Intl.DateTimeFormat("de-DE", {
+  return new Intl.DateTimeFormat(LOCALE, {
     dateStyle: "medium",
     timeStyle: "short"
   }).format(new Date(value));
 }
 
 export function formatNumber(value: number, digits = 2) {
-  return new Intl.NumberFormat("de-DE", {
+  return new Intl.NumberFormat(LOCALE, {
     maximumFractionDigits: digits
   }).format(value);
 }
