@@ -46,3 +46,25 @@ func TestParseRefusesWhatItDoesNotKnow(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRefusesWhatWouldBeLostOrGrow(t *testing.T) {
+	for text, want := range map[string]string{
+		"services: []\n---\nservices: [{name: One}]\n": "only one document",
+		"services: []\n---\n---\nnodes: []\n":          "only one document",
+		"just text":                                    "consists of the sections settings, nodes",
+		"settings:\n  a: &a " + strings.Repeat("x", 1<<20) + "\n  b: [*a, *a, *a, *a, *a]\n": "aliases",
+	} {
+		if _, err := Parse([]byte(text)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%.40q: got %v, want %q", text, err, want)
+		}
+	}
+	file, err := Parse([]byte("---\nx: &x {name: One}\n---\n"))
+	if err == nil {
+		t.Fatalf("unknown section: %v", file)
+	}
+	for _, text := range []string{"", "# nothing\n", "---\ndomains: [&one {name: a.example}, {<<: *one, notes: x}]\n---\n"} {
+		if _, err := Parse([]byte(text)); err != nil {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}

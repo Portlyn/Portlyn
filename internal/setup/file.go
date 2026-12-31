@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,8 +46,8 @@ func Parse(data []byte) (*File, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("larger than %d MB", MaxBytes>>20)
 	}
-	var raw map[string]any
-	if err := yaml.Unmarshal(data, &raw); err != nil {
+	raw, err := decode(data)
+	if err != nil {
 		return nil, err
 	}
 	// Numbers and nested maps get the types they have in requests to the API.
@@ -79,6 +80,55 @@ func Parse(data []byte) (*File, error) {
 		file.Entries[name] = entries
 	}
 	return file, nil
+}
+
+func decode(data []byte) (map[string]any, error) {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var raw map[string]any
+	var wrongType *yaml.TypeError
+	if err := decoder.Decode(&raw); errors.As(err, &wrongType) {
+		return nil, fmt.Errorf("a setup consists of the sections %s, %s", Settings, strings.Join(Sections, ", "))
+	} else if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	for {
+		var more any
+		if err := decoder.Decode(&more); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, err
+		}
+		if more != nil {
+			return nil, errors.New("only one document is possible, remove the line --- between them")
+		}
+	}
+	if left := MaxBytes; !fits(raw, &left) {
+		return nil, fmt.Errorf("larger than %d MB with everything that its aliases repeat", MaxBytes>>20)
+	}
+	return raw, nil
+}
+
+// fits counts aliases as often as they are used, because they stay small in
+// memory only until the setup is written out again.
+func fits(value any, left *int) bool {
+	*left--
+	switch typed := value.(type) {
+	case string:
+		*left -= len(typed)
+	case map[string]any:
+		for key, child := range typed {
+			if *left -= len(key); !fits(child, left) {
+				return false
+			}
+		}
+	case []any:
+		for _, child := range typed {
+			if !fits(child, left) {
+				return false
+			}
+		}
+	}
+	return *left >= 0
 }
 
 // Load reads a file, or all YAML files of a folder as one setup.
