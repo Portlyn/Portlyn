@@ -40,7 +40,7 @@ export function keyScope({ methods, paths }: Pick<ServiceKey, "methods" | "paths
 export function keyExamples(service: Service, { key, paths, in_address }: Pick<ServiceKeyCreated, "key" | "paths" | "in_address">) {
   const host = serviceHostname(service);
   const path = paths.map((item) => item.replace(/\/\$$/, "")).find((item) => !item.includes("*")) ?? service.path;
-  const url = `${serviceOrigin(isWildcardHost(host) ? host.replace("*", "app") : host)}${path || "/"}`;
+  const url = `${serviceOrigin(isWildcardHost(host) ? host.replace(/^\*/, "app") : host)}${path || "/"}`;
   return {
     header: `X-Portlyn-Key: ${key}`,
     curl: `curl -H "X-Portlyn-Key: ${key}" "${url}"`,

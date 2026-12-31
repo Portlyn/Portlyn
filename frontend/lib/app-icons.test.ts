@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { findAppIcon } from "@/lib/app-icons";
 import { findAppSymbol } from "@/lib/app-symbols";
-import games from "../../internal/games/games.json";
+
+const games = JSON.parse(readFileSync(join(process.cwd(), "../internal/games/games.json"), "utf8")) as Array<{ id: string }>;
 
 describe("findAppIcon", () => {
   it("matches names, aliases, images and hostnames", () => {

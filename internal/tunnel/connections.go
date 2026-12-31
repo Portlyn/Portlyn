@@ -2,6 +2,8 @@ package tunnel
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"slices"
@@ -40,6 +42,9 @@ func (e watchedEndpoint) Accept(peer *tcpip.FullAddress) (tcpip.Endpoint, *waite
 }
 
 func (n *NetStack) ListenTCP(port int) (net.Listener, error) {
+	if port < 0 || port > math.MaxUint16 {
+		return nil, fmt.Errorf("port %d does not exist", port)
+	}
 	var queue waiter.Queue
 	endpoint, err := n.stack.NewEndpoint(tcp.ProtocolNumber, ipv4.ProtocolNumber, &queue)
 	if err == nil {
