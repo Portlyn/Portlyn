@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -114,7 +115,19 @@ func runUpdate(args []string) error {
 		return nil
 	}
 	fmt.Printf("Restarting %s ...\n", *unit)
-	if err := selfupdate.RestartSystemd(ctx, *unit); err != nil {
+	service := selfupdate.Service{Unit: *unit}
+	if err := service.Restart(ctx); errors.Is(err, selfupdate.ErrDidNotStart) {
+		if log := service.LastLog(ctx); log != "" {
+			fmt.Fprintf(os.Stderr, "\n%s\n\n", log)
+		}
+		if err := selfupdate.PutBack(exe, backup, info.Mode()); err != nil {
+			return fmt.Errorf("put the old version back: %w", err)
+		}
+		if err := service.Restart(ctx); err != nil {
+			return fmt.Errorf("%s was put back, but does not start either: %w", version, err)
+		}
+		return fmt.Errorf("%s did not start, %s is running again", rel.Tag, version)
+	} else if err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
 		fmt.Println("Restart it manually with: sudo systemctl restart " + *unit)
 		return nil

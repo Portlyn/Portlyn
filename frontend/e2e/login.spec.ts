@@ -68,6 +68,24 @@ test.describe("authentication", () => {
     await expect(mainNavigation(page)).toBeVisible();
   });
 
+  test("stays signed in when the access token runs out", async ({ page, context }) => {
+    await signInExpectingSuccess(page);
+    await context.clearCookies({ name: /^portlyn_(session|csrf)$/ });
+    await page.goto("/services");
+    await expect(page.getByRole("heading", { name: "Services" })).toBeVisible();
+    await expect(page).toHaveURL(/\/services/);
+  });
+
+  test("asks to sign in again after the session was ended elsewhere", async ({ page, context }) => {
+    await signInExpectingSuccess(page);
+    const cookies = await context.cookies();
+    const csrf = cookies.find((cookie) => cookie.name === "portlyn_csrf")?.value ?? "";
+    await context.request.post("/api/v1/sessions/revoke-all", { headers: { "X-CSRF-Token": csrf } });
+    await context.addCookies(cookies);
+    await page.goto("/services");
+    await expect(page).toHaveURL(/\/login\/?\?next=%2Fservices/, { timeout: 15_000 });
+  });
+
   test("sends an unauthenticated visitor to the login page", async ({ page }) => {
     await page.goto("/services");
     await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });

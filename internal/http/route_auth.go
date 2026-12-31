@@ -5,6 +5,7 @@ import (
 	"fmt"
 	stdhttp "net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"portlyn/internal/auth"
@@ -117,7 +118,7 @@ func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User,
 		if method != domain.AccessMethodSession && method != domain.AccessMethodOIDCOnly {
 			continue
 		}
-		if policy.AccessMode != domain.AccessModeAuthenticated && policy.AccessMode != domain.AccessModeRestricted {
+		if policy.AccessMode != domain.AccessModeAuthenticated && policy.AccessMode != domain.AccessModeRestricted && !asksToSignIn(item) {
 			continue
 		}
 		if viewerCanAccessService(user, groupIDs, item) {
@@ -125,6 +126,12 @@ func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User,
 		}
 	}
 	return false, nil
+}
+
+func asksToSignIn(item domain.Service) bool {
+	return slices.ContainsFunc(item.AccessRules, func(rule domain.AccessRule) bool {
+		return strings.EqualFold(strings.TrimSpace(rule.Action), domain.AccessRuleAuthenticate)
+	})
 }
 
 func (s *Server) handleRoutePIN(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -157,7 +164,7 @@ func (s *Server) handleRoutePIN(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		writeError(w, stdhttp.StatusUnauthorized, "invalid_pin", "invalid route pin")
 		return
 	}
-	bridgeURL, err := s.buildRouteAccessBridgeURL(r, service, domain.AccessMethodPIN, "")
+	bridgeURL, err := s.buildRouteAccessBridgeURL(r, service, auth.RouteGrant{Method: domain.AccessMethodPIN, PINFingerprint: s.auth.PINFingerprint(pinHash)})
 	if errors.Is(err, errWildcardReturnTarget) {
 		writeError(w, stdhttp.StatusBadRequest, "invalid_return_target", err.Error())
 		return
@@ -166,7 +173,6 @@ func (s *Server) handleRoutePIN(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		s.internalError(w, err)
 		return
 	}
-	_ = s.auth.SetRouteAccessCookie(w, service.ID, domain.AccessMethodPIN, "")
 	_ = s.audit.LogRequest(r.Context(), r, nil, "route_pin_succeeded", "service", &service.ID, map[string]any{"service_id": service.ID})
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"ok": true, "bridge_url": bridgeURL})
 }
@@ -187,8 +193,11 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 		writeError(w, stdhttp.StatusBadRequest, "invalid_access_method", "service is not protected by an email code")
 		return
 	}
+	if !s.enforceNodeRateLimit(w, r, fmt.Sprintf("route_email_request:%d", service.ID), s.cfg.AuthRateLimit.LoginAttempts, s.cfg.AuthRateLimit.Window) {
+		return
+	}
 	refused := validateRouteEmailDomain(req.Email, config)
-	result, err := s.auth.RequestRouteEmailCode(r.Context(), service.ID, req.Email, refused == nil, s.requestMeta(r), s.cfg.AllowInsecureDevMode && s.cfg.OTP.ResponseIncludesCode)
+	result, deliver, err := s.auth.RequestRouteEmailCode(r.Context(), service.ID, req.Email, refused == nil, s.requestMeta(r), s.cfg.AllowInsecureDevMode && s.cfg.OTP.ResponseIncludesCode)
 	if err != nil {
 		_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_request_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email})
 		if errors.Is(err, auth.ErrRateLimited) {
@@ -203,10 +212,6 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 			writeError(w, stdhttp.StatusConflict, "smtp_not_configured", "smtp is not configured for email delivery")
 			return
 		}
-		if errors.Is(err, auth.ErrSMTPDeliveryFailed) {
-			writeError(w, stdhttp.StatusBadGateway, "smtp_delivery_failed", "route access email could not be delivered")
-			return
-		}
 		s.internalError(w, err)
 		return
 	}
@@ -217,6 +222,7 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_requested", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email, "expires_at": result.ExpiresAt})
+	s.deliverCode(r, deliver, "route_email_code_request_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email})
 	writeJSON(w, stdhttp.StatusOK, result)
 }
 
@@ -258,7 +264,7 @@ func (s *Server) handleRouteVerifyEmailCode(w stdhttp.ResponseWriter, r *stdhttp
 		}
 		return
 	}
-	bridgeURL, err := s.buildRouteAccessBridgeURL(r, service, domain.AccessMethodEmailCode, req.Email)
+	bridgeURL, err := s.buildRouteAccessBridgeURL(r, service, auth.RouteGrant{Method: domain.AccessMethodEmailCode, Email: req.Email})
 	if errors.Is(err, errWildcardReturnTarget) {
 		writeError(w, stdhttp.StatusBadRequest, "invalid_return_target", err.Error())
 		return
@@ -267,14 +273,13 @@ func (s *Server) handleRouteVerifyEmailCode(w stdhttp.ResponseWriter, r *stdhttp
 		s.internalError(w, err)
 		return
 	}
-	_ = s.auth.SetRouteAccessCookie(w, service.ID, domain.AccessMethodEmailCode, req.Email)
 	_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_verified", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email})
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"ok": true, "bridge_url": bridgeURL})
 }
 
 var errWildcardReturnTarget = errors.New("login is not enabled for this subdomain")
 
-func (s *Server) buildRouteAccessBridgeURL(r *stdhttp.Request, service *domain.Service, method, email string) (string, error) {
+func (s *Server) buildRouteAccessBridgeURL(r *stdhttp.Request, service *domain.Service, grant auth.RouteGrant) (string, error) {
 	host := domain.ServiceHost(*service)
 	if strings.TrimSpace(host) == "" {
 		return "", fmt.Errorf("service has no host")
@@ -290,12 +295,14 @@ func (s *Server) buildRouteAccessBridgeURL(r *stdhttp.Request, service *domain.S
 		}
 		host = strings.ToLower(parsed.Hostname())
 	}
-	token, err := s.auth.IssueRouteAccessBridgeToken(service.ID, host, method, email, returnTo)
+	grant.ServiceID = service.ID
+	token, err := s.auth.IssueRouteAccessBridgeToken(grant, host, returnTo)
 	if err != nil {
 		return "", err
 	}
+	// Only a hub that is used without HTTPS altogether hands over without it.
 	scheme := "https"
-	if s.cfg.AllowInsecureDevMode {
+	if s.cfg.AllowInsecureDevMode || (!s.requestSecure(r) && strings.HasPrefix(s.cfg.FrontendBaseURL, "http://")) {
 		scheme = "http"
 	}
 	values := url.Values{}
@@ -303,7 +310,21 @@ func (s *Server) buildRouteAccessBridgeURL(r *stdhttp.Request, service *domain.S
 	if returnTo != "" {
 		values.Set("returnTo", returnTo)
 	}
-	return scheme + "://" + host + "/_portlyn/route-access?" + values.Encode(), nil
+	return scheme + "://" + host + s.sharedPort(returnTo) + "/_portlyn/route-access?" + values.Encode(), nil
+}
+
+// sharedPort keeps the port of the address when the dashboard is on it as well.
+// Behind a port mapping the hub serves everything on one unusual port.
+func (s *Server) sharedPort(address string) string {
+	visited, err := url.Parse(address)
+	if err != nil || visited.Port() == "" {
+		return ""
+	}
+	dashboard, err := url.Parse(s.cfg.FrontendBaseURL)
+	if err != nil || dashboard.Port() != visited.Port() {
+		return ""
+	}
+	return ":" + visited.Port()
 }
 
 func buildRouteAuthServiceResponse(service domain.Service) routeAuthServiceResponse {

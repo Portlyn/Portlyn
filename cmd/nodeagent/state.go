@@ -19,10 +19,20 @@ type agentState struct {
 	AllowedIPs      []string `json:"allowed_ips"`
 	Subnets         []string `json:"subnets"`
 	Keepalive       int      `json:"keepalive"`
+
+	// TokenHash belongs to the last enrollment token this machine tried. States
+	// written before 1.8 do not have it.
+	TokenHash string `json:"token_hash,omitempty"`
+	// Removed is set once the node was deleted on the hub.
+	Removed bool `json:"removed,omitempty"`
+}
+
+func (s *agentState) enrolled() bool {
+	return s.NodeID > 0 && s.HeartbeatToken != ""
 }
 
 func (s *agentState) provisioned() bool {
-	return s != nil && s.NodeID > 0 && s.HeartbeatToken != "" && s.WGPrivateKey != "" && s.TunnelIP != "" && s.ServerPublicKey != "" && s.ServerEndpoint != ""
+	return s.enrolled() && s.WGPrivateKey != "" && s.TunnelIP != "" && s.ServerPublicKey != "" && s.ServerEndpoint != ""
 }
 
 func defaultStatePath() (string, error) {
@@ -40,7 +50,7 @@ func loadState(path string) (*agentState, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return &agentState{}, nil
 		}
 		return nil, err
 	}

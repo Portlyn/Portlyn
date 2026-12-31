@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -87,5 +88,34 @@ func TestWebhookDispatcherFiltersEvents(t *testing.T) {
 	hooks, err := stub.ActiveByEvent(context.Background(), "other_event")
 	if err != nil || len(hooks) != 1 {
 		t.Fatalf("expected 1 hook, got %d (err=%v)", len(hooks), err)
+	}
+}
+
+func TestWebhooksTryAgainWhenTheOtherSideIsDown(t *testing.T) {
+	answers := []int{http.StatusServiceUnavailable, http.StatusOK}
+	var bodies []string
+	var mu sync.Mutex
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		bodies = append(bodies, string(body))
+		w.WriteHeader(answers[min(len(bodies), len(answers))-1])
+	}))
+	defer server.Close()
+	stub := &stubWebhookStore{}
+	dispatcher := NewWebhookDispatcher(stub, true)
+	dispatcher.client, dispatcher.pauses = server.Client(), []time.Duration{time.Millisecond, time.Millisecond}
+	payload := webhookPayload{Event: "service_down", Details: map[string]any{"message": "Jellyfin does not answer."}}
+
+	dispatcher.fire(domain.AuditWebhook{ID: 1, URL: server.URL, Format: "ntfy"}, payload)
+	if len(bodies) != 2 || bodies[1] != "Jellyfin does not answer." || stub.fires[1].LastStatus != http.StatusOK || stub.fires[1].LastError != "" {
+		t.Fatalf("%q %+v", bodies, stub.fires)
+	}
+
+	bodies, answers = nil, []int{http.StatusNotFound}
+	dispatcher.fire(domain.AuditWebhook{ID: 1, URL: server.URL, Format: "discord"}, payload)
+	if len(bodies) != 1 || !strings.Contains(bodies[0], `"content":"Jellyfin does not answer."`) {
+		t.Fatalf("%q", bodies)
 	}
 }

@@ -31,9 +31,9 @@ What Portlyn protects against and what it does not, so you can decide whether it
 ### In scope
 
 - **Origin exposure.** Inbound traffic terminates at the hub. Nodes never listen for inbound from the public internet.
-- **Route authentication.** Per route access mode (`public`, `authenticated`, `restricted`) plus access method (session, OIDC, PIN, email code). Brute force protection on PIN and email code.
-- **Admin authentication.** Passkeys, TOTP, OIDC SSO, bcrypt for local password. Account lockout on repeated failed attempts. Optional mandatory MFA for admins.
-- **Session integrity.** HttpOnly cookies, `Secure` outside dev mode, `SameSite=Lax` for sessions, `SameSite=Strict` for refresh tokens. CSRF double submit with HMAC. JWT with explicit `alg` allow list.
+- **Route authentication.** Per route access mode (`public`, `authenticated`, `restricted`) plus access method (session, OIDC, PIN, email code). Brute force protection on PIN and email code. Changing a PIN ends access that was given with the old one. CORS preflights reach the app without a sign-in, after network, country, rule and schedule checks, and only the status and the CORS headers of the answer come back.
+- **Admin authentication.** Passkeys, TOTP, OIDC SSO, bcrypt for local password. Failed passwords are limited per address and account, with a higher limit per account and per address. Optional mandatory MFA for admins.
+- **Session integrity.** HttpOnly cookies, `Secure` outside dev mode, `SameSite=Lax` for sessions, `SameSite=Strict` for refresh tokens. Every request to a service checks the stored session, so signing out, revoking and turning an account off work at once. OIDC sign-ins are bound to the browser that started them. CSRF double submit with HMAC. JWT with explicit `alg` allow list.
 - **Audit integrity.** Hash chained audit log with previous hash verification. Webhook payloads carry an HMAC-SHA256 signature.
 - **Cross host auth bridging.** Route access cookies are bound to the service host through a signed JWT bridge token with a short TTL.
 - **Secrets at rest.** AES-256-GCM with Argon2id derived keys for DNS provider credentials, MFA secrets, and similar sensitive material.
@@ -97,4 +97,4 @@ Each arrow is a separate trust boundary:
 
 ## Telemetry
 
-Portlyn collects no telemetry and has no analytics SDK. The hub asks the public GitHub release API for new versions every 12 hours and sends no version, instance id or usage data. Turn it off with `UPDATE_CHECK=false`. All other outbound traffic comes from features you explicitly configure (ACME, webhooks, OIDC, DNS provider APIs, CrowdSec LAPI).
+Portlyn collects no telemetry and has no analytics SDK. The hub asks the public GitHub release API for new versions every 12 hours and sends no version, instance id or usage data. Turn it off with `UPDATE_CHECK=false`. Country lookup is off by default. Once an admin turns it on, the hub checks github.com and release-assets.githubusercontent.com once a day for a newer country database, and download.db-ip.com when GitHub has none. These requests carry no version, instance id or visitor address, lookups happen on the hub. For the names of your domains and services it asks their name servers where they lead, and sends one request to port 80 of that address to see whether it arrives back here. Once a public name does, the hub requests a certificate from Let's Encrypt, which publishes the name in the certificate transparency logs. Turn that off with `ACME_ENABLED=false`. All other outbound traffic comes from features you explicitly configure (webhooks, OIDC, DNS provider APIs, CrowdSec LAPI).

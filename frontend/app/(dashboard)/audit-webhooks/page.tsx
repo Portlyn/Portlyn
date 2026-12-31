@@ -2,6 +2,7 @@
 
 import { IconKey, IconPencil, IconPlayerPause, IconPlayerPlay, IconSend, IconTrash, IconWebhook } from "@tabler/icons-react";
 
+import { AlertEmails } from "@/components/audit-webhooks/alert-emails";
 import styles from "@/components/audit-webhooks/audit-webhooks.module.css";
 import { DeliveryCell, DeliveryFacts } from "@/components/audit-webhooks/delivery";
 import { WebhookForm, type WebhookPayload } from "@/components/audit-webhooks/webhook-form";
@@ -110,6 +111,7 @@ export default function AuditWebhooksPage() {
 
   return (
     <PageStack>
+      <AlertEmails />
       {error ? <LoadError message={error} onRetry={reload} /> : null}
       <Panel>
         <PanelHead title="Webhooks">
@@ -149,7 +151,7 @@ export default function AuditWebhooksPage() {
                 ]}
               />
             )}
-            empty="Webhooks send logins, changes and alerts to a chat or another program."
+            empty="Tells Discord, Slack, ntfy or your own program."
           />
         ) : error ? null : (
           <LoadingRows />

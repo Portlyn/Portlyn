@@ -1,5 +1,5 @@
 import { type LineTone, statusTone } from "@/components/logs/format";
-import { requestResult } from "@/components/logs/request-result";
+import { resultOfDetails } from "@/components/logs/request-result";
 import type { AuditLog } from "@/lib/types";
 
 interface Resource {
@@ -26,6 +26,7 @@ export const resources: Record<string, Resource> = {
   user_credential: { label: "passkey" },
   api_token: { label: "API token", list: "/api-tokens" },
   audit_webhook: { label: "webhook", list: "/audit-webhooks" },
+  update: { label: "update", list: "/system" },
   app_settings: { label: "settings", list: "/settings" },
   network_settings: { label: "network protection", list: "/settings?area=network" },
   tunnel_settings: { label: "tunnel settings", list: "/settings?area=tunnel" },
@@ -73,13 +74,25 @@ const events: Record<string, string> = {
   role_change: "Changed role",
   security_rotation_reencrypt_data_key: "Replaced encryption key",
   test_email: "Sent test email",
+  backup_download: "Downloaded backup",
   enroll: "Node connected for the first time",
   node_heartbeat_accepted: "Node is online",
   node_heartbeat_rejected: "Node heartbeat rejected",
   tunnel_self_bootstrap: "Node set up its tunnel",
   tunnel_revoke: "Revoked tunnel",
   certificate_status_changed: "Certificate status changed",
-  import_pem: "Imported certificate"
+  certificate_failed: "Certificate not renewed",
+  certificate_recovered: "Certificate valid again",
+  service_down: "Service stopped answering",
+  service_up: "Service answers again",
+  node_down: "Node went offline",
+  node_up: "Node is back",
+  update_available: "New version available",
+  backup_failed: "Backup failed",
+  backup_recovered: "Backup works again",
+  import_pem: "Imported certificate",
+  country_database_uploaded: "Uploaded country database",
+  country_database_automatic: "Turned on automatic country database"
 };
 
 const verbs: Record<string, string> = {
@@ -156,9 +169,8 @@ export function describeActor(item: AuditLog, names: AuditNames) {
 
 export function describeResult(item: AuditLog) {
   const details = parseDetails(item.details);
-  const outcome = text(details, "outcome");
-  if (!outcome) return item.status_code ? String(item.status_code) : "";
-  const result = requestResult({ outcome, reason: text(details, "reason"), status: item.status_code ?? 0 });
+  if (!details || typeof details === "string" || !text(details, "outcome")) return item.status_code ? String(item.status_code) : "";
+  const result = resultOfDetails(details, item.status_code);
   return item.status_code ? `${result} (${item.status_code})` : result;
 }
 

@@ -11,9 +11,11 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/redis/go-redis/v9"
 
@@ -21,10 +23,12 @@ import (
 	"portlyn/internal/acme"
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
+	"portlyn/internal/backup"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
 	apihttp "portlyn/internal/http"
+	"portlyn/internal/limits"
 	"portlyn/internal/observability"
 	"portlyn/internal/portforward"
 	"portlyn/internal/proxy"
@@ -41,6 +45,18 @@ var version = "dev"
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "backup":
+			if err := runBackup(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "backup:", err)
+				os.Exit(1)
+			}
+			return
+		case "restore":
+			if err := runRestore(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "restore:", err)
+				os.Exit(1)
+			}
+			return
 		case "init":
 			if err := runInitWizard(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, "init failed:", err)
@@ -114,7 +130,7 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadForStart()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Portlyn cannot start: the configuration has errors.")
 		fmt.Fprintln(os.Stderr, "")
@@ -122,7 +138,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Run './portlyn doctor' to re-check, or './portlyn init' to generate a valid .env.")
 		os.Exit(1)
 	}
-	if cfg.AppVersion == "" || cfg.AppVersion == "dev" {
+	// Compose files up to 1.7 set APP_VERSION=docker, which hides the real one.
+	if cfg.AppVersion == "" || cfg.AppVersion == "dev" || cfg.AppVersion == "docker" {
 		cfg.AppVersion = version
 	}
 
@@ -136,6 +153,16 @@ func main() {
 		os.Exit(1)
 	}
 
+	if cfg.KeysMade && db.Migrator().HasTable("users") {
+		_ = os.Remove(config.KeysPath())
+		logger.Error("this database belongs to a hub with other keys; set them before you start it, they are in its .env file or in a backup")
+		os.Exit(1)
+	}
+	if snapshot, err := store.SnapshotBeforeMigration(context.Background(), db, cfg.DatabasePath, time.Now()); err != nil {
+		logger.Warn("failed to copy the database before the update", "error", err)
+	} else if snapshot != "" {
+		logger.Info("copied the database before the update", "file", snapshot)
+	}
 	if err := store.Migrate(context.Background(), db); err != nil {
 		logger.Error("failed to migrate database", "error", err)
 		os.Exit(1)
@@ -211,10 +238,14 @@ func main() {
 			logger.Warn("env value differs from stored setting (DB wins; run 'portlyn settings sync' to apply env)",
 				"field", d.Field, "env", d.EnvValue, "db", d.DBValue)
 		}
-		if cfg.RequireMFAForAdmins {
+		if cfg.RequireMFAForAdminsFixed {
 			if settings, sErr := appSettingsStore.Get(context.Background()); sErr == nil && !settings.RequireMFAForAdmins {
-				logger.Error("REQUIRE_MFA_FOR_ADMINS=true but the stored setting has it disabled; refusing to start with silently weakened admin MFA. Run 'portlyn settings sync' to apply env or align the setting in the UI.")
-				os.Exit(1)
+				settings.RequireMFAForAdmins = true
+				if err := appSettingsStore.Upsert(context.Background(), settings); err != nil {
+					logger.Error("the second factor for admins could not be turned on as REQUIRE_MFA_FOR_ADMINS demands", "error", err)
+					os.Exit(1)
+				}
+				logger.Info("turned on the second factor for admins because REQUIRE_MFA_FOR_ADMINS=true")
 			}
 		}
 	}
@@ -275,8 +306,6 @@ func main() {
 			"stored_tls_private_keys", migrationSummary.StoredTLSPrivateKeys,
 		)
 	}
-	bootstrapAdminCertificate(context.Background(), cfg, domainStore, certificateStore, dnsProviderStore, logger)
-	ensureServiceCertificates(context.Background(), cfg, serviceStore, certificateStore, dnsProviderStore, logger)
 	auditSink := audit.NewAsyncSink(auditStore, cfg.AuditBufferSize, cfg.AuditBatchSize, cfg.AuditFlushInterval, cfg.AuditDropPolicy, logger)
 	auditLogger := audit.NewLogger(auditSink)
 	auditWebhookStore := store.NewAuditWebhookStore(db)
@@ -312,15 +341,34 @@ func main() {
 	}
 
 	geoipLookup := geoip.NewLookup()
+	countryUploads := store.NewCountryDatabaseStore(db)
+	countryDatabase := geoip.NewUpdater(geoipLookup, geoip.Options{
+		Dir: filepath.Join(filepath.Dir(cfg.CertificateStorageDir), "geo"),
+		Config: func(ctx context.Context) (geoip.Config, error) {
+			settings, err := appSettingsStore.Get(ctx)
+			if err != nil || !settings.CountryDatabaseEnabled {
+				return geoip.Config{}, err
+			}
+			out := geoip.Config{Enabled: true, Path: strings.TrimSpace(settings.GeoIPDBPath), Uploads: map[geoip.Kind]string{}}
+			hashes, err := countryUploads.Hashes(ctx)
+			for kind, sum := range hashes {
+				out.Uploads[geoip.Kind(kind)] = sum
+			}
+			return out, err
+		},
+		Upload: func(ctx context.Context, kind geoip.Kind) ([]byte, error) {
+			return countryUploads.Load(ctx, string(kind))
+		},
+		Logger: logger,
+	})
+	// Before the first request, services with country rules are closed until then.
+	if err := countryDatabase.Refresh(context.Background()); err != nil {
+		logger.Warn("country database: reading the settings failed", "error", err)
+	}
 	crowdSecClient := security.NewCrowdSec()
 	crowdSecClient.SetLogger(logger)
 	crowdSecClient.SetVersion(cfg.AppVersion)
 	if currentSettings, err := appSettingsStore.Get(context.Background()); err == nil {
-		if path := strings.TrimSpace(currentSettings.GeoIPDBPath); path != "" {
-			if err := geoipLookup.Load(path); err != nil {
-				logger.Warn("geoip: load failed", "path", path, "error", err)
-			}
-		}
 		if currentSettings.CrowdSecEnabled {
 			interval := time.Duration(currentSettings.CrowdSecPollIntervalSecs) * time.Second
 			crowdSecClient.Configure(currentSettings.CrowdSecAPIURL, currentSettings.CrowdSecAPIKeyEncrypted, interval)
@@ -328,18 +376,10 @@ func main() {
 	}
 
 	tunnelManager := tunnel.NewManager(nodeStore, clientStore, appSettingsStore)
-	tunnelServer := tunnel.NewServer(tunnel.ServerOptions{MTU: 1420})
+	tunnelServer := tunnel.NewServer(tunnel.ServerOptions{})
 	tunnelManager.AttachServer(tunnelServer)
-	if startSettings, err := appSettingsStore.Get(context.Background()); err == nil && startSettings.TunnelEnabled {
-		if _, ensureErr := tunnelManager.EnsureServerKey(context.Background()); ensureErr != nil {
-			logger.Warn("tunnel: ensure server key", "error", ensureErr)
-		} else if refreshed, refreshErr := appSettingsStore.Get(context.Background()); refreshErr != nil {
-			logger.Warn("tunnel: reload settings", "error", refreshErr)
-		} else if startErr := tunnelServer.Start(context.Background(), refreshed); startErr != nil {
-			logger.Warn("tunnel: start server", "error", startErr)
-		} else if err := tunnelManager.ApplyPeers(context.Background()); err != nil {
-			logger.Warn("tunnel: apply peers", "error", err)
-		}
+	if err := tunnelManager.Sync(context.Background()); err != nil {
+		logger.Warn("tunnel: start server", "error", err)
 	}
 
 	accessLog, err := accesslog.New(accesslog.Options{
@@ -354,6 +394,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	visitorLimits := limits.Checker{
+		Places:           geoipLookup,
+		Reputation:       crowdSecClient,
+		GeoIPFailOpen:    cfg.GeoIPFailOpen,
+		CrowdSecFailOpen: cfg.CrowdSecFailOpen,
+		Logger:           logger,
+	}
 	proxyManager := proxy.NewManager(
 		routingStore,
 		configCache,
@@ -369,15 +416,12 @@ func main() {
 			TrustedProxyCIDRs:           cfg.TrustedProxyCIDRs,
 			BootstrapAdminEnabled:       cfg.BootstrapAdminEnabled,
 			BootstrapAdminAllowRemote:   cfg.BootstrapAdminAllowRemote,
-			AdminAPITargetURL:           "http://127.0.0.1:8080",
+			AdminAPITargetURL:           ownAPIURL(cfg.HTTPAddr),
 			EmbeddedAdminUI:             embeddedFrontendHandler(),
 			EmbeddedAdminUIScriptHashes: embeddedScriptHashes(),
 			TunnelDialer:                tunnelServer,
-			CountryLookup:               geoipLookup,
-			Reputation:                  crowdSecClient,
+			Limits:                      visitorLimits,
 			ServiceDeploymentStore:      serviceStore,
-			GeoIPFailOpen:               cfg.GeoIPFailOpen,
-			CrowdSecFailOpen:            cfg.CrowdSecFailOpen,
 			BlockPrivateUpstreams:       !cfg.AllowPrivateUpstreams,
 			ClientCertHeaderSecret:      cfg.SessionBridgeSecret,
 			AccessLog:                   accessLog,
@@ -446,7 +490,9 @@ func main() {
 
 	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	server.SetNetworkSecurity(rootCtx, geoipLookup, crowdSecClient)
+	server.SetNetworkSecurity(rootCtx, crowdSecClient)
+	server.SetCountryDatabase(geoipLookup, countryDatabase)
+	countryDatabase.Start(rootCtx)
 	server.SetWebhookDispatcher(webhookDispatcher)
 	if redisClient != nil {
 		server.SetNodeRateLimiter(rate.NewRedisLimiter(redisClient, "portlyn:node:ratelimit"))
@@ -460,18 +506,16 @@ func main() {
 	})
 	exposureScanner.SetForwarderReport(proxyManager.ForwarderReport)
 	portForwards := portforward.New(portforward.Options{
-		List:             store.NewPortForwardStore(db).List,
-		DialTunnel:       tunnelServer.DialContext,
-		DialLocal:        portforward.LocalDialer(!cfg.AllowPrivateUpstreams, apihttp.OwnTCPPorts(cfg)),
-		Countries:        geoipLookup,
-		Reputation:       crowdSecClient,
-		GeoIPFailOpen:    cfg.GeoIPFailOpen,
-		CrowdSecFailOpen: cfg.CrowdSecFailOpen,
-		Logger:           logger,
+		List:       store.NewPortForwardStore(db).List,
+		DialTunnel: tunnelServer.DialContext,
+		DialLocal:  portforward.LocalDialer(!cfg.AllowPrivateUpstreams, apihttp.OwnTCPPorts(cfg)),
+		Limits:     visitorLimits,
+		Logger:     logger,
 	})
 	server.SetPortForwards(portForwards)
 	portForwards.Start(rootCtx)
 	proxyManager.Start(rootCtx)
+	go server.RunNodeSync(rootCtx)
 	updateChecker := updatecheck.New(updatecheck.Options{
 		Repo:           updateRepo,
 		CurrentVersion: cfg.AppVersion,
@@ -487,11 +531,23 @@ func main() {
 		},
 	})
 	server.SetUpdateChecker(updateChecker)
+	backups := backup.NewKeeper(backup.KeeperOptions{
+		DB:         db,
+		Dir:        cfg.BackupDir,
+		Keep:       cfg.BackupKeep,
+		Passphrase: cfg.BackupPassword(),
+		Version:    cfg.AppVersion,
+		Secrets:    cfg.Secrets(),
+		Logger:     logger,
+	})
+	server.SetBackups(backups)
+	backups.Start(rootCtx)
 	updateChecker.Start(rootCtx)
 	if crowdSecClient.Enabled() {
 		crowdSecClient.Start(rootCtx)
 	}
 	exposureScanner.Start(rootCtx)
+	server.StartMonitoring(rootCtx, store.NewMonitorStore(db))
 
 	apiServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -502,21 +558,7 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	proxyHTTPHandler := acmeManager.HTTPChallengeHandler(server.ProxyHandler())
-	if cfg.RedirectHTTPToHTTPS && acmeManager.HasHTTPS() {
-		proxyHTTPHandler = acmeManager.HTTPChallengeHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			targetHost := r.Host
-			if host, _, err := net.SplitHostPort(r.Host); err == nil {
-				targetHost = host
-			}
-			target := "https://" + targetHost
-			if httpsPort := portFromAddr(cfg.ProxyHTTPSAddr); httpsPort != "" && httpsPort != "443" {
-				target += ":" + httpsPort
-			}
-			target += r.URL.RequestURI()
-			http.Redirect(w, r, target, http.StatusMovedPermanently)
-		}))
-	}
+	proxyHTTPHandler := acmeManager.ChallengeHandler(acmeManager.RedirectHandler(server.ProxyHandler()))
 
 	proxyServer := &http.Server{
 		Addr:              cfg.ProxyHTTPAddr,
@@ -551,14 +593,18 @@ func main() {
 		switch {
 		case err == nil:
 			httpsListener = listener
-		case acmeManager.HasHTTPS():
+		case cfg.ACMERequired || acmeManager.HasStaticCertificate():
 			logger.Error("failed to listen on https proxy addr", "error", err)
 			os.Exit(1)
 		default:
-			logger.Warn("https proxy listener not started", "addr", cfg.ProxyHTTPSAddr, "error", err)
+			logger.Warn("https proxy listener not started, certificates are not requested", "addr", cfg.ProxyHTTPSAddr, "error", err)
+			acmeManager.Suspend()
 		}
-		if httpsListener != nil && !acmeManager.HasHTTPS() {
-			logger.Info("acme is disabled; https serves stored or self-signed certificates", "addr", cfg.ProxyHTTPSAddr)
+		if httpsListener != nil {
+			acmeManager.SetServing()
+			if !acmeManager.HasHTTPS() {
+				logger.Info("acme is disabled; https serves stored or self-signed certificates", "addr", cfg.ProxyHTTPSAddr)
+			}
 		}
 	}
 
@@ -566,7 +612,7 @@ func main() {
 		proxyTLSListener = tls.NewListener(httpsListener, acmeManager.TLSConfig())
 		proxyHTTPSServer = &http.Server{
 			Addr:              cfg.ProxyHTTPSAddr,
-			Handler:           server.ProxyHandler(),
+			Handler:           acmeManager.ChallengeHandler(server.ProxyHandler()),
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    64 << 10,
@@ -581,9 +627,15 @@ func main() {
 		}()
 	}
 
-	if cfg.ACMELeader {
-		acmeManager.StartWorker(rootCtx)
-	}
+	acmeManager.Start(rootCtx, cfg.ACMELeader)
+	go func() {
+		if cfg.ACMELeader {
+			server.CheckNewDNSProviders(rootCtx)
+		}
+		if err := acmeManager.EnsureAll(rootCtx); err != nil && rootCtx.Err() == nil {
+			logger.Warn("requesting missing certificates failed", "error", err)
+		}
+	}()
 	if cfg.AuditRetentionDays > 0 {
 		go runAuditRetention(rootCtx, auditStore, cfg.AuditRetentionDays, logger)
 	}
@@ -591,7 +643,7 @@ func main() {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	acmeManager.StopWorker()
+	acmeManager.Stop()
 	auditSink.Close()
 	accessLog.Close()
 	if redisClient != nil {
@@ -614,20 +666,6 @@ func main() {
 	}
 }
 
-func portFromAddr(addr string) string {
-	if addr == "" {
-		return ""
-	}
-	if strings.HasPrefix(addr, ":") {
-		return strings.TrimPrefix(addr, ":")
-	}
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return ""
-	}
-	return port
-}
-
 func printUsage() {
 	printUsageTo(os.Stdout)
 }
@@ -643,6 +681,8 @@ Usage:
   portlyn settings sync apply env values for env-controlled settings to the database
   portlyn token create  create an API token from the CLI (flags: --name, --role, --expires-days)
   portlyn audit compact prune high-volume access rows and re-chain security events (flags: --yes, --no-vacuum)
+  portlyn backup [file] write everything into one encrypted file
+  portlyn restore <file> bring a backup back, also on another machine or database
   portlyn migrate       apply pending schema migrations ('status' to list, 'down <id>' to roll one back)
   portlyn update        download, verify and install the latest release (flags: --check, --version, --no-restart, --unit)
   portlyn verify-release verify a release signature in-process (--checksums, --bundle, --asset, --asset-name, --tag)
@@ -663,4 +703,16 @@ func hostnameFromURL(raw string) string {
 		}
 	}
 	return ""
+}
+
+// ownAPIURL turns the listen address into one that this process can call.
+func ownAPIURL(listen string) string {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(listen))
+	if err != nil {
+		return "http://127.0.0.1:8080"
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }

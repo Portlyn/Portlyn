@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,16 +51,18 @@ type Config struct {
 	ViewerPassword                  string
 	TLSCertFile                     string
 	TLSKeyFile                      string
-	RedirectHTTPToHTTPS             bool
+	RedirectHTTPToHTTPS             *bool
 	CertificateStorageDir           string
 	ACMEEmail                       string
 	ACMECAURL                       string
 	ACMEEnabled                     bool
+	ACMERequired                    bool
 	ACMELeader                      bool
 	ACMEDNSProvider                 string
 	ACMEDNSConfig                   map[string]string
 	ACMEPollInterval                time.Duration
 	ACMERenewWithin                 time.Duration
+	TunnelPublicPort                int
 	NodeOfflineAfter                time.Duration
 	NodeRequireHTTPS                bool
 	NodeTrustForwardedProto         bool
@@ -100,12 +103,17 @@ type Config struct {
 	RouteLocalCacheSize             int
 	AllowInsecureDevMode            bool
 	RequireMFAForAdmins             bool
+	RequireMFAForAdminsFixed        bool
 	CSRFTokenTTL                    time.Duration
 	RequestBodyLimitBytes           int64
 	GeoIPFailOpen                   bool
 	CrowdSecFailOpen                bool
 	HealthExposeVersion             bool
 	AuditHMACSecret                 string
+	KeysMade                        bool
+	BackupDir                       string
+	BackupKeep                      int
+	BackupPassphrase                string
 	AllowPrivateUpstreams           bool
 }
 
@@ -146,8 +154,18 @@ type ValidationIssue struct {
 	Hint    string `json:"hint,omitempty"`
 }
 
-func Load() (Config, error) {
+// Load reads the settings for a command.
+func Load() (Config, error) { return load(false) }
+
+// LoadForStart also makes the keys when a new hub has none.
+func LoadForStart() (Config, error) { return load(true) }
+
+func load(createKeys bool) (Config, error) {
 	_ = godotenv.Load()
+	keysMade, err := useKeysFile(createKeys && !getEnvBool("ALLOW_INSECURE_DEV_MODE", false))
+	if err != nil {
+		return Config{}, err
+	}
 	secrets := make(map[string]string, 7)
 	allowInsecureDevMode := getEnvBool("ALLOW_INSECURE_DEV_MODE", false)
 
@@ -185,16 +203,16 @@ func Load() (Config, error) {
 		ViewerPassword:                  os.Getenv("VIEWER_PASSWORD"),
 		TLSCertFile:                     strings.TrimSpace(os.Getenv("TLS_CERT_FILE")),
 		TLSKeyFile:                      strings.TrimSpace(os.Getenv("TLS_KEY_FILE")),
-		RedirectHTTPToHTTPS:             getEnvBool("REDIRECT_HTTP_TO_HTTPS", false),
+		RedirectHTTPToHTTPS:             getEnvOptionalBool("REDIRECT_HTTP_TO_HTTPS"),
 		CertificateStorageDir:           getEnv("CERTIFICATE_STORAGE_DIR", "certificates"),
 		ACMEEmail:                       strings.TrimSpace(os.Getenv("ACME_EMAIL")),
 		ACMECAURL:                       strings.TrimSpace(os.Getenv("ACME_CA_URL")),
-		ACMEEnabled:                     getEnvBool("ACME_ENABLED", false),
-		ACMELeader:                      getEnvBool("ACME_LEADER", false),
+		ACMELeader:                      getEnvBool("ACME_LEADER", true),
 		ACMEDNSProvider:                 strings.ToLower(strings.TrimSpace(os.Getenv("ACME_DNS_PROVIDER"))),
 		ACMEDNSConfig:                   dnsProviderConfigFromEnv(strings.ToLower(strings.TrimSpace(os.Getenv("ACME_DNS_PROVIDER")))),
 		ACMEPollInterval:                getEnvDuration("ACME_POLL_INTERVAL", 1*time.Minute),
 		ACMERenewWithin:                 getEnvDuration("ACME_RENEW_WITHIN", 30*24*time.Hour),
+		TunnelPublicPort:                getEnvInt("TUNNEL_PUBLIC_PORT", 0),
 		NodeOfflineAfter:                getEnvDuration("NODE_OFFLINE_AFTER", 2*time.Minute),
 		NodeRequireHTTPS:                getEnvBool("NODE_REQUIRE_HTTPS", true),
 		NodeTrustForwardedProto:         getEnvBool("NODE_TRUST_FORWARDED_PROTO", true),
@@ -258,14 +276,27 @@ func Load() (Config, error) {
 		RouteLocalCacheSize:             getEnvInt("ROUTE_LOCAL_CACHE_SIZE", 2048),
 		AllowInsecureDevMode:            allowInsecureDevMode,
 		RequireMFAForAdmins:             getEnvBool("REQUIRE_MFA_FOR_ADMINS", true),
+		RequireMFAForAdminsFixed:        getEnvBool("REQUIRE_MFA_FOR_ADMINS", false),
 		CSRFTokenTTL:                    getEnvDuration("CSRF_TOKEN_TTL", 12*time.Hour),
 		RequestBodyLimitBytes:           getEnvInt64("REQUEST_BODY_LIMIT_BYTES", 1<<20),
 		GeoIPFailOpen:                   getEnvBool("GEOIP_FAIL_OPEN", false),
 		CrowdSecFailOpen:                getEnvBool("CROWDSEC_FAIL_OPEN", true),
 		HealthExposeVersion:             getEnvBool("HEALTH_EXPOSE_VERSION", false),
 		AuditHMACSecret:                 getSecretEnv("AUDIT_HMAC_SECRET", secrets, allowInsecureDevMode),
+		BackupDir:                       getEnv("BACKUP_DIR", ""),
+		BackupKeep:                      getEnvInt("BACKUP_KEEP", 7),
+		BackupPassphrase:                getEnv("BACKUP_PASSPHRASE", ""),
 		AllowPrivateUpstreams:           getEnvBool("PROXY_ALLOW_PRIVATE_UPSTREAMS", true),
 	}
+
+	cfg.KeysMade = keysMade
+	if cfg.BackupDir == "" {
+		cfg.BackupDir = filepath.Join(dataDir(), "backups")
+	}
+	// An explicit "true" also means that the hub must not start without HTTPS.
+	acme := getEnvOptionalBool("ACME_ENABLED")
+	cfg.ACMERequired = acme != nil && *acme
+	cfg.ACMEEnabled = cfg.ACMERequired || (acme == nil && cfg.ProxyHTTPSAddr != "" && cfg.TLSCertFile == "" && !allowInsecureDevMode)
 
 	return cfg, cfg.Validate()
 }
@@ -285,19 +316,7 @@ func (cfg *Config) ValidationIssues() []ValidationIssue {
 	add := func(level, field, code, message string) {
 		issues = append(issues, ValidationIssue{Level: level, Field: field, Code: code, Message: message})
 	}
-	secretFields := []struct {
-		Field string
-		Value string
-	}{
-		{Field: "JWT_SECRET", Value: cfg.JWTSecret},
-		{Field: "JWT_SIGNING_SECRET", Value: cfg.JWTSigningSecret},
-		{Field: "SESSION_BRIDGE_SECRET", Value: cfg.SessionBridgeSecret},
-		{Field: "OIDC_STATE_SECRET", Value: cfg.OIDCStateSecret},
-		{Field: "MFA_ENCRYPTION_SECRET", Value: cfg.MFAEncryptionSecret},
-		{Field: "CSRF_SECRET", Value: cfg.CSRFSecret},
-		{Field: "DATA_ENCRYPTION_SECRET", Value: cfg.DataEncryptionSecret},
-		{Field: "AUDIT_HMAC_SECRET", Value: cfg.AuditHMACSecret},
-	}
+	secretFields := cfg.secretFields()
 	for _, secret := range secretFields {
 		if strings.TrimSpace(secret.Value) == "" {
 			add("error", secret.Field, "missing_secret", secret.Field+" must not be empty")
@@ -434,7 +453,7 @@ func (cfg *Config) ValidationIssues() []ValidationIssue {
 	} else if frontendHost := hostFromURL(cfg.FrontendBaseURL); frontendHost != "" && !isLoopbackHost(frontendHost) {
 		add("error", "ALLOW_INSECURE_DEV_MODE", "insecure_dev_mode_in_production", "ALLOW_INSECURE_DEV_MODE=true is only valid when FRONTEND_BASE_URL points at localhost; refusing to start in production with weakened defenses")
 	}
-	if cfg.RedirectHTTPToHTTPS && cfg.ProxyHTTPSAddr == "" {
+	if cfg.RedirectHTTPToHTTPS != nil && *cfg.RedirectHTTPToHTTPS && cfg.ProxyHTTPSAddr == "" {
 		add("error", "PROXY_HTTPS_ADDR", "missing_https_listener", "PROXY_HTTPS_ADDR must be configured when REDIRECT_HTTP_TO_HTTPS=true")
 	}
 	if cfg.AlertLoginFailSpikeThreshold <= 0 {
@@ -488,6 +507,41 @@ func (cfg *Config) ValidationIssues() []ValidationIssue {
 		}
 	}
 	return issues
+}
+
+type secretField struct {
+	Field string
+	Value string
+}
+
+func (cfg Config) secretFields() []secretField {
+	return []secretField{
+		{Field: "JWT_SECRET", Value: cfg.JWTSecret},
+		{Field: "JWT_SIGNING_SECRET", Value: cfg.JWTSigningSecret},
+		{Field: "SESSION_BRIDGE_SECRET", Value: cfg.SessionBridgeSecret},
+		{Field: "OIDC_STATE_SECRET", Value: cfg.OIDCStateSecret},
+		{Field: "MFA_ENCRYPTION_SECRET", Value: cfg.MFAEncryptionSecret},
+		{Field: "CSRF_SECRET", Value: cfg.CSRFSecret},
+		{Field: "DATA_ENCRYPTION_SECRET", Value: cfg.DataEncryptionSecret},
+		{Field: "AUDIT_HMAC_SECRET", Value: cfg.AuditHMACSecret},
+	}
+}
+
+// Secrets returns every key that stored data depends on, by variable name.
+func (cfg Config) Secrets() map[string]string {
+	secrets := map[string]string{"DATA_ENCRYPTION_LEGACY_SECRETS": strings.Join(cfg.DataEncryptionLegacySecrets, ",")}
+	for _, item := range cfg.secretFields() {
+		secrets[item.Field] = item.Value
+	}
+	return secrets
+}
+
+// BackupPassword protects the nightly copies.
+func (cfg Config) BackupPassword() string {
+	if cfg.BackupPassphrase != "" {
+		return cfg.BackupPassphrase
+	}
+	return cfg.DataEncryptionSecret
 }
 
 func (cfg Config) DataEncryptionSecrets() []string {
@@ -607,15 +661,23 @@ func getEnvList(key string, fallback []string) []string {
 }
 
 func getEnvBool(key string, fallback bool) bool {
-	value := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
-	switch value {
-	case "1", "true", "yes", "on":
-		return true
-	case "0", "false", "no", "off":
-		return false
-	default:
-		return fallback
+	if value := getEnvOptionalBool(key); value != nil {
+		return *value
 	}
+	return fallback
+}
+
+// getEnvOptionalBool returns nil when the variable is missing, empty or not a boolean.
+func getEnvOptionalBool(key string) *bool {
+	value := false
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		value = true
+	case "0", "false", "no", "off":
+	default:
+		return nil
+	}
+	return &value
 }
 
 func getEnvInt(key string, fallback int) int {
@@ -704,7 +766,7 @@ func dnsProviderRequiredKeys(providerType string) ([]string, bool) {
 	case "cloudflare":
 		return []string{"api_token"}, true
 	case "hetzner":
-		return []string{"dns_api_token"}, true
+		return []string{"api_token"}, true
 	case "digitalocean":
 		return []string{"api_token"}, true
 	case "route53":
@@ -738,7 +800,7 @@ func dnsProviderConfigFromEnv(providerType string) map[string]string {
 	case "cloudflare":
 		set("api_token", "ACME_DNS_CLOUDFLARE_API_TOKEN")
 	case "hetzner":
-		set("dns_api_token", "ACME_DNS_HETZNER_API_TOKEN")
+		set("api_token", "ACME_DNS_HETZNER_API_TOKEN")
 	case "digitalocean":
 		set("api_token", "ACME_DNS_DIGITALOCEAN_API_TOKEN")
 	case "route53":

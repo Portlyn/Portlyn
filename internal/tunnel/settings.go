@@ -1,0 +1,242 @@
+package tunnel
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"portlyn/internal/domain"
+)
+
+// SettingError is a setting that cannot work. The start of the code names the
+// setting: tunnel_address_, tunnel_port_ or tunnel_network_.
+type SettingError struct {
+	Code    string
+	Message string
+}
+
+func (e *SettingError) Error() string { return e.Message }
+
+type SettingsChange struct {
+	Enabled        *bool
+	Endpoint       *string
+	ListenPort     *int
+	CIDR           *string
+	ServerTunnelIP *string
+	ConfigPath     *string
+}
+
+// sharedNetwork is meant for providers, some people use it for tunnels.
+var sharedNetwork = netip.MustParsePrefix("100.64.0.0/10")
+
+var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]([a-zA-Z0-9_-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9_]([a-zA-Z0-9_-]{0,61}[a-zA-Z0-9])?)*\.?$`)
+
+// UpdateSettings checks, saves and applies new settings. Connected nodes hear
+// about them before the server switches over.
+func (m *Manager) UpdateSettings(ctx context.Context, change SettingsChange) (*domain.AppSettings, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// Half a change is worse than one nobody waits for.
+	ctx = context.WithoutCancel(ctx)
+
+	current, err := m.settings.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if current.TunnelListenPort == 0 {
+		current.TunnelListenPort = domain.DefaultTunnelPort
+	}
+	next := *current
+	change.applyTo(&next)
+	if next.TunnelEnabled {
+		if _, err := fillServerIdentity(&next); err != nil {
+			return nil, err
+		}
+	}
+	if err := validateSettings(&next); err != nil {
+		return nil, err
+	}
+	nodes, err := m.nodes.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	moved := next.TunnelCIDR != current.TunnelCIDR || next.TunnelServerTunnelIP != current.TunnelServerTunnelIP
+	var addresses addressPlan
+	if moved {
+		for _, node := range nodes {
+			if err := CheckSubnets(node.AdvertisedSubnets, next.TunnelCIDR); err != nil {
+				return nil, err
+			}
+		}
+		if addresses, err = m.planAddresses(ctx, &next); err != nil {
+			return nil, err
+		}
+	}
+	running := m.server != nil && m.server.Started()
+	if next.TunnelEnabled && m.server != nil && !(running && current.TunnelListenPort == next.TunnelListenPort) {
+		if err := checkPort(next.TunnelListenPort); err != nil {
+			return nil, err
+		}
+	}
+	if err := m.settings.Upsert(ctx, &next); err != nil {
+		return nil, err
+	}
+	undo := func(err error) error {
+		return errors.Join(err, m.settings.Upsert(ctx, current), m.assignAddresses(ctx, addresses.before), m.applyLocked(ctx, current))
+	}
+	if err := m.assignAddresses(ctx, addresses.after); err != nil {
+		return nil, undo(err)
+	}
+	if running && next.TunnelEnabled && (moved || domain.TunnelEndpoint(&next) != domain.TunnelEndpoint(current)) {
+		connected := make([]string, 0, len(nodes))
+		for _, node := range nodes {
+			connected = append(connected, node.WGTunnelIP)
+		}
+		m.tellLocked(ctx, CommandRefresh, connected...)
+	}
+	if err := m.applyLocked(ctx, &next); err != nil {
+		return nil, undo(err)
+	}
+	return &next, m.writeServerConfigLocked(ctx, &next)
+}
+
+func (change SettingsChange) applyTo(settings *domain.AppSettings) {
+	if change.Enabled != nil {
+		settings.TunnelEnabled = *change.Enabled
+	}
+	if change.Endpoint != nil {
+		settings.TunnelServerEndpoint = strings.TrimSpace(*change.Endpoint)
+	}
+	if change.ListenPort != nil {
+		settings.TunnelListenPort = *change.ListenPort
+	}
+	if change.CIDR != nil {
+		settings.TunnelCIDR = strings.TrimSpace(*change.CIDR)
+		if prefix, err := netip.ParsePrefix(settings.TunnelCIDR); err == nil {
+			settings.TunnelCIDR = prefix.Masked().String()
+			if ip, err := netip.ParseAddr(settings.TunnelServerTunnelIP); err != nil || !prefix.Contains(ip) {
+				settings.TunnelServerTunnelIP = prefix.Masked().Addr().Next().String()
+			}
+		}
+	}
+	if change.ServerTunnelIP != nil {
+		settings.TunnelServerTunnelIP = strings.TrimSpace(*change.ServerTunnelIP)
+	}
+	if change.ConfigPath != nil {
+		settings.TunnelConfigPath = strings.TrimSpace(*change.ConfigPath)
+	}
+}
+
+func validateSettings(settings *domain.AppSettings) error {
+	if settings.TunnelServerEndpoint == "" {
+		if settings.TunnelEnabled {
+			return &SettingError{"tunnel_address_missing", "the public address is missing"}
+		}
+	} else if _, _, err := SplitEndpoint(settings.TunnelServerEndpoint); err != nil {
+		return err
+	}
+	if settings.TunnelListenPort < 1 || settings.TunnelListenPort > 65535 {
+		return &SettingError{"tunnel_port_invalid", "the UDP port must be between 1 and 65535"}
+	}
+	network, err := netip.ParsePrefix(settings.TunnelCIDR)
+	if err != nil || !network.Addr().Is4() || !(network.Addr().IsPrivate() || sharedNetwork.Contains(network.Addr())) || network.Bits() < 8 || network.Bits() > 29 {
+		return &SettingError{"tunnel_network_invalid", "the network must be a private one such as 10.42.0.0/16"}
+	}
+	ip, err := netip.ParseAddr(settings.TunnelServerTunnelIP)
+	if err != nil || !network.Contains(ip) || ip == network.Masked().Addr() || !network.Contains(ip.Next()) {
+		return &SettingError{"tunnel_network_server", "the address of this server must lie in the network of the tunnel"}
+	}
+	return nil
+}
+
+// CheckSubnets refuses networks of a node that lie inside the tunnel.
+func CheckSubnets(subnets, tunnelCIDR string) error {
+	network, err := netip.ParsePrefix(strings.TrimSpace(tunnelCIDR))
+	if err != nil {
+		return nil
+	}
+	for _, subnet := range parsePrefixes(splitCSV(subnets)) {
+		if covered(subnet, []netip.Prefix{network}) {
+			return &SettingError{"tunnel_network_overlap", fmt.Sprintf("%s is part of the tunnel network %s", subnet, network)}
+		}
+	}
+	return nil
+}
+
+// SplitEndpoint takes a public address apart. The port is 0 if it names none.
+func SplitEndpoint(endpoint string) (host string, port int, err error) {
+	invalid := &SettingError{"tunnel_address_invalid", "the public address must look like vpn.example.com or vpn.example.com:51820"}
+	host = strings.TrimSpace(endpoint)
+	if name, rawPort, splitErr := net.SplitHostPort(host); splitErr == nil {
+		host = name
+		if port, err = strconv.Atoi(rawPort); err != nil || port < 1 || port > 65535 {
+			return "", 0, invalid
+		}
+	}
+	host = strings.Trim(host, "[]")
+	if addr, addrErr := netip.ParseAddr(host); addrErr == nil {
+		if addr.IsUnspecified() || addr.IsMulticast() {
+			return "", 0, invalid
+		}
+		return host, port, nil
+	}
+	if len(host) > 253 || !hostnamePattern.MatchString(host) {
+		return "", 0, invalid
+	}
+	return host, port, nil
+}
+
+func portInUse(port int) *SettingError {
+	return &SettingError{"tunnel_port_in_use", fmt.Sprintf("UDP port %d on this server is already in use", port)}
+}
+
+func checkPort(port int) error {
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return portInUse(port)
+	}
+	if err == nil {
+		_ = conn.Close()
+	}
+	return nil
+}
+
+// Sync brings the running server in line with the database. Another hub may
+// have changed it, and a port that was taken may be free by now.
+func (m *Manager) Sync(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	settings, err := m.settings.Get(ctx)
+	if err != nil {
+		return err
+	}
+	if settings.TunnelEnabled {
+		if settings, err = m.ensureServerKeyLocked(ctx); err != nil {
+			return err
+		}
+	}
+	return m.applyLocked(ctx, settings)
+}
+
+// StartError tells why the server is not running although it should.
+func (m *Manager) StartError() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.startErr
+}
+
+func (m *Manager) applyLocked(ctx context.Context, settings *domain.AppSettings) error {
+	if m.server == nil {
+		return nil
+	}
+	if m.startErr = m.server.Apply(settings); m.startErr != nil {
+		return m.startErr
+	}
+	return m.applyPeersLocked(ctx)
+}

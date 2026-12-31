@@ -4,26 +4,27 @@ import (
 	"testing"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/proxy"
 )
 
 func TestRestrictedPolicyAllowsUserByRoleAndGroup(t *testing.T) {
 	user := &domain.User{ID: 1, Role: domain.RoleViewer, Active: true}
 
-	if !restrictedPolicyAllowsUser(user, nil, domain.AccessPolicy{
+	if !proxy.AllowedByRestrictedPolicy(user, nil, domain.AccessPolicy{
 		AccessMode:   domain.AccessModeRestricted,
 		AllowedRoles: domain.JSONStringSlice{domain.RoleViewer},
 	}) {
 		t.Fatal("expected viewer role to satisfy restricted policy")
 	}
 
-	if !restrictedPolicyAllowsUser(user, []uint{42}, domain.AccessPolicy{
+	if !proxy.AllowedByRestrictedPolicy(user, []uint{42}, domain.AccessPolicy{
 		AccessMode:    domain.AccessModeRestricted,
 		AllowedGroups: domain.JSONUintSlice{42},
 	}) {
 		t.Fatal("expected matching group to satisfy restricted policy")
 	}
 
-	if restrictedPolicyAllowsUser(user, []uint{7}, domain.AccessPolicy{
+	if proxy.AllowedByRestrictedPolicy(user, []uint{7}, domain.AccessPolicy{
 		AccessMode:    domain.AccessModeRestricted,
 		AllowedGroups: domain.JSONUintSlice{42},
 	}) {

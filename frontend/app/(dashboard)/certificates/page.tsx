@@ -1,10 +1,10 @@
 "use client";
 
-import { IconCertificate, IconRefresh, IconRotateClockwise, IconTrash } from "@tabler/icons-react";
+import { IconCertificate, IconRotateClockwise, IconTrash, IconUpload } from "@tabler/icons-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
 
-import { type CertificateAction, renewal } from "@/components/certificates/certificate-actions";
 import { CertificateDrawer, type DrawerMode } from "@/components/certificates/certificate-drawer";
 import {
   byUrgency,
@@ -18,7 +18,7 @@ import {
 } from "@/components/certificates/certificate-state";
 import { CertificateStatus } from "@/components/certificates/certificate-status";
 import styles from "@/components/certificates/certificates.module.css";
-import type { PemPayload } from "@/components/certificates/import-form";
+import type { PemPayload } from "@/components/certificates/pem";
 import { plural } from "@/components/domains/plural";
 import { useLayer } from "@/lib/use-layer";
 import { IconTile } from "@/components/ui/app-icon";
@@ -31,10 +31,8 @@ import { LoadError } from "@/components/ui/notice";
 import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { type Column, DataTable } from "@/components/ui/table";
-import { toast } from "@/components/ui/toast";
 import { apiFetch } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
-import type { Certificate, CertificatePayload, DNSProvider, Domain, Service } from "@/lib/types";
+import type { Certificate, CertificatePayload, DNSProvider, Domain, DomainDNS, Service } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useResource } from "@/lib/use-resource";
 
@@ -64,7 +62,9 @@ const columns: Column<Certificate>[] = [
   }
 ];
 
-export default function CertificatesPage() {
+function Certificates() {
+  const params = useSearchParams();
+  const [waiting, setWaiting] = useState(false);
   const { data, error, reload } = useResource(
     () =>
       Promise.all([
@@ -74,8 +74,9 @@ export default function CertificatesPage() {
         apiFetch<Service[]>("/api/v1/services")
       ]),
     "The certificates could not be loaded.",
-    15_000
+    waiting ? 2_000 : 15_000
   );
+  const dns = useResource(() => apiFetch<DomainDNS[]>("/api/v1/domains/dns"), "The records could not be checked.");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<string | null>(null);
   const drawer = useLayer<Certificate>();
@@ -83,7 +84,19 @@ export default function CertificatesPage() {
   const deletion = useLayer<Certificate>();
   const { busy, run } = useAction();
   const [items, domains, providers, services] = data ?? [null, [], [], []];
+  useEffect(() => {
+    if (items) setWaiting(items.some((item) => certificateState(item) === "waiting"));
+  }, [items]);
   const current = drawer.item && (items?.find((item) => item.id === drawer.item?.id) ?? drawer.item);
+
+  // The overview links here with ?id=3.
+  const followed = useRef(false);
+  useEffect(() => {
+    if (!items || followed.current) return;
+    followed.current = true;
+    const wanted = items.find((item) => String(item.id) === params.get("id"));
+    if (wanted) drawer.show(wanted);
+  }, [items, params, drawer.show]);
 
   const search = query.trim().toLowerCase();
   const shown = items
@@ -95,8 +108,8 @@ export default function CertificatesPage() {
     )
     .sort(byUrgency());
 
-  const openDrawer = (item: Certificate | null) => {
-    setMode("details");
+  const openDrawer = (item: Certificate | null, next: DrawerMode = "details") => {
+    setMode(next);
     drawer.show(item);
   };
 
@@ -105,26 +118,29 @@ export default function CertificatesPage() {
     return users > 0 ? `Used by ${plural(users, "service")}` : otherNames(item).join(", ") || "Not used by a service";
   };
 
+  const refresh = () => Promise.all([reload(), dns.reload()]);
+
   const save = async (payload: CertificatePayload) => {
-    const saved = await run(async () => {
-      const result = await apiFetch<Certificate>(current ? `${URL}/${current.id}` : URL, {
-        method: current ? "PATCH" : "POST",
-        body: JSON.stringify(payload)
-      });
-      // A new certificate always starts with automatic renewal, whatever was sent.
-      if (result.is_auto_renew !== payload.is_auto_renew) {
-        await apiFetch(`${URL}/${result.id}`, { method: "PATCH", body: JSON.stringify({ is_auto_renew: payload.is_auto_renew }) });
-      }
-    }, "The certificate could not be saved.");
+    const { names, ...rest } = payload;
+    // The hub expects the wildcard of a certificate first.
+    const sorted = [...names].sort((a, b) => Number(b.startsWith("*.")) - Number(a.startsWith("*.")));
+    const type = sorted[0].startsWith("*.") ? "wildcard" : sorted.length > 1 ? "multi_san" : "single";
+    const saved = await run(
+      () =>
+        current
+          ? apiFetch(`${URL}/${current.id}`, { method: "PATCH", body: JSON.stringify({ ...rest, type, primary_domain: sorted[0], sans: sorted.slice(1) }) })
+          : apiFetch(URL, { method: "POST", body: JSON.stringify({ ...rest, names: sorted }) }),
+      "The certificate could not be saved."
+    );
     if (saved) {
       await reload();
     }
     return saved;
   };
 
-  const importPem = async (certificate: Certificate, payload: PemPayload) => {
+  const importPem = async (payload: PemPayload) => {
     const done = await run(
-      () => apiFetch(`${URL}/${certificate.id}/import-pem`, { method: "POST", body: JSON.stringify(payload) }),
+      () => apiFetch(current ? `${URL}/${current.id}/import-pem` : `${URL}/import`, { method: "POST", body: JSON.stringify(payload) }),
       "The certificate could not be imported."
     );
     if (done) {
@@ -133,18 +149,9 @@ export default function CertificatesPage() {
     return done;
   };
 
-  const operate = async (certificate: Certificate, action: CertificateAction) => {
-    const name = certificateTitle(certificate);
-    const failure = action === "sync-status" ? `${name} has a problem.` : `${name} could not be renewed.`;
-    await run(async () => {
-      const result = await apiFetch<Certificate>(`${URL}/${certificate.id}/${action}`, { method: "POST" });
-      if (result.status === "failed") {
-        // An open drawer shows the whole error, a toast would only cover its buttons.
-        if (drawer.open) return;
-        throw new Error(result.last_error);
-      }
-      toast.success(`${name} is valid until ${formatDateTime(result.expires_at)}.`);
-    }, failure);
+  const renew = async (certificate: Certificate) => {
+    const action = certificate.status === "failed" ? "retry" : "renew";
+    await run(() => apiFetch(`${URL}/${certificate.id}/${action}`, { method: "POST" }), "The certificate could not be requested.");
     await reload();
   };
 
@@ -174,6 +181,9 @@ export default function CertificatesPage() {
               />
             </div>
           ) : null}
+          <Button onClick={() => openDrawer(null, "import")} disabled={domains.length === 0}>
+            Import
+          </Button>
           <Button variant="primary" onClick={() => openDrawer(null)} disabled={domains.length === 0}>
             New certificate
           </Button>
@@ -197,13 +207,14 @@ export default function CertificatesPage() {
               <RowMenu
                 label={`Actions for ${certificateTitle(item)}`}
                 entries={[
-                  {
-                    label: renewal(item).label,
-                    icon: <IconRotateClockwise />,
-                    disabled: busy,
-                    onSelect: () => void operate(item, renewal(item).action)
-                  },
-                  { label: "Check status", icon: <IconRefresh />, disabled: busy, onSelect: () => void operate(item, "sync-status") },
+                  item.imported
+                    ? { label: "Replace the file", icon: <IconUpload />, onSelect: () => openDrawer(item, "import") }
+                    : {
+                        label: item.status === "failed" ? "Try again" : "Renew",
+                        icon: <IconRotateClockwise />,
+                        disabled: busy || certificateState(item) === "waiting",
+                        onSelect: () => void renew(item)
+                      },
                   "line",
                   { label: "Delete", icon: <IconTrash />, danger: true, onSelect: () => deletion.show(item) }
                 ]}
@@ -232,14 +243,15 @@ export default function CertificatesPage() {
         mode={mode}
         onMode={setMode}
         certificate={current}
-        domains={domains}
+        dns={dns.data ?? []}
         providers={providers}
         services={services}
         busy={busy}
         onSave={save}
         onImport={importPem}
-        onAction={(certificate, action) => void operate(certificate, action)}
+        onRenew={(certificate) => void renew(certificate)}
         onDelete={deletion.show}
+        onChanged={refresh}
       />
       <ConfirmDialog
         open={deletion.open}
@@ -249,5 +261,13 @@ export default function CertificatesPage() {
         busy={busy}
       />
     </PageStack>
+  );
+}
+
+export default function CertificatesPage() {
+  return (
+    <Suspense fallback={null}>
+      <Certificates />
+    </Suspense>
   );
 }

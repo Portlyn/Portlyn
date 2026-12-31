@@ -3,7 +3,8 @@ import { CopyLine } from "@/components/ui/notice";
 import { type Fact, Facts, Panel, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import { formatDateTime } from "@/lib/format";
-import type { SystemOverview, TunnelSettings, UpdateStatus } from "@/lib/types";
+import type { BackupStatus, SystemOverview, TunnelSettings, UpdateStatus } from "@/lib/types";
+import { BackupPanel } from "./backup-panel";
 import { durationLabel, listenLabel, nameList, onOff, updateLabel, yesNo } from "./labels";
 import styles from "./system.module.css";
 
@@ -16,7 +17,14 @@ function FactPanel({ title, items }: { title: string; items: Fact[] }) {
   );
 }
 
-export function SystemFacts({ overview, tunnel, update }: { overview: SystemOverview; tunnel: TunnelSettings; update: UpdateStatus }) {
+interface SystemFactsProps {
+  overview: SystemOverview;
+  tunnel: TunnelSettings;
+  update: UpdateStatus;
+  backups: BackupStatus;
+}
+
+export function SystemFacts({ overview, tunnel, update, backups }: SystemFactsProps) {
   const { runtime, certificates, counts, security, health } = overview;
   const database = health.readyz.find((item) => item.name === "database");
   const answering = health.services.filter((item) => item.level === "ok").length;
@@ -41,6 +49,7 @@ export function SystemFacts({ overview, tunnel, update }: { overview: SystemOver
             ["Runs as", update.install_method === "docker" ? "Docker container" : "Program"]
           ]}
         />
+        <BackupPanel backups={backups} />
         <FactPanel
           title="Addresses"
           items={[

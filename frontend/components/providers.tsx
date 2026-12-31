@@ -30,7 +30,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<LoginResponse>;
   completeAuth: (response: LoginResponse) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -62,10 +62,16 @@ function AuthProvider({ children }: { children: ReactNode }) {
     clearAuthStorage();
   }, []);
 
-  const handleLogout = useCallback(() => {
-    void logoutRequest();
+  const handleLogout = useCallback(async () => {
+    // The sign-in page asks who is signed in and would lead back here.
+    await logoutRequest();
     clearSession();
     router.push("/login");
+  }, [clearSession, router]);
+
+  const askToSignIn = useCallback(() => {
+    clearSession();
+    router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
   }, [clearSession, router]);
 
   const completeAuth = useCallback(
@@ -82,9 +88,9 @@ function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    setUnauthorizedHandler(handleLogout);
+    setUnauthorizedHandler(isPublicAuthRoute ? clearSession : askToSignIn);
     return () => setUnauthorizedHandler(null);
-  }, [handleLogout]);
+  }, [askToSignIn, clearSession, isPublicAuthRoute]);
 
   useEffect(() => {
     getCurrentUser()
@@ -92,15 +98,16 @@ function AuthProvider({ children }: { children: ReactNode }) {
         setUser(currentUser);
       })
       .catch(() => {
-        clearSession();
-        if (!isPublicAuthRoute) {
-          router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+        if (isPublicAuthRoute) {
+          clearSession();
+        } else {
+          askToSignIn();
         }
       })
       .finally(() => {
         setIsLoading(false);
       });
-  }, [clearSession, isPublicAuthRoute, router]);
+  }, [askToSignIn, clearSession, isPublicAuthRoute]);
 
   const login = useCallback(
     async (email: string, password: string) => {

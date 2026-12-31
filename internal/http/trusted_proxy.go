@@ -28,16 +28,22 @@ func (s *Server) requestFromTrustedProxy(r *stdhttp.Request) bool {
 	return addrInTrustedCIDRs(addr, s.cfg.TrustedProxyCIDRs)
 }
 
+func (s *Server) forwardedClientIP(r *stdhttp.Request) (netip.Addr, bool) {
+	if !s.requestFromTrustedProxy(r) {
+		return netip.Addr{}, false
+	}
+	// HAProxy adds a line of its own after the one the visitor sent.
+	chain := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	if addr, ok := clientIPFromForwardedChain(chain, s.cfg.TrustedProxyCIDRs); ok {
+		return addr, true
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-Ip")))
+	return addr, err == nil
+}
+
 func (s *Server) clientIPForRequest(r *stdhttp.Request) string {
-	if s.requestFromTrustedProxy(r) {
-		if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), s.cfg.TrustedProxyCIDRs); ok {
-			return addr.String()
-		}
-		if realIP := strings.TrimSpace(r.Header.Get("X-Real-Ip")); realIP != "" {
-			if parsed, err := netip.ParseAddr(realIP); err == nil {
-				return parsed.String()
-			}
-		}
+	if addr, ok := s.forwardedClientIP(r); ok {
+		return addr.String()
 	}
 	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil {
 		return host
@@ -80,13 +86,25 @@ func clientIPFromForwardedChain(header string, trustedCIDRs []string) (netip.Add
 	}
 	parts := strings.Split(header, ",")
 	for i := len(parts) - 1; i >= 0; i-- {
-		addr, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
+		addr, err := parseForwardedAddr(parts[i])
 		if err != nil {
-			continue
+			// Everything further left was written by somebody unknown.
+			return netip.Addr{}, false
 		}
 		if !addrInTrustedCIDRs(addr, trustedCIDRs) {
 			return addr, true
 		}
 	}
 	return netip.Addr{}, false
+}
+
+// parseForwardedAddr also reads 192.0.2.1:4711 and ::ffff:192.0.2.1, some
+// proxies write them like that.
+func parseForwardedAddr(value string) (netip.Addr, error) {
+	value = strings.TrimSpace(value)
+	if withPort, err := netip.ParseAddrPort(value); err == nil {
+		return withPort.Addr().Unmap(), nil
+	}
+	addr, err := netip.ParseAddr(value)
+	return addr.Unmap(), err
 }

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -220,6 +222,62 @@ func TestUDPKeepsClientsApartAndLimitsThem(t *testing.T) {
 		defer item.mu.Unlock()
 		return len(item.sessions) == 0 && len(item.perSource) == 0
 	})
+}
+
+// tunnelConn reports timeouts like connections through the tunnel do.
+type tunnelConn struct{ net.Conn }
+
+type tunnelTimeout struct{}
+
+func (tunnelTimeout) Error() string   { return "i/o timeout" }
+func (tunnelTimeout) Timeout() bool   { return true }
+func (tunnelTimeout) Temporary() bool { return true }
+
+func (c tunnelConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		err = &net.OpError{Op: "read", Net: "udp", Err: tunnelTimeout{}}
+	}
+	return n, err
+}
+
+func TestUDPThroughTheTunnelKeepsOneWayTraffic(t *testing.T) {
+	const idle = 200 * time.Millisecond
+	camera, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer camera.Close()
+	var opened atomic.Int32
+	_, port := startUDP(t, UDPOptions{
+		Idle:   idle,
+		OnOpen: func() { opened.Add(1) },
+		Dial: func(context.Context) (net.Conn, error) {
+			conn, err := net.Dial("udp", camera.LocalAddr().String())
+			return tunnelConn{conn}, err
+		},
+	})
+	conn, err := net.Dial("udp", "127.0.0.1:"+port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	buf := make([]byte, 16)
+	for i := range 12 {
+		_, _ = conn.Write([]byte("frame"))
+		_ = camera.SetReadDeadline(time.Now().Add(time.Second))
+		_, from, err := camera.ReadFrom(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			_, _ = camera.WriteTo([]byte("ok"), from)
+		}
+		time.Sleep(idle / 4)
+	}
+	if opened.Load() != 1 {
+		t.Fatalf("the stream was cut %d times", opened.Load()-1)
+	}
 }
 
 func TestUDPDropsDeniedAndUnrepliedSources(t *testing.T) {

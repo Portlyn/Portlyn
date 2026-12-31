@@ -3,6 +3,7 @@
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 
+import { OwnNetwork, useOwnNetwork } from "@/components/access/network-fields";
 import { Button } from "@/components/ui/button";
 import { Form, Segments, TextField } from "@/components/ui/field";
 import { TagsField } from "@/components/ui/select";
@@ -18,6 +19,7 @@ export const ruleActions: Record<AccessRuleAction, string> = {
 
 export function RulesForm({ id, rules, onSubmit }: { id: string; rules: AccessRule[]; onSubmit: (rules: AccessRule[]) => void }) {
   const [draft, setDraft] = useState<AccessRule[]>(() => (rules.length > 0 ? rules : [{ name: "", action: "authenticate", sources: [], paths: [] }]));
+  const network = useOwnNetwork();
   const change = (index: number, patch: Partial<AccessRule>) =>
     setDraft(draft.map((rule, position) => (position === index ? { ...rule, ...patch } : rule)));
   const move = (index: number, offset: number) => {
@@ -44,6 +46,7 @@ export function RulesForm({ id, rules, onSubmit }: { id: string; rules: AccessRu
             values={rule.sources}
             onChange={(sources) => change(index, { sources })}
             parse={parseSource}
+            action={<OwnNetwork network={network} values={rule.sources} onChange={(sources) => change(index, { sources })} />}
           />
           <TagsField
             label="On paths"

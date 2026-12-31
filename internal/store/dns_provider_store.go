@@ -30,7 +30,7 @@ func (s *DNSProviderStore) Count(ctx context.Context) (int64, error) {
 }
 
 func (s *DNSProviderStore) Create(ctx context.Context, item *domain.DNSProvider) error {
-	return s.db.WithContext(ctx).Create(item).Error
+	return conflict(s.db.WithContext(ctx).Create(item).Error)
 }
 
 func (s *DNSProviderStore) GetByID(ctx context.Context, id uint) (*domain.DNSProvider, error) {
@@ -46,7 +46,17 @@ func (s *DNSProviderStore) GetByID(ctx context.Context, id uint) (*domain.DNSPro
 }
 
 func (s *DNSProviderStore) Update(ctx context.Context, item *domain.DNSProvider) error {
-	return s.db.WithContext(ctx).Save(item).Error
+	return conflict(s.db.WithContext(ctx).Save(item).Error)
+}
+
+// SaveTest writes only what the sign-in at the provider showed.
+func (s *DNSProviderStore) SaveTest(ctx context.Context, item *domain.DNSProvider) error {
+	return s.db.WithContext(ctx).Model(&domain.DNSProvider{}).Where("id = ?", item.ID).UpdateColumns(map[string]any{
+		"last_tested_at":   item.LastTestedAt,
+		"last_test_status": item.LastTestStatus,
+		"last_test_error":  item.LastTestError,
+		"zones":            item.Zones,
+	}).Error
 }
 
 func (s *DNSProviderStore) Delete(ctx context.Context, id uint) error {
@@ -54,5 +64,10 @@ func (s *DNSProviderStore) Delete(ctx context.Context, id uint) error {
 	if err := inUse(db, &domain.Certificate{}, "primary_domain", "dns_provider_id", id); err != nil {
 		return err
 	}
-	return deleteRow(db, &domain.DNSProvider{}, id, "")
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&domain.Domain{}).Where("dns_provider_id = ?", id).UpdateColumn("dns_provider_id", nil).Error; err != nil {
+			return err
+		}
+		return deleteRow(tx, &domain.DNSProvider{}, id, "")
+	})
 }

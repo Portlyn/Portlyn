@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net"
 	"net/netip"
@@ -8,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"portlyn/internal/relay"
 )
 
 type tunnelClient interface {
@@ -158,7 +161,7 @@ func (f *forwarder) accept(active *activeListener) {
 			_ = conn.Close()
 			continue
 		}
-		go handleConn(conn, active.localAddr)
+		go handleConn(conn, active.localAddr, relay.TCPIdleTimeout)
 	}
 }
 
@@ -171,34 +174,14 @@ func (f *forwarder) stop() {
 	}
 }
 
-func handleConn(tunnelConn net.Conn, localAddr string) {
-	defer tunnelConn.Close()
-	local, err := net.DialTimeout("tcp", localAddr, 10*time.Second)
+func handleConn(tunnelConn net.Conn, localAddr string, idle time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	local, err := dialLocal(ctx, "tcp", localAddr)
+	cancel()
 	if err != nil {
 		log.Printf("forwarder: dial local %s failed: %v", localAddr, err)
+		_ = tunnelConn.Close()
 		return
 	}
-	defer local.Close()
-
-	const idle = 5 * time.Minute
-	done := make(chan struct{}, 2)
-	copyIdle := func(dst, src net.Conn) {
-		buf := make([]byte, 32*1024)
-		for {
-			_ = src.SetReadDeadline(time.Now().Add(idle))
-			count, readErr := src.Read(buf)
-			if count > 0 {
-				if _, writeErr := dst.Write(buf[:count]); writeErr != nil {
-					break
-				}
-			}
-			if readErr != nil {
-				break
-			}
-		}
-		done <- struct{}{}
-	}
-	go copyIdle(local, tunnelConn)
-	go copyIdle(tunnelConn, local)
-	<-done
+	relay.TCP(tunnelConn, local, idle, nil)
 }

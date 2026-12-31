@@ -5,7 +5,6 @@ export type AccessMethod = "session" | "oidc_only" | "pin" | "email_code" | "";
 type TLSMode = "offload" | "passthrough" | "none";
 type NodeStatus = "unknown" | "online" | "offline";
 type AuthProvider = "local" | "oidc";
-export type DNSProviderType = "cloudflare" | "hetzner" | "route53" | "digitalocean";
 
 export interface ApiErrorPayload {
   error?: {
@@ -101,6 +100,9 @@ export interface AccessLogEntry {
   user_id?: number;
   user_email?: string;
   access_rule?: string;
+  country?: string;
+  asn?: number;
+  operator?: string;
 }
 
 export interface AccessPolicy {
@@ -126,8 +128,49 @@ export interface Domain {
   notes: string;
   ip_allowlist: string[];
   ip_blocklist: string[];
+  /** Null while the hub picks the provider by itself. */
+  dns_provider_id?: number | null;
   created_at: string;
   updated_at: string;
+}
+
+export type NameState = "here" | "missing" | "elsewhere" | "cloudflare" | "private" | "unknown";
+
+export interface DNSRecord {
+  type: "A" | "AAAA";
+  name: string;
+  value: string;
+}
+
+export interface DomainDNS {
+  domain_id: number;
+  domain: string;
+  state: NameState;
+  addresses: string[];
+  names: Array<{ name: string; state: NameState; addresses: string[]; reached: boolean; needed: boolean }>;
+  records: DNSRecord[];
+  dns_provider_id: number | null;
+  creates_records: boolean;
+  suggested_provider_type: string;
+  name_servers: string[];
+}
+
+/** What is known about a name before it is added. Local names have nothing but `public: false`. */
+export type NameLookup =
+  | { name: string; public: false }
+  | ({ name: string; public: true; public_addresses: string[] } & Pick<
+      DomainDNS,
+      "state" | "addresses" | "records" | "dns_provider_id" | "creates_records" | "suggested_provider_type" | "name_servers"
+    >);
+
+export interface HTTPSSettings {
+  redirect_http_to_https: boolean;
+  redirect_http_to_https_fixed: boolean;
+  acme_email: string;
+  acme_email_fixed: boolean;
+  acme_enabled: boolean;
+  public_addresses: string[];
+  detected_addresses: string[];
 }
 
 export interface Certificate {
@@ -138,6 +181,9 @@ export interface Certificate {
   type: "single" | "wildcard" | "multi_san";
   status: "pending" | "issued" | "failed" | "expiring_soon" | "renewing";
   last_error: string;
+  failure_code: string;
+  step: "" | "name" | "reach" | "order" | "wait";
+  imported: boolean;
   challenge_type: "http-01" | "dns-01";
   issuer: "letsencrypt_prod" | "letsencrypt_staging";
   sans: { id?: number; certificate_id?: number; domain_name: string }[];
@@ -158,12 +204,13 @@ export interface Certificate {
 export interface DNSProvider {
   id: number;
   name: string;
-  type: DNSProviderType;
-  config_hint: string;
+  type: string;
   is_active: boolean;
   last_tested_at: string | null;
-  last_test_status: string;
+  last_test_status: "" | "ok" | "failed" | "unreachable" | "unverified";
   last_test_error: string;
+  /** The domains that the credentials may manage. */
+  zones: string[];
   has_stored_secret: boolean;
   masked_config?: Record<string, string>;
   supported_challenges: string[];
@@ -171,7 +218,23 @@ export interface DNSProvider {
   updated_at: string;
 }
 
+export interface DNSProviderKind {
+  type: string;
+  label: string;
+  key_url?: string;
+  creates_records: boolean;
+  fields: Array<{
+    key: string;
+    label: string;
+    required: boolean;
+    secret: boolean;
+    hint?: string;
+    options?: Array<{ value: string; label: string }>;
+  }>;
+}
+
 type TunnelStatus = "inactive" | "provisioned" | "connected" | "stale";
+type TunnelProblem = "revoked" | "missing" | "off" | "failed" | "blocked";
 
 export interface Node {
   id: number;
@@ -201,7 +264,10 @@ export interface Node {
   wg_rx_bytes?: number;
   wg_tx_bytes?: number;
   advertised_subnets?: string;
+  local_networks?: string;
+  platform?: string;
   tunnel_status?: TunnelStatus | string;
+  tunnel_problem?: TunnelProblem;
   created_at: string;
   updated_at: string;
 }
@@ -214,7 +280,7 @@ export interface PortForwardStatus {
   active: number;
   total: number;
   denied: number;
-  last_denied?: { ip: string; reason: string; at: string };
+  last_denied?: { ip: string; reason: string; country?: string; asn?: number; operator?: string; at: string };
   rx_bytes: number;
   tx_bytes: number;
 }
@@ -234,6 +300,7 @@ export interface PortForward {
   ip_blocklist: string[];
   allowed_countries: string[];
   blocked_countries: string[];
+  blocked_asns: number[];
   enabled: boolean;
   status: PortForwardStatus;
   created_at: string;
@@ -254,6 +321,7 @@ export interface PortForwardPayload {
   ip_blocklist: string[];
   allowed_countries: string[];
   blocked_countries: string[];
+  blocked_asns: number[];
 }
 
 export interface MeshClient {
@@ -264,6 +332,8 @@ export interface MeshClient {
   wg_tunnel_ip?: string;
   wg_allowed_ips?: string;
   allowed_node_ids?: string;
+  networks?: string;
+  outdated?: boolean;
   enabled: boolean;
   wg_last_handshake?: string | null;
   tunnel_status?: TunnelStatus | string;
@@ -284,9 +354,11 @@ export interface TunnelSettings {
   server_public_key?: string;
   server_endpoint?: string;
   listen_port?: number;
+  port_fixed?: boolean;
   cidr?: string;
   server_tunnel_ip?: string;
   config_path?: string;
+  error?: string;
   configured_peer_count: number;
   connected_peer_count: number;
 }
@@ -382,6 +454,7 @@ export interface Service {
   ip_blocklist: string[];
   allowed_countries: string[];
   blocked_countries: string[];
+  blocked_asns: number[];
   access_windows: AccessWindow[];
   access_rules?: AccessRule[];
   login_hosts?: string[];
@@ -395,6 +468,7 @@ export interface Service {
   service_status?: string;
   service_status_error?: string;
   service_status_checked_at?: string;
+  service_status_since?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -447,6 +521,10 @@ export interface NodeEnrollmentToken {
   single_use: boolean;
   active: boolean;
   used_at: string | null;
+  node_id: number | null;
+  last_attempt_at?: string | null;
+  last_attempt_name?: string;
+  last_attempt_error?: "used" | "expired" | "insecure" | "tunnel_off" | "";
   created_at: string;
   updated_at: string;
 }
@@ -532,12 +610,21 @@ export interface SystemOverview {
       use_group_policy: boolean;
       inherited_from_group?: string;
     }>;
-    config: Array<{ code: string; message: string }>;
+    config: Array<{ code: string; message: string; names?: string[]; built_at?: string }>;
   };
   health: {
     livez: { name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string };
     readyz: Array<{ name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string }>;
-    services: Array<{ name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string }>;
+    services: Array<{
+      name: string;
+      scope: string;
+      level: string;
+      summary: string;
+      reason?: string;
+      checked_at: string;
+      since?: string;
+      service_id?: number;
+    }>;
     cluster: Array<{ name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string }>;
   };
 }
@@ -597,6 +684,14 @@ export interface UpdateStatus {
   install_method: "docker" | "binary";
 }
 
+export interface BackupStatus {
+  enabled: boolean;
+  keep: number;
+  directory: string;
+  failure?: string;
+  items: Array<{ name: string; size: number; created: string }>;
+}
+
 export interface AuthSettings {
   id: number;
   frontend_base_url: string;
@@ -643,6 +738,7 @@ export interface AuthSettings {
   otp_request_limit: number;
   otp_request_window_seconds: number;
   require_mfa_for_admins: boolean;
+  require_mfa_for_admins_fixed?: boolean;
   smtp_enabled: boolean;
   smtp_host: string;
   smtp_port: number;
@@ -689,31 +785,27 @@ export interface UserPayload {
 
 export interface DomainPayload {
   name: string;
-  type: "root" | "subdomain";
-  provider: string;
+  type?: "root" | "subdomain";
   notes: string;
   ip_allowlist: string[];
   ip_blocklist: string[];
   auto_certificate?: boolean;
+  /** Zero lets the hub choose. */
+  dns_provider_id?: number;
 }
 
 export interface CertificatePayload {
-  domain_id: number;
-  primary_domain?: string;
-  type: "single" | "wildcard" | "multi_san";
-  challenge_type: "http-01" | "dns-01";
+  names: string[];
+  challenge_type?: "http-01" | "dns-01";
+  dns_provider_id?: number;
   issuer: "letsencrypt_prod" | "letsencrypt_staging";
-  sans: string[];
-  expires_at?: string;
-  renewal_window_days: number;
   is_auto_renew: boolean;
-  dns_provider_id?: number | null;
 }
 
 export interface DNSProviderPayload {
   name: string;
-  type: DNSProviderType;
-  config: Record<string, string>;
+  type: string;
+  config?: Record<string, string>;
   is_active: boolean;
 }
 

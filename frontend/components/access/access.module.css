@@ -1,0 +1,24 @@
+button.here {
+  min-width: 0;
+  font-weight: 400;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.database {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.database strong {
+  display: block;
+  font-weight: 500;
+}
+
+.place {
+  display: grid;
+  justify-items: start;
+}

@@ -99,6 +99,9 @@ components:
         node:
           type: string
           description: Reference a site/node by name instead of node_id (resolved server-side). Ignored if node_id is set.
+        allowed_countries: { type: array, items: { type: string }, description: ISO 3166 codes. A new code answers 409 while the country database is not loaded. }
+        blocked_countries: { type: array, items: { type: string } }
+        blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
     Service:
       type: object
       description: Service response. Includes the nested access_policy (mirroring the request) plus flat fields for backward compatibility and read-only derived fields.
@@ -154,6 +157,7 @@ components:
         blocked_countries:
           type: array
           items: { type: string, minLength: 2, maxLength: 2 }
+        blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
         ip_allowlist:
           type: array
           items: { type: string }
@@ -170,6 +174,7 @@ components:
         notes: { type: string }
         ip_allowlist: { type: array, items: { type: string } }
         ip_blocklist: { type: array, items: { type: string } }
+        dns_provider_id: { type: integer, nullable: true, description: DNS provider chosen for this domain. Null while the hub picks it by the domains each provider manages. }
     DomainCreate:
       type: object
       required: [name, type]
@@ -183,10 +188,54 @@ components:
         auto_certificate:
           type: boolean
           default: true
-          description: When true (default) and a single active DNS provider exists, a dns-01 Let's Encrypt certificate is requested automatically. The created certificate id is returned in the X-Portlyn-Auto-Certificate-Id response header.
+          description: When true (default), missing certificates are requested. With a DNS provider that is one for the domain and its wildcard, and its id is returned in the X-Portlyn-Auto-Certificate-Id response header. Without one the domain itself only gets a certificate when it points to this hub.
         dns_provider_id:
           type: integer
-          description: Explicit DNS provider to use for auto-issuance instead of auto-selecting.
+          description: DNS provider that manages this domain. Chosen by the hub when missing.
+    DomainDNS:
+      type: object
+      properties:
+        domain_id: { type: integer }
+        domain: { type: string }
+        state: { $ref: "#/components/schemas/NameState" }
+        addresses: { type: array, items: { type: string } }
+        names:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              state: { $ref: "#/components/schemas/NameState" }
+              addresses: { type: array, items: { type: string } }
+              reached: { type: boolean, description: A request to the name arrived at this hub. }
+              needed: { type: boolean, description: A service uses the name. }
+        records:
+          type: array
+          description: Records that lead to this hub. Empty while its public address is unknown.
+          items: { $ref: "#/components/schemas/DNSRecord" }
+        dns_provider_id: { type: integer, nullable: true }
+        creates_records: { type: boolean, description: The hub can create the records through the DNS provider. }
+        suggested_provider_type: { type: string, description: Provider recognized by the name servers, or empty. }
+        name_servers: { type: array, items: { type: string } }
+    DNSRecord:
+      type: object
+      properties:
+        type: { type: string, enum: [A, AAAA] }
+        name: { type: string }
+        value: { type: string }
+    NameState:
+      type: string
+      enum: [here, missing, elsewhere, cloudflare, private, unknown]
+    HTTPSSettings:
+      type: object
+      properties:
+        redirect_http_to_https: { type: boolean }
+        redirect_http_to_https_fixed: { type: boolean, description: Set by REDIRECT_HTTP_TO_HTTPS and not changeable here. }
+        acme_email: { type: string }
+        acme_email_fixed: { type: boolean, description: Set by ACME_EMAIL and not changeable here. }
+        acme_enabled: { type: boolean }
+        public_addresses: { type: array, items: { type: string }, description: Entered by an admin. Empty while the hub finds its address by itself. }
+        detected_addresses: { type: array, items: { type: string } }
     Certificate:
       type: object
       properties:
@@ -196,6 +245,12 @@ components:
         type: { type: string, enum: [single, wildcard, multi_san] }
         status: { type: string, enum: [pending, issued, failed, expiring_soon, renewing] }
         last_error: { type: string }
+        failure_code:
+          type: string
+          description: Why the last attempt failed, empty when it did not.
+          enum: ["", no_record, points_elsewhere, private_address, address_unknown, not_reachable, provider_missing, provider_refused, provider_unreachable, not_propagated, rate_limited, caa, name_refused, email_refused, issuer_unreachable, acme_off, other]
+        step: { type: string, enum: ["", name, reach, order, wait], description: What the hub is doing right now. }
+        imported: { type: boolean, description: Brought along as a file. Never renewed by the hub. }
         challenge_type: { type: string, enum: [http-01, dns-01] }
         issuer: { type: string, enum: [letsencrypt_prod, letsencrypt_staging] }
         issued_at: { type: string, format: date-time, nullable: true }
@@ -203,43 +258,46 @@ components:
         next_renewal_at: { type: string, format: date-time, nullable: true }
         is_auto_renew: { type: boolean }
         failure_count: { type: integer, description: Consecutive failed syncs. Reset by a successful sync, retry, renew or edit. }
-        next_attempt_at: { type: string, format: date-time, nullable: true, description: Earliest automatic sync. Failed syncs back off from 5 minutes up to 24 hours. }
+        next_attempt_at: { type: string, format: date-time, nullable: true, description: Earliest automatic sync. Refusals of the authority back off from 5 minutes up to 24 hours, mistakes the hub finds by itself are checked again within 10 minutes. }
         dns_provider_id: { type: integer, nullable: true }
     CertificateCreate:
       type: object
-      required: [domain_id, type, challenge_type, issuer]
+      description: The names are enough, everything else is chosen by the hub when it is missing.
       properties:
+        names: { type: array, items: { type: string }, description: Replaces primary_domain and sans. }
         domain_id: { type: integer }
         type: { type: string, enum: [single, wildcard, multi_san] }
         challenge_type: { type: string, enum: [http-01, dns-01] }
         issuer: { type: string, enum: [letsencrypt_prod, letsencrypt_staging] }
         primary_domain: { type: string }
         sans: { type: array, items: { type: string } }
-        is_auto_renew: { type: boolean }
-        renewal_window_days: { type: integer, minimum: 7, maximum: 90 }
+        is_auto_renew: { type: boolean, default: true }
+        renewal_window_days: { type: integer, minimum: 7, maximum: 90, deprecated: true, description: Has no effect. ACME_RENEW_WITHIN applies to every certificate. }
         dns_provider_id: { type: integer }
     DNSProvider:
       type: object
       properties:
         id: { type: integer }
         name: { type: string }
-        type: { type: string, enum: [cloudflare, hetzner, route53, digitalocean] }
+        type: { type: string, description: One of the types from /dns-providers/types. }
         is_active: { type: boolean }
-        config_hint: { type: string }
         has_stored_secret: { type: boolean }
-        last_test_status: { type: string }
+        last_tested_at: { type: string, format: date-time, nullable: true }
+        last_test_status: { type: string, enum: ["", ok, failed, unreachable, unverified] }
+        last_test_error: { type: string }
+        zones: { type: array, items: { type: string }, description: Domains the credentials may manage. }
         supported_challenges: { type: array, items: { type: string } }
     DNSProviderCreate:
       type: object
       required: [name, type]
       properties:
         name: { type: string }
-        type: { type: string, enum: [cloudflare, hetzner, route53, digitalocean] }
+        type: { type: string, description: One of the types from /dns-providers/types. }
         is_active: { type: boolean }
         config:
           type: object
           additionalProperties: { type: string }
-          description: Provider credentials (e.g. api_token). Stored encrypted, never returned.
+          description: Provider credentials with the field names from /dns-providers/types (e.g. api_token). Stored encrypted, never returned.
     Node:
       type: object
       properties:
@@ -249,9 +307,34 @@ components:
         wg_public_key: { type: string }
         wg_tunnel_ip: { type: string }
         wg_endpoint: { type: string }
+        advertised_subnets: { type: string, description: Comma separated networks that are reached through the node }
+        local_networks: { type: string, description: Comma separated private networks the machine is connected to, as the agent reports them }
+        platform: { type: string, description: 'linux, darwin, windows or docker, as the agent reports it' }
+        wg_last_handshake: { type: string, format: date-time, nullable: true }
         tunnel_status:
           type: string
           enum: [inactive, provisioned, connected, stale]
+          description: Connected means a handshake within the last three minutes
+        tunnel_problem:
+          type: string
+          enum: [revoked, missing, "off", failed, blocked]
+          description: Why an online node has no tunnel. Blocked means that its UDP packets do not arrive.
+        tunnel_revoked_at: { type: string, format: date-time, nullable: true }
+    TunnelSettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        configured: { type: boolean }
+        server_public_key: { type: string }
+        server_endpoint: { type: string, example: "vpn.example.com:51820" }
+        listen_port: { type: integer, minimum: 1, maximum: 65535 }
+        port_fixed: { type: boolean, description: The port cannot be changed because the hub runs in a container }
+        cidr: { type: string, example: 10.42.0.0/16 }
+        server_tunnel_ip: { type: string }
+        config_path: { type: string }
+        error: { type: string, description: Why the tunnel is not running although it is enabled }
+        configured_peer_count: { type: integer }
+        connected_peer_count: { type: integer }
     TunnelBootstrapResponse:
       type: object
       properties:
@@ -353,6 +436,11 @@ components:
         description: { type: string }
         wg_public_key: { type: string }
         wg_tunnel_ip: { type: string }
+        wg_allowed_ips: { type: string, description: Networks in the config of the device }
+        allowed_node_ids: { type: string, description: Comma separated node ids }
+        networks: { type: string, description: 'Networks the device may reach, empty for all networks of its nodes' }
+        outdated: { type: boolean, description: The device needs a new config }
+        wg_last_handshake: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
     ClientConfig:
       type: object
@@ -363,6 +451,36 @@ components:
         allowed_ips:
           type: array
           items: { type: string }
+    LimitReason:
+      type: string
+      description: The limit that refused a visitor
+      enum: [blocked_network, network_not_allowed, crowdsec, crowdsec_unavailable, blocked_country, country_not_allowed, country_unknown, blocked_operator, no_country_database]
+    Place:
+      type: object
+      properties:
+        ip: { type: string }
+        network: { type: string, description: "The address as one household uses it: a /64 for IPv6, a /24 for private IPv4. Missing on loopback." }
+        local: { type: boolean, description: "Private, shared (100.64.0.0/10), link-local or loopback. Country and operator rules do not apply." }
+        country: { type: string, description: ISO 3166 code }
+        asn: { type: integer }
+        operator: { type: string }
+        credit: { type: string, enum: [db-ip], description: Set while a source is in use whose licence asks for a link }
+    CountryDatabase:
+      type: object
+      description: State on the hub that answers. Each hub keeps its own copy of the files.
+      properties:
+        enabled: { type: boolean }
+        state: { type: string, enum: ["off", loading, ready, outdated, failed] }
+        automatic: { type: boolean, description: False with an uploaded file or geoip_db_path }
+        updating: { type: boolean }
+        source: { type: string, enum: [ip-location-db, db-ip, upload, file] }
+        operator_source: { type: string, enum: [ip-location-db, db-ip, upload], description: Missing while operators cannot be looked up }
+        built_at: { type: string, format: date-time }
+        checked_at: { type: string, format: date-time }
+        next_check_at: { type: string, format: date-time }
+        error: { type: string, enum: [unreachable, missing, checksum, invalid, disk, file], description: Why the last attempt failed }
+        error_host: { type: string }
+        used_by: { type: integer, description: Active services and ports with country or operator rules }
     PortForward:
       type: object
       properties:
@@ -380,6 +498,7 @@ components:
         ip_blocklist: { type: array, items: { type: string } }
         allowed_countries: { type: array, items: { type: string } }
         blocked_countries: { type: array, items: { type: string } }
+        blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
         enabled: { type: boolean }
         status:
           type: object
@@ -393,7 +512,10 @@ components:
               type: object
               properties:
                 ip: { type: string }
-                reason: { type: string }
+                reason: { $ref: "#/components/schemas/LimitReason" }
+                country: { type: string }
+                asn: { type: integer }
+                operator: { type: string }
                 at: { type: string, format: date-time }
             rx_bytes: { type: integer }
             tx_bytes: { type: integer }
@@ -414,6 +536,7 @@ components:
         ip_blocklist: { type: array, items: { type: string } }
         allowed_countries: { type: array, items: { type: string } }
         blocked_countries: { type: array, items: { type: string } }
+        blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
         enabled: { type: boolean, default: true }
     Session:
       type: object
@@ -468,12 +591,15 @@ paths:
   /auth/logout:
     post:
       summary: End the current session
+      description: Finds the session by the access token or by the refresh cookie.
+      security: []
       responses:
         "200": { description: Session revoked }
 
   /auth/refresh:
     post:
       summary: Exchange a refresh cookie for a new access token
+      description: The replaced cookie gets the same answer for one more minute, so that tabs can renew at the same time.
       security: []
       responses:
         "200": { description: New token issued }
@@ -512,8 +638,16 @@ paths:
               properties:
                 email: { type: string, format: email }
       responses:
-        "200": { description: Code sent if the account exists }
-        "429": { description: Rate limited }
+        "200":
+          description: The same answer for every address, a code is only sent if the account exists
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  expires_at: { type: string, format: date-time }
+        "404": { description: One-time codes are turned off }
+        "409": { description: No mail server is configured }
 
   /auth/verify-otp:
     post:
@@ -601,10 +735,24 @@ paths:
 
   /auth/oidc/start:
     get:
-      summary: Begin OIDC login redirect
+      summary: Begin an OIDC login
+      description: Sets a cookie that the callback requires, so the login can only be finished in the same browser.
       security: []
+      parameters:
+        - in: query
+          name: next
+          description: Path on the dashboard to open afterwards
+          schema: { type: string }
       responses:
-        "302": { description: Redirect to identity provider }
+        "200":
+          description: Address of the identity provider
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string, format: uri }
+        "404": { description: Single sign-on is turned off }
 
   /auth/oidc/callback:
     get:
@@ -621,13 +769,59 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Session issued }
-        "401": { description: State mismatch or provider rejected the code }
+        "401": { description: State expired, started in another browser, or provider rejected the code }
 
   /me:
     get:
       summary: Current user profile
       responses:
         "200": { description: Profile, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+
+  /me/apps:
+    get:
+      summary: Services the current user can open
+      responses:
+        "200":
+          description: Apps by name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  apps:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        host: { type: string }
+                        path: { type: string }
+                        section: { type: string, description: First service group by name }
+                        down: { type: boolean }
+                        pinned: { type: boolean }
+                        opened_at: { type: string, format: date-time }
+
+  /me/apps/{id}/pin:
+    put:
+      summary: Pin an app to the top of the own start page
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [pinned], properties: { pinned: { type: boolean } } } } }
+      responses:
+        "204": { description: Saved }
+        "404": { description: Not an app of the user }
+
+  /me/apps/{id}/opened:
+    post:
+      summary: Remember when an app was opened last
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Saved }
+        "404": { description: Not an app of the user }
 
   /me/password:
     post:
@@ -913,6 +1107,34 @@ paths:
           description: Magic link
           content: { application/json: { schema: { $ref: "#/components/schemas/MagicLinkResponse" } } }
 
+  /services/{id}/uptime:
+    get:
+      tags: [Services]
+      summary: Checks of a service per hour for the last 90 days
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: One entry per hour in which the service was checked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hours:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        hour: { type: integer, description: Hours since 1970-01-01 UTC }
+                        checks: { type: integer }
+                        failures: { type: integer }
+                        latency_ms: { type: integer, description: Sum over all successful checks }
+        "404": { description: Service not found }
+
   /services/{id}/last-denials:
     parameters:
       - in: path
@@ -976,11 +1198,29 @@ paths:
     get:
       summary: Read tunnel server settings
       responses:
-        "200": { description: Settings }
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/TunnelSettings" } } } }
     patch:
-      summary: Update tunnel server settings (and start/stop the server)
+      summary: Update the tunnel server settings
+      description: |
+        Changes apply at once. Connected nodes learn a new address, port or
+        network by themselves, devices are marked as outdated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                server_endpoint: { type: string }
+                listen_port: { type: integer, minimum: 1, maximum: 65535 }
+                cidr: { type: string }
+                server_tunnel_ip: { type: string, description: Defaults to the first address of the network }
+                config_path: { type: string }
       responses:
-        "200": { description: Updated }
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/TunnelSettings" } } } }
+        "400": { description: Invalid request }
+        "409": { description: "The settings cannot work and were not saved. The code starts with tunnel_address_, tunnel_port_ or tunnel_network_." }
 
   /nodes/{id}/wg-bootstrap:
     parameters:
@@ -1002,6 +1242,7 @@ paths:
         "200":
           description: Client config bundle
           content: { application/json: { schema: { $ref: "#/components/schemas/TunnelBootstrapResponse" } } }
+        "403": { description: The tunnel was revoked. The node needs a new install command. }
         "409": { description: Node already provisioned (pass force_reissue=true to override) }
 
   /nodes/{id}/wg-tunnel:
@@ -1067,6 +1308,8 @@ paths:
         - { in: query, name: ip, schema: { type: string }, description: Client IP prefix }
         - { in: query, name: q, schema: { type: string }, description: Matches path, user agent or user email }
         - { in: query, name: outcome, schema: { type: string } }
+        - { in: query, name: country, schema: { type: string }, description: "Country codes, separated by commas" }
+        - { in: query, name: asn, schema: { type: string }, description: "Network operators, like 3320 or AS3320, separated by commas" }
         - { in: query, name: before, schema: { type: string, format: date-time } }
         - { in: query, name: limit, schema: { type: integer, default: 200, maximum: 1000 } }
       responses:
@@ -1077,6 +1320,28 @@ paths:
       summary: Installed and latest release, from the periodic update check (admin only)
       responses:
         "200": { description: Update status }
+
+  /system/backups:
+    get:
+      summary: Nightly copies on the server and why the last one failed, if it did (admin only)
+      responses:
+        "200": { description: Copies }
+
+  /system/backup:
+    post:
+      summary: Download everything as one encrypted file (admin session only, no API tokens)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [passphrase]
+              properties:
+                passphrase: { type: string, minLength: 8 }
+      responses:
+        "200": { description: Backup, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "400": { description: Passphrase too short }
 
   /system/overview:
     get:
@@ -1091,12 +1356,13 @@ paths:
         "200": { description: List, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Domain" } } } } }
     post:
       summary: Create domain (admin only)
-      description: When auto_certificate is true (default) and a single active DNS provider exists, a dns-01 certificate is requested automatically; its id is returned in the X-Portlyn-Auto-Certificate-Id header.
+      description: Missing certificates are requested in the background, see auto_certificate.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/DomainCreate" } } }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Domain" } } } }
+        "409": { description: The name already exists }
     put:
       summary: Upsert domain by FQDN (admin only)
       description: Idempotent apply keyed on the domain name. Creates when absent, updates in place when present.
@@ -1126,6 +1392,91 @@ paths:
       responses:
         "204": { description: Deleted }
 
+  /domains/dns:
+    get:
+      summary: Where the public domains point to
+      parameters:
+        - in: query
+          name: fresh
+          schema: { type: boolean }
+          description: Ask the name servers again instead of using answers that are a few seconds old.
+      responses:
+        "200": { description: List, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DomainDNS" } } } } }
+
+  /domains/lookup:
+    get:
+      summary: Look up a name before it is added as a domain
+      parameters:
+        - in: query
+          name: name
+          required: true
+          schema: { type: string }
+        - in: query
+          name: fresh
+          schema: { type: boolean }
+          description: Ask the name servers again instead of using an answer that is a few seconds old.
+      responses:
+        "200":
+          description: Result. Only name and public are present for names that do not exist on the internet.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  public: { type: boolean }
+                  state: { $ref: "#/components/schemas/NameState" }
+                  addresses: { type: array, items: { type: string } }
+                  records: { type: array, items: { $ref: "#/components/schemas/DNSRecord" } }
+                  dns_provider_id: { type: integer, nullable: true }
+                  creates_records: { type: boolean }
+                  suggested_provider_type: { type: string }
+                  name_servers: { type: array, items: { type: string } }
+                  public_addresses: { type: array, items: { type: string } }
+        "400": { description: Not a host name }
+
+  /domains/{id}/dns:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Point names of the domain to this hub through its DNS provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [names]
+              properties:
+                names: { type: array, items: { type: string } }
+                replace: { type: boolean, default: false, description: Replace address records and aliases that lead somewhere else. }
+      responses:
+        "204": { description: Created }
+        "409": { description: "record_exists, dns_provider_missing, dns_provider_read_only, dns_provider_failed or public_address_unknown" }
+        "502": { description: The DNS provider refused or did not answer }
+
+  /certificates/import:
+    post:
+      summary: Add a certificate from a file
+      description: Names and expiry are read from the certificate. One with the same first name is replaced. It is never renewed by the hub.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [certificate_pem, private_key_pem]
+              properties:
+                certificate_pem: { type: string, description: The certificate with its chain. }
+                private_key_pem: { type: string }
+      responses:
+        "200": { description: Replaced, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "400": { description: "invalid_certificate or domain_missing" }
+
   /certificates:
     get:
       summary: List certificates (admin only)
@@ -1137,7 +1488,7 @@ paths:
         - in: query
           name: sync
           schema: { type: boolean }
-          description: When true, issue synchronously and return the terminal status instead of leaving it pending for the background worker.
+          description: When true, wait for the result as long as the request may take. The work goes on in the background afterwards.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CertificateCreate" } } }
@@ -1170,9 +1521,10 @@ paths:
         required: true
         schema: { type: integer }
     post:
-      summary: Retry issuance for a failed certificate (synchronous)
+      summary: Try again in the background
       responses:
-        "200": { description: Certificate, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "409": { description: The certificate is imported }
 
   /certificates/{id}/renew:
     parameters:
@@ -1181,9 +1533,10 @@ paths:
         required: true
         schema: { type: integer }
     post:
-      summary: Force renewal (synchronous)
+      summary: Replace the certificate in the background, also when it is still valid
       responses:
-        "200": { description: Certificate, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "409": { description: The certificate is imported }
 
   /certificates/{id}/sync-status:
     parameters:
@@ -1192,9 +1545,10 @@ paths:
         required: true
         schema: { type: integer }
     post:
-      summary: Reconcile and return current certificate status
+      summary: Check the certificate in the background and renew it when it is due
       responses:
-        "200": { description: Certificate, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "409": { description: The certificate is imported }
 
   /dns-providers:
     get:
@@ -1203,11 +1557,41 @@ paths:
         "200": { description: List, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DNSProvider" } } } } }
     post:
       summary: Create DNS provider (admin only)
+      description: Signs in at the provider. The result is in last_test_status, last_test_error and zones, the provider is saved either way.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/DNSProviderCreate" } } }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/DNSProvider" } } } }
+
+  /dns-providers/types:
+    get:
+      summary: Supported DNS providers and the fields each one needs
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type: { type: string }
+                    label: { type: string }
+                    key_url: { type: string, format: uri, description: Page of the provider where the credentials are created. }
+                    creates_records: { type: boolean }
+                    fields:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          key: { type: string }
+                          label: { type: string }
+                          required: { type: boolean }
+                          secret: { type: boolean }
+                          hint: { type: string }
+                          options: { type: array, items: { type: object, properties: { value: { type: string }, label: { type: string } } } }
 
   /dns-providers/{id}:
     parameters:
@@ -1235,9 +1619,20 @@ paths:
         required: true
         schema: { type: integer }
     post:
-      summary: Test DNS provider credentials
+      summary: Sign in at the DNS provider, list its domains and try to write a record
       responses:
-        "200": { description: Test result }
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  status: { type: string, enum: [ok, failed, unreachable, unverified] }
+                  error: { type: string }
+                  zones: { type: array, items: { type: string } }
+                  tested_at: { type: string, format: date-time }
 
   /users:
     get:
@@ -1610,6 +2005,7 @@ paths:
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Client" } } } }
     post:
       summary: Create a WireGuard client
+      description: Turns the tunnel on if this is the first node or device.
       requestBody:
         required: true
         content:
@@ -1623,12 +2019,48 @@ paths:
                 allowed_node_ids:
                   type: array
                   items: { type: integer }
+                networks:
+                  type: array
+                  description: Limits the device to some networks of these nodes
+                  items: { type: string }
       responses:
         "201":
           description: Created. The private key is in the config text and shown only once.
           content: { application/json: { schema: { $ref: "#/components/schemas/ClientConfig" } } }
+        "400": { description: Invalid request or a network that no chosen node announces }
+        "409": { description: The tunnel could not be turned on. The code names the setting. }
 
   /clients/{id}:
+    patch:
+      summary: Update a client
+      description: |
+        The config of the device stays valid. It is marked as outdated if it
+        lacks a network that the device may reach now.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 255 }
+                description: { type: string, maxLength: 1024 }
+                allowed_node_ids:
+                  type: array
+                  items: { type: integer }
+                networks:
+                  type: array
+                  description: Needs allowed_node_ids. An empty list means all networks of the nodes, without it the limits stay.
+                  items: { type: string }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }
+        "400": { description: Invalid request or a network that no chosen node announces }
+        "404": { description: Not found }
     delete:
       summary: Delete a client
       parameters:
@@ -1780,7 +2212,9 @@ paths:
       description: |
         Called by the agent, not by an operator. The token and the node are handled
         in one transaction, so a failure leaves a single-use token usable. The
-        heartbeat token in the response is shown once.
+        heartbeat token in the response is shown once. A token made for a node
+        puts the machine in its place. An agent that sends its heartbeat token
+        as bearer token keeps the node it already is.
       security: []
       requestBody:
         required: true
@@ -1806,6 +2240,8 @@ paths:
                   heartbeat_token: { type: string }
                   heartbeat_url: { type: string }
         "401": { description: Invalid, expired or already used token }
+        "412": { description: The tunnel is off, the token was not used }
+        "426": { description: HTTPS is required }
         "429": { description: Rate limited }
 
   /nodes/{id}/heartbeat:
@@ -1833,7 +2269,10 @@ paths:
                 wg_last_handshake: { type: string, format: date-time }
                 wg_rx_bytes: { type: integer }
                 wg_tx_bytes: { type: integer }
-                tunnel_status: { type: string, enum: [inactive, provisioned, connected, stale] }
+                wg_handshake_age_seconds: { type: integer, minimum: 0, description: Used instead of wg_last_handshake, so the clock of the node does not matter }
+                tunnel_status: { type: string, enum: [inactive, provisioned, connected, stale], description: Ignored, the hub goes by the handshake }
+                local_networks: { type: array, maxItems: 64, items: { type: string } }
+                platform: { type: string, maxLength: 32 }
       responses:
         "200": { description: Accepted }
         "401": { description: Heartbeat token or certificate rejected }
@@ -1841,7 +2280,10 @@ paths:
   /nodes/{id}/tunnel-targets:
     get:
       summary: Services the node should forward to
-      description: Read by the agent to know which upstreams to expose through the tunnel.
+      description: |
+        Read by the agent to know which upstreams to expose through the tunnel
+        and how to reach the hub. Agents ask once a minute and when the hub tells
+        them to through the tunnel.
       security: []
       parameters:
         - in: path
@@ -1855,19 +2297,21 @@ paths:
   /node-enrollment-tokens:
     get:
       summary: List enrolment tokens
+      description: last_attempt_error is used, expired, insecure or tunnel_off when a machine was turned away.
       responses:
         "200": { description: List }
     post:
       summary: Create an enrolment token
+      description: Turns the tunnel on if this is the first node or device.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [name]
               properties:
-                name: { type: string, minLength: 2, maxLength: 255 }
+                name: { type: string, minLength: 2, maxLength: 255, description: Required without node_id }
+                node_id: { type: integer, description: Lets the machine take the place of this node. Earlier unused tokens for it stop working. }
                 description: { type: string }
                 ttl_seconds: { type: integer, minimum: 60, maximum: 2592000 }
                 single_use: { type: boolean, default: true }
@@ -1883,8 +2327,11 @@ paths:
                   name: { type: string }
                   single_use: { type: boolean }
                   expires_at: { type: string, format: date-time, nullable: true }
+                  node_id: { type: integer, nullable: true }
                   token: { type: string }
                   setup_command: { type: string }
+        "404": { description: The node does not exist }
+        "409": { description: The tunnel could not be turned on. The code names the setting. }
 
   /node-enrollment-tokens/{id}:
     delete:
@@ -1969,7 +2416,8 @@ paths:
                 service_id: { type: integer }
                 email: { type: string, format: email }
       responses:
-        "200": { description: Sent if the address is allowed for that route }
+        "200": { description: The same answer for every address, a code is only sent if the address is allowed for that route }
+        "409": { description: No mail server is configured }
         "429": { description: Rate limited }
 
   /route-auth/verify-email-code:
@@ -2054,6 +2502,27 @@ paths:
         "200": { description: Updated }
         "400": { description: Rejected, for example disabling the last remaining login method }
 
+  /settings/https:
+    get:
+      summary: Redirect, Let's Encrypt email and public address
+      responses:
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/HTTPSSettings" } } } }
+    patch:
+      summary: Change them, they apply at once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                redirect_http_to_https: { type: boolean }
+                acme_email: { type: string, maxLength: 255 }
+                public_addresses: { type: array, items: { type: string } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/HTTPSSettings" } } } }
+        "409": { description: The value is fixed by an environment variable }
+
   /settings/auth/test-email:
     post:
       summary: Send a test email with the configured SMTP settings
@@ -2070,13 +2539,85 @@ paths:
         "200": { description: Sent }
         "502": { description: SMTP rejected the message }
 
-  /settings/network:
+  /settings/alerts:
     get:
-      summary: GeoIP and CrowdSec settings
+      tags: [Settings]
+      summary: Who gets emails about outages
       responses:
-        "200": { description: Settings }
+        "200": { description: Recipients and whether an email server is set up }
     patch:
-      summary: Update GeoIP and CrowdSec settings
+      tags: [Settings]
+      summary: Change who gets emails about outages
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [emails]
+              properties:
+                emails:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, format: email }
+      responses:
+        "200": { description: Saved }
+        "400": { description: Not an email address }
+
+  /settings/alerts/test:
+    post:
+      tags: [Settings]
+      summary: Send a test message to all recipients
+      responses:
+        "200": { description: Sent }
+        "400": { description: No recipients }
+        "409": { description: No email server is set up }
+        "502": { description: The email server refused the message }
+
+  /settings/network/country-database/update:
+    post:
+      summary: Look for a newer country database now
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/CountryDatabase" } } } }
+        "409": { description: Automatic updates are off }
+
+  /settings/network/country-database/upload:
+    post:
+      summary: Use an own file with countries or network operators
+      description: An .mmdb file, also packed with gzip, up to 64 MB. What it contains is detected. Every hub uses it, and automatic updates stop.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200": { description: In use, content: { application/json: { schema: { $ref: "#/components/schemas/CountryDatabase" } } } }
+        "400": { description: Not a usable file }
+    delete:
+      summary: Forget own files and go back to automatic updates
+      responses:
+        "200": { description: State, content: { application/json: { schema: { $ref: "#/components/schemas/CountryDatabase" } } } }
+
+  /geo/lookup:
+    get:
+      summary: Country and network operator of an address
+      parameters:
+        - { in: query, name: ip, schema: { type: string }, description: Defaults to the address of the caller }
+      responses:
+        "200": { description: Place, content: { application/json: { schema: { $ref: "#/components/schemas/Place" } } } }
+
+  /geo/operators:
+    get:
+      summary: Find network operators
+      parameters:
+        - { in: query, name: q, schema: { type: string }, description: Part of the name or the number }
+        - { in: query, name: asn, schema: { type: string }, description: "Numbers to name, separated by commas" }
+      responses:
+        "200": { description: Up to 30 operators with asn and name }
+
+  /geo/check:
+    post:
+      summary: Check whether limits would refuse the caller
       requestBody:
         required: true
         content:
@@ -2084,7 +2625,48 @@ paths:
             schema:
               type: object
               properties:
-                geoip_db_path: { type: string }
+                ip_allowlist: { type: array, items: { type: string } }
+                ip_blocklist: { type: array, items: { type: string } }
+                allowed_countries: { type: array, items: { type: string } }
+                blocked_countries: { type: array, items: { type: string } }
+                blocked_asns: { type: array, items: { type: integer } }
+      responses:
+        "200":
+          description: Place of the caller
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Place"
+                  - type: object
+                    properties:
+                      refused: { $ref: "#/components/schemas/LimitReason" }
+
+  /settings/network:
+    get:
+      summary: Country database and CrowdSec settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  country_database: { $ref: "#/components/schemas/CountryDatabase" }
+                  geoip_db_path: { type: string }
+                  geoip_available: { type: boolean, deprecated: true }
+    patch:
+      summary: Update country database and CrowdSec settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                country_database_enabled: { type: boolean, description: Look up country and network operator. The files are downloaded once this is on. }
+                geoip_db_path: { type: string, description: Own country file on the hub instead of automatic downloads. Setting it turns the lookup on. }
                 crowdsec_enabled: { type: boolean }
                 crowdsec_api_url: { type: string }
                 crowdsec_api_key: { type: string, description: Write-only. Stored encrypted and never returned. }
@@ -2205,8 +2787,8 @@ paths:
 
   /certificates/{id}/import-pem:
     post:
-      summary: Import an externally issued certificate
-      description: For certificates Portlyn did not obtain itself. The key is stored encrypted.
+      summary: Put a certificate from a file into the place of this one
+      description: Names and expiry are read from the certificate. The key is stored encrypted. Nothing renews it afterwards.
       parameters:
         - in: path
           name: id

@@ -3,11 +3,9 @@ package http
 import (
 	"encoding/json"
 	stdhttp "net/http"
-	"net/netip"
 	"strings"
 	"time"
 
-	"portlyn/internal/domain"
 	"portlyn/internal/store"
 )
 
@@ -98,71 +96,4 @@ func stringFromMap(m map[string]any, key string) string {
 		return v
 	}
 	return ""
-}
-
-func matchesCIDRList(addr netip.Addr, values domain.JSONStringSlice) bool {
-	for _, raw := range values {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" {
-			continue
-		}
-		if strings.Contains(trimmed, "/") {
-			if prefix, err := netip.ParsePrefix(trimmed); err == nil {
-				if prefix.Contains(addr) {
-					return true
-				}
-			}
-			continue
-		}
-		if other, err := netip.ParseAddr(trimmed); err == nil && other == addr {
-			return true
-		}
-	}
-	return false
-}
-
-func windowMatchesAt(windows domain.AccessWindowList, at time.Time) bool {
-	for _, window := range windows {
-		location := time.UTC
-		if strings.TrimSpace(window.Timezone) != "" {
-			if loaded, err := time.LoadLocation(window.Timezone); err == nil {
-				location = loaded
-			}
-		}
-		local := at.In(location)
-		if len(window.DaysOfWeek) > 0 {
-			match := false
-			weekday := strings.ToLower(local.Weekday().String())
-			for _, day := range window.DaysOfWeek {
-				if strings.ToLower(strings.TrimSpace(day)) == weekday {
-					match = true
-					break
-				}
-			}
-			if !match {
-				continue
-			}
-		}
-		start, err := time.Parse("15:04", window.StartTime)
-		if err != nil {
-			continue
-		}
-		end, err := time.Parse("15:04", window.EndTime)
-		if err != nil {
-			continue
-		}
-		startMin := start.Hour()*60 + start.Minute()
-		endMin := end.Hour()*60 + end.Minute()
-		cur := local.Hour()*60 + local.Minute()
-		if endMin >= startMin {
-			if cur >= startMin && cur <= endMin {
-				return true
-			}
-		} else {
-			if cur >= startMin || cur <= endMin {
-				return true
-			}
-		}
-	}
-	return false
 }

@@ -30,8 +30,8 @@ func newPostgresTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-// One statement per Exec: the pool runs with PrepareStmt, which rejects
-// multi-statement commands. Migrations have to respect the same limit.
+// One statement per Exec, like in the migrations: with arguments PostgreSQL
+// rejects more.
 func dropEverything(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	for _, stmt := range []string{"DROP SCHEMA public CASCADE", "CREATE SCHEMA public"} {

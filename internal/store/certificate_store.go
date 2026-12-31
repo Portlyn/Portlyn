@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -85,39 +86,70 @@ func (s *CertificateStore) Delete(ctx context.Context, id uint) error {
 	return nil
 }
 
-func (s *CertificateStore) UpdateRetryState(ctx context.Context, id uint, failureCount int, nextAttemptAt *time.Time) error {
+// SaveResult writes what an attempt brought and leaves alone what an admin may
+// have changed in the meantime.
+func (s *CertificateStore) SaveResult(ctx context.Context, item *domain.Certificate) error {
+	return s.db.WithContext(ctx).
+		Model(&domain.Certificate{}).
+		Where("id = ?", item.ID).
+		UpdateColumns(map[string]any{
+			"status":          item.Status,
+			"step":            item.Step,
+			"last_error":      item.LastError,
+			"failure_code":    item.FailureCode,
+			"failure_count":   item.FailureCount,
+			"next_attempt_at": item.NextAttemptAt,
+			"issued_at":       item.IssuedAt,
+			"expires_at":      item.ExpiresAt,
+			"last_checked_at": item.LastCheckedAt,
+			"next_renewal_at": item.NextRenewalAt,
+		}).Error
+}
+
+func (s *CertificateStore) SetStep(ctx context.Context, id uint, step string) error {
 	return s.db.WithContext(ctx).
 		Model(&domain.Certificate{}).
 		Where("id = ?", id).
-		UpdateColumns(map[string]any{"failure_count": failureCount, "next_attempt_at": nextAttemptAt}).Error
+		UpdateColumn("step", step).Error
 }
 
-func (s *CertificateStore) ListPending(ctx context.Context, dueBy time.Time, limit int) ([]domain.Certificate, error) {
-	if limit <= 0 {
-		limit = 10
+// SetStatus asks for another attempt, right away and without the past failures.
+func (s *CertificateStore) SetStatus(ctx context.Context, id uint, status string) error {
+	return s.db.WithContext(ctx).
+		Model(&domain.Certificate{}).
+		Where("id = ?", id).
+		UpdateColumns(map[string]any{"status": status, "failure_count": 0, "next_attempt_at": nil}).Error
+}
+
+// ListDue returns what needs an attempt now: requested certificates, failed ones
+// and those that expire before the given time.
+func (s *CertificateStore) ListDue(ctx context.Context, now, expiresBefore time.Time) ([]domain.Certificate, error) {
+	var items []domain.Certificate
+	err := s.db.WithContext(ctx).
+		Preload("Domain").
+		Preload("SANs").
+		Preload("DNSProvider").
+		Where("imported = ?", false).
+		Where("next_attempt_at IS NULL OR next_attempt_at <= ?", now).
+		Where("status IN ? OR (is_auto_renew = ? AND (status = ? OR expires_at <= ?))",
+			[]string{domain.CertificateStatusPending, domain.CertificateStatusRenewing}, true, domain.CertificateStatusFailed, expiresBefore).
+		Order("expires_at asc, id asc").
+		Find(&items).Error
+	return items, err
+}
+
+// ImportedNames returns every name that has an imported certificate.
+func (s *CertificateStore) ImportedNames(ctx context.Context) (map[string]bool, error) {
+	var items []domain.Certificate
+	if err := s.db.WithContext(ctx).Preload("SANs").Where("imported = ?", true).Find(&items).Error; err != nil {
+		return nil, err
 	}
-	var items []domain.Certificate
-	err := s.db.WithContext(ctx).
-		Preload("Domain").
-		Preload("SANs").
-		Preload("DNSProvider").
-		Where("status = ?", domain.CertificateStatusPending).
-		Where("next_attempt_at IS NULL OR next_attempt_at <= ?", dueBy).
-		Order("id asc").
-		Limit(limit).
-		Find(&items).Error
-	return items, err
-}
-
-func (s *CertificateStore) ListExpiringBefore(ctx context.Context, before, dueBy time.Time) ([]domain.Certificate, error) {
-	var items []domain.Certificate
-	err := s.db.WithContext(ctx).
-		Preload("Domain").
-		Preload("SANs").
-		Preload("DNSProvider").
-		Where("expires_at <= ?", before).
-		Where("next_attempt_at IS NULL OR next_attempt_at <= ?", dueBy).
-		Order("expires_at asc").
-		Find(&items).Error
-	return items, err
+	names := make(map[string]bool, len(items))
+	for _, item := range items {
+		names[strings.ToLower(item.PrimaryDomain)] = true
+		for _, san := range item.SANs {
+			names[strings.ToLower(san.DomainName)] = true
+		}
+	}
+	return names, nil
 }

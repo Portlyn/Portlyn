@@ -10,7 +10,7 @@ func TestIssueAndParseRouteAccessBridgeToken(t *testing.T) {
 		issuer:              "portlyn-test",
 		sessionBridgeSecret: []byte("bridge-secret-needs-32-bytes-of-data!!"),
 	}
-	token, err := svc.IssueRouteAccessBridgeToken(42, "gitea.example.com", "pin", "", "https://gitea.example.com/issues")
+	token, err := svc.IssueRouteAccessBridgeToken(RouteGrant{ServiceID: 42, Method: "pin"}, "gitea.example.com", "https://gitea.example.com/issues")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
@@ -40,10 +40,10 @@ func TestRouteAccessBridgeRejectsZeroServiceID(t *testing.T) {
 		issuer:              "portlyn-test",
 		sessionBridgeSecret: []byte("bridge-secret-needs-32-bytes-of-data!!"),
 	}
-	if _, err := svc.IssueRouteAccessBridgeToken(0, "gitea.example.com", "pin", "", ""); err == nil {
+	if _, err := svc.IssueRouteAccessBridgeToken(RouteGrant{Method: "pin"}, "gitea.example.com", ""); err == nil {
 		t.Fatal("expected error for zero service id")
 	}
-	if _, err := svc.IssueRouteAccessBridgeToken(1, "  ", "pin", "", ""); err == nil {
+	if _, err := svc.IssueRouteAccessBridgeToken(RouteGrant{ServiceID: 1, Method: "pin"}, "  ", ""); err == nil {
 		t.Fatal("expected error for empty host")
 	}
 }
@@ -53,7 +53,7 @@ func TestRouteAccessBridgeNormalizesHostPort(t *testing.T) {
 		issuer:              "portlyn-test",
 		sessionBridgeSecret: []byte("bridge-secret-needs-32-bytes-of-data!!"),
 	}
-	token, err := svc.IssueRouteAccessBridgeToken(1, "GitEa.Example.com:8443", "pin", "", "")
+	token, err := svc.IssueRouteAccessBridgeToken(RouteGrant{ServiceID: 1, Method: "pin"}, "GitEa.Example.com:8443", "")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}

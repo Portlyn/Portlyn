@@ -26,3 +26,9 @@
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
+
+.record {
+  display: grid;
+  gap: 6px;
+  color: var(--text-2);
+}

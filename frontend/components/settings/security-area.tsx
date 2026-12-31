@@ -17,7 +17,14 @@ export function SecurityArea({ settings, form, update, save, busy, overview }: A
       <AreaPanel title="Security" busy={busy} onSave={() => void save({ require_mfa_for_admins: form.require_mfa_for_admins })}>
         <Switch
           label="Admins need a second factor"
-          hint={without > 0 ? `${without} ${without === 1 ? "admin does" : "admins do"} not have one yet` : undefined}
+          disabled={settings.require_mfa_for_admins_fixed}
+          hint={
+            settings.require_mfa_for_admins_fixed
+              ? "Set by REQUIRE_MFA_FOR_ADMINS on the server"
+              : without > 0
+                ? `${without} ${without === 1 ? "admin does" : "admins do"} not have one yet`
+                : undefined
+          }
           checked={form.require_mfa_for_admins}
           onChange={(require_mfa_for_admins) => update({ require_mfa_for_admins })}
         />

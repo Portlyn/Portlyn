@@ -2,6 +2,9 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"portlyn/internal/domain"
@@ -144,47 +147,42 @@ func (s *Service) createSession(ctx context.Context, user *domain.User, meta Req
 	return session, refreshToken, nil
 }
 
+// refreshGrace is how long a replaced refresh token still leads to its successor.
+// Tabs renew at the same time, and an answer can get lost on the way.
+const refreshGrace = time.Minute
+
 func (s *Service) RefreshSession(ctx context.Context, refreshToken string, meta RequestMetadata) (*LoginResult, error) {
-	if s.sessions == nil {
+	if s.sessions == nil || refreshToken == "" {
 		return nil, ErrInvalidToken
 	}
-	session, err := s.sessions.GetByRefreshHash(ctx, hashToken(refreshToken))
-	if err != nil {
-		return nil, ErrInvalidToken
-	}
+	hash := hashToken(refreshToken)
 	now := time.Now().UTC()
-	if session.RevokedAt != nil {
-		return nil, ErrSessionRevoked
+	session, err := s.sessions.GetByRefreshHash(ctx, hash)
+	if errors.Is(err, store.ErrNotFound) {
+		return s.repeatRefresh(ctx, refreshToken, now)
 	}
-	if session.ExpiresAt.Before(now) {
-		return nil, ErrRefreshExpired
-	}
-	user, err := s.users.GetByID(ctx, session.UserID)
 	if err != nil {
 		return nil, err
 	}
-	if !user.Active {
-		return nil, ErrInactiveUser
+	user, err := s.userOfSession(ctx, session, now)
+	if err != nil {
+		return nil, err
 	}
 
 	newTokenID, err := randomCode(16)
 	if err != nil {
 		return nil, err
 	}
-	newRefreshToken, err := randomCode(24)
-	if err != nil {
-		return nil, err
-	}
-	previousRefreshHash := session.RefreshTokenHash
+	newRefreshToken := s.successorOf(refreshToken)
 	session.TokenID = newTokenID
 	session.RefreshTokenHash = hashToken(newRefreshToken)
 	session.UserAgent = firstNonEmpty(strings.TrimSpace(meta.UserAgent), session.UserAgent)
 	session.RemoteAddr = firstNonEmpty(rateLimitRemoteAddr(meta.RemoteAddr), session.RemoteAddr)
 	session.LastSeenAt = &now
 	session.ExpiresAt = now.Add(s.refreshTokenTTL)
-	if err := s.sessions.Rotate(ctx, session, previousRefreshHash); err != nil {
+	if err := s.sessions.Rotate(ctx, session, hash); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return nil, ErrSessionRevoked
+			return s.repeatRefresh(ctx, refreshToken, now)
 		}
 		return nil, err
 	}
@@ -194,6 +192,94 @@ func (s *Service) RefreshSession(ctx context.Context, refreshToken string, meta 
 		return nil, err
 	}
 	return &LoginResult{Token: token, RefreshToken: newRefreshToken, User: user, Session: session}, nil
+}
+
+func (s *Service) repeatRefresh(ctx context.Context, refreshToken string, now time.Time) (*LoginResult, error) {
+	session, err := s.replacedSession(ctx, refreshToken, now)
+	if err != nil {
+		return nil, err
+	}
+	user, err := s.userOfSession(ctx, session, now)
+	if err != nil {
+		return nil, err
+	}
+	token, err := s.issueToken(user, session)
+	if err != nil {
+		return nil, err
+	}
+	return &LoginResult{Token: token, RefreshToken: s.successorOf(refreshToken), User: user, Session: session}, nil
+}
+
+// successorOf is derived instead of random, so that every request with the same
+// old token gets the same new one, on every hub.
+func (s *Service) successorOf(refreshToken string) string {
+	mac := hmac.New(sha256.New, s.jwtSigningSecret)
+	mac.Write([]byte("portlyn refresh token v1:" + refreshToken))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Service) replacedSession(ctx context.Context, refreshToken string, now time.Time) (*domain.Session, error) {
+	session, err := s.sessions.GetByPreviousRefreshHash(ctx, hashToken(refreshToken), now.Add(-refreshGrace))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrInvalidToken
+	}
+	if err != nil {
+		return nil, err
+	}
+	if session.RefreshTokenHash != hashToken(s.successorOf(refreshToken)) {
+		return nil, ErrInvalidToken
+	}
+	return session, nil
+}
+
+func (s *Service) userOfSession(ctx context.Context, session *domain.Session, now time.Time) (*domain.User, error) {
+	if session.RevokedAt != nil {
+		return nil, ErrSessionRevoked
+	}
+	if session.ExpiresAt.Before(now) {
+		return nil, ErrRefreshExpired
+	}
+	user, err := s.users.GetByID(ctx, session.UserID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrInvalidToken
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !user.Active {
+		return nil, ErrInactiveUser
+	}
+	return user, nil
+}
+
+// Logout ends the session behind the request. The access token is often gone by
+// then, the refresh token lives as long as the session.
+func (s *Service) Logout(ctx context.Context, accessToken, refreshToken string) error {
+	if s.sessions == nil {
+		return nil
+	}
+	if claims, err := s.ParseToken(accessToken); err == nil && claims.SessionID != 0 {
+		if err := s.RevokeSession(ctx, claims.UserID, claims.SessionID); !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+	}
+	if refreshToken == "" {
+		return nil
+	}
+	session, err := s.sessions.GetByRefreshHash(ctx, hashToken(refreshToken))
+	if errors.Is(err, store.ErrNotFound) {
+		session, err = s.replacedSession(ctx, refreshToken, time.Now().UTC())
+	}
+	if errors.Is(err, ErrInvalidToken) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.RevokeSession(ctx, session.UserID, session.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return nil
 }
 
 func (s *Service) ListUserSessions(ctx context.Context, userID uint) ([]domain.Session, error) {

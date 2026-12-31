@@ -32,6 +32,39 @@
   height: 24px;
 }
 
+.search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text-2);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.search:hover {
+  color: var(--text);
+}
+
+.search svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+
+.search kbd {
+  margin-inline-start: auto;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+}
+
 .nav {
   display: grid;
   gap: 2px;
@@ -183,11 +216,13 @@
   }
 
   .brand span,
+  .search :is(span, kbd),
   .nav a span,
   .user > span:last-child {
     display: none;
   }
 
+  .search,
   .nav a {
     justify-content: center;
     width: 44px;

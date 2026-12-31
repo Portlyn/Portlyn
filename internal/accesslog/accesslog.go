@@ -3,6 +3,7 @@ package accesslog
 import (
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,9 @@ type Entry struct {
 	UserID      *uint     `json:"user_id,omitempty"`
 	UserEmail   string    `json:"user_email,omitempty"`
 	AccessRule  string    `json:"access_rule,omitempty"`
+	Country     string    `json:"country,omitempty"`
+	ASN         uint32    `json:"asn,omitempty"`
+	Operator    string    `json:"operator,omitempty"`
 }
 
 type Filter struct {
@@ -39,6 +43,8 @@ type Filter struct {
 	IP        string
 	Query     string
 	Outcome   string
+	Countries []string
+	ASNs      []uint32
 	Before    time.Time
 }
 
@@ -169,6 +175,12 @@ func (f Filter) matches(entry Entry) bool {
 		return false
 	}
 	if f.Outcome != "" && entry.Outcome != f.Outcome {
+		return false
+	}
+	if len(f.Countries) > 0 && !slices.Contains(f.Countries, entry.Country) {
+		return false
+	}
+	if len(f.ASNs) > 0 && !slices.Contains(f.ASNs, entry.ASN) {
 		return false
 	}
 	if f.Status != "" && !statusMatches(f.Status, entry.Status) {

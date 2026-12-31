@@ -24,13 +24,15 @@ type HealthCheck interface {
 }
 
 type StatusCondition struct {
-	Name      string    `json:"name"`
-	Scope     string    `json:"scope"`
-	Level     string    `json:"level"`
-	Summary   string    `json:"summary"`
-	Reason    string    `json:"reason,omitempty"`
-	Required  bool      `json:"required"`
-	CheckedAt time.Time `json:"checked_at"`
+	Name      string     `json:"name"`
+	Scope     string     `json:"scope"`
+	Level     string     `json:"level"`
+	Summary   string     `json:"summary"`
+	Reason    string     `json:"reason,omitempty"`
+	Required  bool       `json:"required"`
+	CheckedAt time.Time  `json:"checked_at"`
+	Since     *time.Time `json:"since,omitempty"`
+	ServiceID uint       `json:"service_id,omitempty"`
 }
 
 type HealthEnvelope struct {
@@ -43,7 +45,6 @@ type HealthEnvelope struct {
 	ProxyTLS  string            `json:"proxy_tls"`
 	Livez     StatusCondition   `json:"livez"`
 	Readyz    []StatusCondition `json:"readyz"`
-	Services  []StatusCondition `json:"services,omitempty"`
 	Cluster   []StatusCondition `json:"cluster,omitempty"`
 	Summary   map[string]int    `json:"summary"`
 	Warnings  []string          `json:"warnings,omitempty"`
@@ -229,20 +230,21 @@ func (s *Server) writeHealth(w http.ResponseWriter, r *http.Request, kind string
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
+	// Both addresses are open to everyone and decide whether a load balancer
+	// keeps this hub. The apps behind it have no place in either.
 	ready := s.evaluateReadiness(ctx)
-	services := s.evaluateServiceStatus(ctx)
-	cluster := append(s.evaluateClusterStatus(ctx), s.evaluateForwarderStatus()...)
-	summary := summarizeConditions(append(append([]StatusCondition{}, ready...), append(services, cluster...)...))
+	var cluster []StatusCondition
+	if kind == "health" {
+		cluster = append(s.evaluateClusterStatus(ctx), s.evaluateForwarderStatus()...)
+	}
+	summary := summarizeConditions(append(append([]StatusCondition{}, ready...), cluster...))
 	status := overallHealthLevel(summary)
 	statusCode := http.StatusOK
-	if kind == "readiness" && summary[HealthLevelError] > 0 {
-		statusCode = http.StatusServiceUnavailable
-	}
-	if kind == "health" && summary[HealthLevelError] > 0 {
+	if summarizeConditions(ready)[HealthLevelError] > 0 {
 		statusCode = http.StatusServiceUnavailable
 	}
 
-	for _, condition := range append(append(append([]StatusCondition{}, ready...), services...), cluster...) {
+	for _, condition := range append(append([]StatusCondition{}, ready...), cluster...) {
 		if s.metrics != nil {
 			s.metrics.SetHealthState(condition.Scope, condition.Name, condition.Level)
 		}
@@ -265,7 +267,6 @@ func (s *Server) writeHealth(w http.ResponseWriter, r *http.Request, kind string
 			CheckedAt: time.Now().UTC(),
 		},
 		Readyz:    ready,
-		Services:  services,
 		Cluster:   cluster,
 		Summary:   summary,
 		RequestID: requestIDFromRequest(r),
@@ -332,12 +333,14 @@ func (s *Server) evaluateServiceStatus(ctx context.Context) []StatusCondition {
 			CheckedAt: time.Now().UTC(),
 		}}
 	}
-	healthByID := s.evaluateServicesHealth(ctx, items)
+	healthByID := s.lastServicesHealth(ctx, items)
 	out := make([]StatusCondition, 0, len(items))
 	for _, item := range items {
 		health := healthByID[item.ID]
 		level := HealthLevelOK
 		switch health.Status {
+		case "paused":
+			continue
 		case "pending", "degraded":
 			level = HealthLevelWarn
 		case "unhealthy":
@@ -351,6 +354,8 @@ func (s *Server) evaluateServiceStatus(ctx context.Context) []StatusCondition {
 			Reason:    health.Reason,
 			Required:  false,
 			CheckedAt: health.CheckedAt,
+			Since:     health.Since,
+			ServiceID: item.ID,
 		})
 	}
 	return out
@@ -376,7 +381,7 @@ func (s *Server) evaluateClusterStatus(ctx context.Context) []StatusCondition {
 		if err != nil {
 			conditions = append(conditions, StatusCondition{Name: "nodes", Scope: "cluster", Level: HealthLevelWarn, Summary: err.Error(), Reason: "node_list_failed", CheckedAt: now})
 		} else {
-			_, offline, _ := s.nodeStatusSummary(nodes)
+			_, offline, _ := s.nodeStatusSummary(ctx, nodes)
 			level := HealthLevelOK
 			summary := "all nodes online"
 			reason := ""

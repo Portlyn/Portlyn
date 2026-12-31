@@ -1,0 +1,36 @@
+.more summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-inline-start: -4px;
+  padding-inline-end: 6px;
+  border-radius: var(--radius-s);
+  color: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.more summary::-webkit-details-marker {
+  display: none;
+}
+
+.more summary:hover {
+  color: var(--text);
+}
+
+.more summary svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 160ms;
+}
+
+.more[open] summary svg {
+  transform: rotate(90deg);
+}
+
+.more > div {
+  display: grid;
+  gap: 16px;
+  padding-top: 12px;
+}

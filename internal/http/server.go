@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	stdhttp "net/http"
+	"net/netip"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -21,6 +24,7 @@ import (
 	"portlyn/internal/acme"
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
+	"portlyn/internal/backup"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
@@ -67,8 +71,12 @@ type Server struct {
 	tunnel           *tunnel.Manager
 	accessLog        *accesslog.Recorder
 	updates          *updatecheck.Checker
+	backups          *backup.Keeper
+	appShortcuts     *store.AppShortcutStore
 	webauthn         *auth.WebAuthnService
 	geoip            *geoip.Lookup
+	countryDatabase  *geoip.Updater
+	countryUploads   *store.CountryDatabaseStore
 	crowdsec         *security.CrowdSec
 	crowdsecCtx      context.Context
 	webhookDispatch  *audit.WebhookDispatcher
@@ -78,12 +86,22 @@ type Server struct {
 	portForwards     *store.PortForwardStore
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
+	monitoring       *store.MonitorStore
+	routes           sync.Mutex
+	openDNSProvider  func(name string, config map[string]string) (dnsClient, error)
+	nodeChanges      nodeChanges
+	inContainer      bool
+	lookupHost       func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
-func (s *Server) SetNetworkSecurity(ctx context.Context, lookup *geoip.Lookup, crowdsec *security.CrowdSec) {
+func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
 	s.crowdsecCtx = ctx
-	s.geoip = lookup
 	s.crowdsec = crowdsec
+}
+
+func (s *Server) SetCountryDatabase(lookup *geoip.Lookup, updater *geoip.Updater) {
+	s.geoip = lookup
+	s.countryDatabase = updater
 }
 
 func (s *Server) SetWebhookDispatcher(dispatcher *audit.WebhookDispatcher) {
@@ -150,6 +168,9 @@ func NewServer(
 		users:            userStore,
 		apiTokens:        store.NewAPITokenStore(db),
 		portForwards:     store.NewPortForwardStore(db),
+		appShortcuts:     store.NewAppShortcutStore(db),
+		countryUploads:   store.NewCountryDatabaseStore(db),
+		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
 		nodes:            nodeStore,
 		clients:          clientStore,
@@ -169,7 +190,13 @@ func NewServer(
 		tunnel:           tunnelManager,
 		webauthn:         webAuthnService,
 		nodeRateLimiter:  rate.NewLocalLimiter(),
+		openDNSProvider:  openDNSProvider,
 		bootWarnings:     append([]StatusCondition(nil), bootWarnings...),
+		nodeChanges:      nodeChanges{trigger: make(chan struct{}, 1)},
+		inContainer:      updatecheck.InContainer(),
+		lookupHost: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		},
 		breakGlass: breakGlassState{
 			enabled:   cfg.BreakGlassEnabled,
 			token:     strings.TrimSpace(cfg.BreakGlassToken),
@@ -215,6 +242,7 @@ func (s *Server) Router() stdhttp.Handler {
 	r.Get("/readyz", s.handleReadyz)
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/install.sh", s.handleInstallScript)
+	r.Get("/install.ps1", s.handleInstallPowerShell)
 	r.Get("/metrics", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		if s.metrics == nil {
 			writeErrorRequest(w, r, stdhttp.StatusNotFound, "metrics_disabled", "metrics are not configured")
@@ -261,6 +289,9 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Use(auth.RejectAPIToken)
 				r.Post("/me/account-setup", s.handleCompleteAccountSetup)
 				r.Post("/me/password", s.handleChangeOwnPassword)
+				r.Get("/me/apps", s.handleMyApps)
+				r.Put("/me/apps/{id}/pin", s.handlePinMyApp)
+				r.Post("/me/apps/{id}/opened", s.handleOpenedMyApp)
 				r.Get("/me/mfa", s.handleGetMyMFAStatus)
 				r.Post("/me/mfa/setup", s.handleBeginMyMFASetup)
 				r.Post("/me/mfa/enable", s.handleEnableMyMFA)
@@ -282,16 +313,21 @@ func (s *Server) Router() stdhttp.Handler {
 
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRole(domain.RoleAdmin))
+				r.Use(s.nodeChangeMiddleware)
 				r.Get("/nodes", s.handleListNodes)
 				r.Get("/nodes/{id}", s.handleGetNode)
 				r.Get("/domains", s.handleListDomains)
+				r.Get("/domains/dns", s.handleListDomainDNS)
+				r.Get("/domains/lookup", s.handleLookupName)
 				r.Get("/domains/{id}", s.handleGetDomain)
 				r.Get("/certificates", s.handleListCertificates)
 				r.Get("/certificates/{id}", s.handleGetCertificate)
 				r.Get("/dns-providers", s.handleListDNSProviders)
+				r.Get("/dns-providers/types", s.handleListDNSProviderTypes)
 				r.Get("/dns-providers/{id}", s.handleGetDNSProvider)
 				r.Get("/services/{id}", s.handleGetService)
 				r.Get("/services/{id}/last-denials", s.handleListServiceDenials)
+				r.Get("/services/{id}/uptime", s.handleServiceUptime)
 				r.Post("/services/{id}/explain", s.handleExplainServiceAccess)
 				r.Get("/access-logs", s.handleListAccessLogs)
 				r.Get("/audit-logs", s.handleListAuditLogs)
@@ -299,10 +335,23 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/settings/auth", s.handleGetAuthSettings)
 				r.Patch("/settings/auth", s.handleUpdateAuthSettings)
 				r.Post("/settings/auth/test-email", s.handleSendTestEmail)
+				r.Get("/settings/alerts", s.handleGetAlertSettings)
+				r.Patch("/settings/alerts", s.handleUpdateAlertSettings)
+				r.Post("/settings/alerts/test", s.handleTestAlerts)
 				r.Get("/settings/network", s.handleGetNetworkSettings)
 				r.Patch("/settings/network", s.handleUpdateNetworkSettings)
+				r.Post("/settings/network/country-database/update", s.handleUpdateCountryDatabase)
+				r.Post("/settings/network/country-database/upload", s.handleUploadCountryDatabase)
+				r.Delete("/settings/network/country-database/upload", s.handleForgetCountryDatabaseUpload)
+				r.Get("/geo/lookup", s.handleGeoLookup)
+				r.Get("/geo/operators", s.handleGeoOperators)
+				r.Post("/geo/check", s.handleGeoCheck)
+				r.Get("/settings/https", s.handleGetHTTPSSettings)
+				r.Patch("/settings/https", s.handleUpdateHTTPSSettings)
 				r.Get("/system/overview", s.handleSystemOverview)
 				r.Get("/system/update", s.handleUpdateStatus)
+				r.Get("/system/backups", s.handleListBackups)
+				r.With(auth.RejectAPIToken).Post("/system/backup", s.handleDownloadBackup)
 				r.Get("/system/security-alerts", s.handleSecurityAlerts)
 				r.Get("/security/rotation/status", s.handleRotationStatus)
 				r.Post("/security/rotation/data-key/reencrypt", s.handleReencryptDataKey)
@@ -340,8 +389,10 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Put("/domains", s.handleUpsertDomain)
 				r.Patch("/domains/{id}", s.handleUpdateDomain)
 				r.Delete("/domains/{id}", s.handleDeleteDomain)
+				r.Post("/domains/{id}/dns", s.handleCreateDomainRecords)
 
 				r.Post("/certificates", s.handleCreateCertificate)
+				r.Post("/certificates/import", s.handleImportCertificate)
 				r.Patch("/certificates/{id}", s.handleUpdateCertificate)
 				r.Delete("/certificates/{id}", s.handleDeleteCertificate)
 				r.Post("/certificates/{id}/retry", s.handleRetryCertificate)
@@ -367,6 +418,7 @@ func (s *Server) Router() stdhttp.Handler {
 
 				r.Get("/clients", s.handleListClients)
 				r.Post("/clients", s.handleCreateClient)
+				r.Patch("/clients/{id}", s.handleUpdateClient)
 				r.Post("/clients/{id}/rotate", s.handleRotateClient)
 				r.Delete("/clients/{id}", s.handleDeleteClient)
 
@@ -541,6 +593,15 @@ func (s *Server) handleStoreError(w stdhttp.ResponseWriter, err error) {
 	s.internalError(w, err)
 }
 
+// handleWriteError answers a name that is already taken with the given sentence.
+func (s *Server) handleWriteError(w stdhttp.ResponseWriter, err error, taken string) {
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, stdhttp.StatusConflict, "already_exists", taken)
+		return
+	}
+	s.handleStoreError(w, err)
+}
+
 func (s *Server) internalError(w stdhttp.ResponseWriter, err error) {
 	s.logger.Error("request failed", "error", err)
 	writeError(w, stdhttp.StatusInternalServerError, "internal_error", "an internal error occurred")
@@ -653,15 +714,4 @@ func (s *Server) currentUserID(r *stdhttp.Request) *uint {
 		return nil
 	}
 	return &user.ID
-}
-
-func (s *Server) evaluateNodeStatus(node *domain.Node) {
-	if node.LastHeartbeatAt == nil || s.cfg.NodeOfflineAfter <= 0 {
-		return
-	}
-	if time.Since(*node.LastHeartbeatAt) > s.cfg.NodeOfflineAfter {
-		node.Status = domain.NodeStatusOffline
-		return
-	}
-	node.Status = domain.NodeStatusOnline
 }

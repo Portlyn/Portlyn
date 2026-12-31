@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"portlyn/internal/auth"
+	"portlyn/internal/geoip"
 )
 
 func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
@@ -33,7 +34,7 @@ func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Content-Security-Policy", csp)
 		if !s.cfg.AllowInsecureDevMode {
-			w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload")
+			w.Header().Set("Strict-Transport-Security", "max-age=63072000")
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -159,8 +160,11 @@ func isSafeMethod(method string) bool {
 
 func (s *Server) requestBodyLimitMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isSafeMethod(r.Method) && s.cfg.RequestBodyLimitBytes > 0 {
-			r.Body = http.MaxBytesReader(w, r.Body, s.cfg.RequestBodyLimitBytes)
+		if limit := s.cfg.RequestBodyLimitBytes; !isSafeMethod(r.Method) && limit > 0 {
+			if r.URL.Path == countryDatabaseUploadPath {
+				limit = geoip.MaxUploadBytes
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})

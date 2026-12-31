@@ -40,21 +40,28 @@ func (s *NodeEnrollmentTokenStore) GetByID(ctx context.Context, id uint) (*domai
 	return &item, nil
 }
 
-func (s *NodeEnrollmentTokenStore) GetActiveByHash(ctx context.Context, tokenHash string, now time.Time) (*domain.NodeEnrollmentToken, error) {
+func (s *NodeEnrollmentTokenStore) GetByHash(ctx context.Context, tokenHash string) (*domain.NodeEnrollmentToken, error) {
 	var item domain.NodeEnrollmentToken
-	err := s.db.WithContext(ctx).
-		Where("token_hash = ? AND active = ? AND (expires_at IS NULL OR expires_at > ?)", tokenHash, true, now).
-		First(&item).Error
+	err := s.db.WithContext(ctx).Where("token_hash = ?", tokenHash).First(&item).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if item.SingleUse && item.UsedAt != nil {
-		return nil, ErrNotFound
-	}
 	return &item, nil
+}
+
+// RecordAttempt keeps why a machine was turned away. An empty reason clears it.
+func (s *NodeEnrollmentTokenStore) RecordAttempt(ctx context.Context, id uint, name, reason string, at time.Time) error {
+	return s.db.WithContext(ctx).Model(&domain.NodeEnrollmentToken{}).Where("id = ?", id).
+		UpdateColumns(map[string]any{"last_attempt_at": at, "last_attempt_name": name, "last_attempt_error": reason}).Error
+}
+
+// DeleteUnusedForNode withdraws earlier commands that let a machine take the
+// place of the node.
+func (s *NodeEnrollmentTokenStore) DeleteUnusedForNode(ctx context.Context, nodeID uint) error {
+	return s.db.WithContext(ctx).Where("node_id = ? AND used_at IS NULL", nodeID).Delete(&domain.NodeEnrollmentToken{}).Error
 }
 
 func (s *NodeEnrollmentTokenStore) Update(ctx context.Context, item *domain.NodeEnrollmentToken) error {

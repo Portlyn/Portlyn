@@ -55,6 +55,29 @@ func TestBuildEnvFileAssignsEveryKeyOnce(t *testing.T) {
 	}
 }
 
+func TestCertificatesNeedNoEnvLines(t *testing.T) {
+	answers := testAnswers()
+	answers.ACMEEmail = ""
+	text, err := buildEnvFile(answers)
+	if err != nil {
+		t.Fatalf("build env: %v", err)
+	}
+	active := activeEnvLines(t, text)
+	for _, key := range []string{"ACME_ENABLED", "ACME_LEADER", "ACME_EMAIL", "REDIRECT_HTTP_TO_HTTPS"} {
+		if value, set := active[key]; set {
+			t.Errorf("%s=%s would lock the setting in the dashboard", key, value)
+		}
+	}
+
+	answers.Domain = "localhost"
+	if text, err = buildEnvFile(answers); err != nil {
+		t.Fatalf("build env: %v", err)
+	}
+	if got := activeEnvLines(t, text)["ACME_ENABLED"]; got != "false" {
+		t.Errorf("a local install would ask for certificates: %q", got)
+	}
+}
+
 func TestOptionalEnvReferenceIsFullyCommented(t *testing.T) {
 	for _, raw := range strings.Split(optionalEnvReference, "\n") {
 		line := strings.TrimSpace(raw)

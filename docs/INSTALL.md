@@ -74,7 +74,6 @@ portlyn init --non-interactive \
   --domain portlyn.example.com \
   --admin-email admin@example.com \
   --admin-password "$(openssl rand -base64 24)" \
-  --acme-email ops@example.com \
   --dns-provider cloudflare --dns-token "$CF_TOKEN"
 ```
 
@@ -98,7 +97,7 @@ cp .env.docker.example .env.docker
 docker compose --env-file .env.docker up -d
 ```
 
-The default `docker-compose.yml` pulls a pinned `ghcr.io/portlyn/portlyn` tag. Override it with `PORTLYN_IMAGE_TAG=v1.2.3`.
+The default `docker-compose.yml` follows the current major version of `ghcr.io/portlyn/portlyn`. Pin it with `PORTLYN_IMAGE_TAG=v1.2.3`.
 
 If the pull fails with `denied` / `unauthorized`, the GHCR packages are private for that build. Either authenticate (`docker login ghcr.io`) or build the images locally with the dev overlay instead of pulling them:
 
@@ -114,12 +113,12 @@ Portlyn is reachable immediately after start, before any real certificate exists
 
 1. **Install and start.** The hub generates a short-lived self-signed bootstrap certificate on demand for whichever hostname (or server IP) it is asked for.
 2. **Open the dashboard** at `https://<your-domain>` and accept the temporary certificate warning. Log in with the admin account from `init`.
-3. **Configure a DNS-01 provider** under **Domains**, tab **DNS providers** (or seed it from the environment, below).
-4. **Request a certificate.** Once issued, the hub serves the real certificate automatically and the warning disappears.
+3. **Wait for the certificate.** The hub requests one for the domain of the dashboard and later for every service. The setup shows how far it is and what is missing. When port 80 cannot be reached from the internet, connect a DNS provider.
+4. The warning disappears as soon as the certificate is there.
 
 ### Reaching the dashboard by IP (no DNS yet)
 
-For a Proxmox/Portainer-style flow where you first reach the UI at `https://<server-ip>` and configure the domain from there, set `BOOTSTRAP_ADMIN_ENABLED=true` (the default from `portlyn init`) **and** `BOOTSTRAP_ADMIN_ALLOW_REMOTE=true`. The hub then serves the admin UI on the raw server IP with a matching self-signed certificate, so you can log in, add your domain and DNS token, and let Portlyn fetch the real certificate.
+For a Proxmox/Portainer-style flow where you first reach the UI at `https://<server-ip>` and configure the domain from there, set `BOOTSTRAP_ADMIN_ENABLED=true` (the default from `portlyn init`) **and** `BOOTSTRAP_ADMIN_ALLOW_REMOTE=true`. The hub then serves the admin UI on the raw server IP with a matching self-signed certificate, so you can log in, add your domain, and let Portlyn fetch the real certificate.
 
 This exposes the admin login on the server IP to any client that can reach it, so turn it back off (`BOOTSTRAP_ADMIN_ALLOW_REMOTE=false`) once the domain and real certificate are active. Left at its default (`false`), the bootstrap admin UI is only reachable from the local host (loopback/SSH tunnel).
 
@@ -131,17 +130,17 @@ curl --resolve portlyn.example.com:443:<hub-ip> https://portlyn.example.com/
 
 ### Seed a DNS provider from the environment
 
-For a fully automated install that obtains a real certificate on first boot, seed the DNS-01 provider via the environment. The provider is created only if none exists yet (the database wins afterwards):
+For a fully automated install without an open port, seed the DNS provider via the environment. The provider is created only if none exists yet (the database wins afterwards):
 
 ```env
 ACME_DNS_PROVIDER=cloudflare
 ACME_DNS_CLOUDFLARE_API_TOKEN=...
 ```
 
-Supported providers and their credential variables:
+The dashboard knows more providers. These can come from the environment:
 
 - Cloudflare: `ACME_DNS_CLOUDFLARE_API_TOKEN`
-- Hetzner: `ACME_DNS_HETZNER_API_TOKEN`
+- Hetzner: `ACME_DNS_HETZNER_API_TOKEN`, a token of the Hetzner Console
 - DigitalOcean: `ACME_DNS_DIGITALOCEAN_API_TOKEN`
 - Route53: `ACME_DNS_ROUTE53_ACCESS_KEY_ID` and `ACME_DNS_ROUTE53_SECRET_ACCESS_KEY`, plus optional `ACME_DNS_ROUTE53_SESSION_TOKEN`, `ACME_DNS_ROUTE53_REGION`, `ACME_DNS_ROUTE53_HOSTED_ZONE_ID`, `ACME_DNS_ROUTE53_PROFILE`
 
@@ -149,13 +148,28 @@ Supported providers and their credential variables:
 
 ## Node agent
 
-The node agent runs on the machine behind NAT or CGNAT. The hub exposes a one line install script that downloads the binary, verifies it, and installs a systemd unit.
+The node agent runs on the machine behind NAT or CGNAT. In the dashboard, open **Network**, click **Add node** and copy the command for the machine:
+
+| System | What you get |
+| --- | --- |
+| Linux, macOS | A script that verifies the agent and sets it up with systemd or launchd |
+| Docker | A container with host networking. On Linux, `127.0.0.1` in a service means the machine itself |
+| NAS | A Compose file for Synology, Unraid and TrueNAS |
+| Windows | A PowerShell line, run as administrator, that sets up a Windows service |
+
+The first node or device turns the tunnel on. It uses the host name of the dashboard and UDP port 51820, which has to be open in the firewall of the hub. The name must not run through the Cloudflare proxy, enter the IP address of the server or another name in that case. Everything can be changed under **Settings**, **Tunnel** without a restart. Nodes follow a new address, port or key by themselves. Devices whose config no longer fits are marked and need a new code.
+
+In Docker the tunnel always listens on port 51820 inside the container. `PORTLYN_TUNNEL_PORT` in the environment of Compose changes the published port. If you publish the port in another way, set `TUNNEL_PUBLIC_PORT` to it.
+
+To move a node to another machine or to repair it, choose **Install again** in its menu. The machine that runs the new command takes over the node with all its services.
+
+To remove the agent from a machine:
 
 ```bash
-curl -fsSL https://<your-hub-host>/install.sh | sudo sh -s -- --token <ENROLL_TOKEN>
+curl -fsSL https://<your-hub-host>/install.sh | sudo sh -s -- --uninstall
 ```
 
-Generate enrollment tokens in the admin UI under **Nodes**. Tokens are single use.
+`scripts/bench-tunnel.sh` measures the throughput of the tunnel over simulated lines.
 
 ## Update
 
@@ -166,7 +180,7 @@ sudo portlyn update --version v1.2.3
 sudo portlyn update --no-restart # swap the binary but leave the service alone
 ```
 
-The same command exists for the node agent: `sudo portlyn-nodeagent update`. Backups are written next to the binary as `<path>.bak`.
+The same command exists for the node agent: `sudo portlyn-nodeagent update`. If the new version does not start, the old one comes back.
 
 The hub looks up the latest release on GitHub every 12 hours and shows admins a notice in the dashboard when a newer one exists. It sends a plain request to the public release API and nothing else: no version, no instance id, no usage data. Nothing is installed without you running the update. Turn the check off under Settings, General, or for the whole instance with `UPDATE_CHECK=false`.
 
@@ -180,8 +194,6 @@ The hub has a public IP and inbound `:80`/`:443` are reachable. Point an `A`/`AA
 
 ```env
 FRONTEND_BASE_URL=https://portlyn.example.com
-ACME_ENABLED=true
-REDIRECT_HTTP_TO_HTTPS=true
 ```
 
 HTTP-01 works out of the box (Let's Encrypt reaches `:80`). No `TRUSTED_PROXY_CIDRS` needed, since the hub sees real client IPs directly. DNS-01 is optional (useful for wildcards).
@@ -192,7 +204,6 @@ Cloudflare terminates TLS and forwards to the hub, so the client IP arrives in a
 
 ```env
 FRONTEND_BASE_URL=https://portlyn.example.com
-ACME_ENABLED=true
 ACME_DNS_PROVIDER=cloudflare
 ACME_DNS_CLOUDFLARE_API_TOKEN=...
 TRUSTED_PROXY_CIDRS=173.245.48.0/20,103.21.244.0/22,...   # Cloudflare ranges
@@ -203,7 +214,7 @@ Use **DNS-01** (Cloudflare provider) so issuance does not depend on inbound `:80
 
 ### Behind your own reverse proxy
 
-If another proxy (nginx, HAProxy, Traefik) forwards to the hub, list its address in `TRUSTED_PROXY_CIDRS` and make it send `X-Forwarded-For`. The hub walks that header from right to left and uses the first address that is not trusted, so a chain like Cloudflare, your proxy, Portlyn needs both your proxy and the Cloudflare ranges listed. Loopback is always trusted, since the dashboard reaches the API over `127.0.0.1`.
+If another proxy (nginx, HAProxy, Traefik) forwards to the hub, list its address in `TRUSTED_PROXY_CIDRS` and make it send `X-Forwarded-For` and `X-Forwarded-Proto`. The hub walks that header from right to left and uses the first address that is not trusted, so a chain like Cloudflare, your proxy, Portlyn needs both your proxy and the Cloudflare ranges listed. Loopback is always trusted, since the dashboard reaches the API over `127.0.0.1`.
 
 ```env
 TRUSTED_PROXY_CIDRS=10.10.11.14/32
@@ -217,12 +228,17 @@ No inbound port reaches the hub (home lab, CGNAT), so HTTP-01 is impossible. Thi
 
 ```env
 FRONTEND_BASE_URL=https://portlyn.example.com
-ACME_ENABLED=true
 ACME_DNS_PROVIDER=cloudflare
 ACME_DNS_CLOUDFLARE_API_TOKEN=...
 ```
 
-**DNS-01 only.** With a DNS provider configured, the hub also enqueues the admin/dashboard certificate over DNS-01 automatically, so the first certificate succeeds without any inbound connectivity.
+**DNS-01 only.** With a DNS provider configured, the hub gets one certificate for the domain and its wildcard, so nothing has to reach it from outside.
+
+### When certificates are requested
+
+- `ACME_ENABLED` is on unless it is set to `false`. With `true` the hub refuses to start when it cannot listen on `PROXY_HTTPS_ADDR`. Without a value it starts anyway and requests nothing. It is also off while `TLS_CERT_FILE` names an own certificate, unless it is set to `true`.
+- Names that do not exist on the internet are left out: `localhost`, `.local`, `.lan`, `.internal`, `.home.arpa`, `.test`, `.example`, names without a dot and IP addresses. With an own authority in `ACME_CA_URL` they are requested too.
+- Over HTTP-01 the hub asks Let's Encrypt only for names that lead to it. It finds its public address on its network interfaces, by the address of the dashboard and by the endpoint of the tunnel. Behind NAT you can enter it under **Settings**, **HTTPS**.
 
 With `ACME_ENABLED=false` the hub still listens on `PROXY_HTTPS_ADDR` and serves imported certificates, or a self-signed one when nothing matches the requested host.
 
@@ -236,8 +252,6 @@ Minimum production set:
 FRONTEND_BASE_URL=https://portlyn.example.com
 ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=use a long random value
-ACME_ENABLED=true
-ACME_EMAIL=ops@example.com
 NODE_REQUIRE_HTTPS=true
 REQUIRE_MFA_FOR_ADMINS=true
 

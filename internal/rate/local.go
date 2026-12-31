@@ -33,6 +33,15 @@ func (l *LocalLimiter) sweepLocked(now time.Time) {
 	}
 }
 
+func (l *LocalLimiter) Refund(_ context.Context, key string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if items := l.buckets[key]; len(items) > 0 {
+		l.buckets[key] = items[:len(items)-1]
+	}
+	return nil
+}
+
 func (l *LocalLimiter) Allow(_ context.Context, key string, limit int, window time.Duration) (bool, int, time.Time, error) {
 	if limit <= 0 || window <= 0 {
 		return true, 0, time.Now().UTC(), nil

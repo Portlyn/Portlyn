@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"sync"
 )
 
@@ -55,6 +56,24 @@ func (p *IPPool) Release(addr netip.Addr) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.allocated, addr.String())
+}
+
+// Fits tells whether a node or device may use the address.
+func (p *IPPool) Fits(raw string) bool {
+	addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+	if err != nil || !p.prefix.Contains(addr) {
+		return false
+	}
+	_, reserved := p.reserved[addr.String()]
+	return !reserved
+}
+
+// Keep returns the current address if it fits and a free one otherwise.
+func (p *IPPool) Keep(current string) (netip.Addr, error) {
+	if p.Fits(current) {
+		return netip.ParseAddr(strings.TrimSpace(current))
+	}
+	return p.Allocate()
 }
 
 func (p *IPPool) Allocate() (netip.Addr, error) {

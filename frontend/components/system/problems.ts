@@ -1,5 +1,5 @@
 import type { Tone } from "@/components/ui/status";
-import { formatRelative, hasDate } from "@/lib/format";
+import { formatDateTime, formatRelative, hasDate } from "@/lib/format";
 import type { SystemOverview } from "@/lib/types";
 
 export interface Problem {
@@ -19,9 +19,26 @@ const settingsWarnings: Record<string, { title: string; area: string }> = {
   oidc_incomplete: { title: "Single sign-on is on, but not completely set up", area: "sso" }
 };
 
+/** Names of the first three and how many more there are. */
+function listed(names: string[]) {
+  const shown = names.slice(0, 3).join(", ");
+  return names.length > 3 ? `${shown} and ${names.length - 3} more` : shown;
+}
+
+function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["config"][number], now: number): Problem | null {
+  const base = { key: `config-${code}`, area: "Settings", href: "/settings?area=network" };
+  if (code === "country_database_missing") {
+    return { ...base, tone: "bad", title: `${listed(names ?? [])} cannot be opened from the internet`, text: "The country database is not loaded" };
+  }
+  if (code === "country_database_outdated") {
+    return { ...base, tone: "warn", title: "The country database is out of date", text: `Last update ${formatRelative(built_at, "", now)}` };
+  }
+  return null;
+}
+
 const clusterTitles: Record<string, string> = {
   tls_disabled: "HTTPS is turned off",
-  acme_last_error: "The last certificate request failed",
+  https_port_taken: "Another program uses the port for HTTPS",
   redis_fallback: "Redis cannot be reached, limits only count on this server"
 };
 
@@ -45,11 +62,18 @@ function accessMistake({ name, reasons }: SystemOverview["warnings"]["risky_serv
   return null;
 }
 
+function sinceText(value: string, now: number) {
+  const date = new Date(value);
+  return date.toDateString() === new Date(now).toDateString()
+    ? date.toLocaleTimeString("de-DE", { timeStyle: "short" })
+    : formatDateTime(value);
+}
+
 function certificateProblems({ warnings }: SystemOverview, now: number): Problem[] {
   const items = new Map([...warnings.expiring_certificates, ...warnings.failed_certificates].map((item) => [item.id, item]));
   return [...items.values()].map((item): Problem => {
     const name = item.primary_domain || item.domain?.name || `#${item.id}`;
-    const base = { key: `certificate-${item.id}`, area: "Certificate", href: "/certificates" };
+    const base = { key: `certificate-${item.id}`, area: "Certificate", href: `/certificates?id=${item.id}` };
     const when = formatRelative(item.expires_at, "", now);
     if (hasDate(item.expires_at) && Date.parse(item.expires_at) < now) {
       return { ...base, tone: "bad", title: `Certificate for ${name} has expired`, text: item.last_error || `Expired ${when}` };
@@ -57,7 +81,7 @@ function certificateProblems({ warnings }: SystemOverview, now: number): Problem
     if (item.status === "failed" || item.last_error) {
       return { ...base, tone: "bad", title: `Certificate for ${name} could not be issued`, text: item.last_error };
     }
-    const text = item.is_auto_renew ? "Not renewed yet" : "Automatic renewal is off";
+    const text = item.imported ? "Import a new file" : item.is_auto_renew ? "Not renewed yet" : "Automatic renewal is off";
     return { ...base, tone: "warn", title: `Certificate for ${name} expires ${when}`, text };
   });
 }
@@ -85,22 +109,24 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
         key: `service-${item.name}`,
         tone: item.level === "error" ? "bad" : "warn",
         title: item.reason === "not_deployed" ? `${item.name} is not deployed` : `${item.name} does not answer`,
-        text: serviceReasons[item.reason ?? ""] ?? item.summary,
+        text: hasDate(item.since) ? `Since ${sinceText(item.since, now)}` : (serviceReasons[item.reason ?? ""] ?? item.summary),
         area: "Service",
-        href: "/services",
-        service: item.name
+        href: item.service_id ? `/services/detail?id=${item.service_id}` : "/services",
+        service: item.service_id ?? item.name
       })
     );
   const cluster = health.cluster
     .filter((item) => item.level !== "ok" && item.reason !== "offline_nodes")
     .map((item): Problem => {
       const known = clusterTitles[item.reason ?? ""];
-      const text = item.reason === "acme_last_error" || !known ? item.summary : undefined;
+      const text = known ? undefined : item.summary;
       return { key: `cluster-${item.name}`, tone: item.level === "error" ? "bad" : "warn", title: known ?? item.name, text, area: "Server" };
     });
   const settings = warnings.config
     .filter((item) => item.code !== "admin_mfa_required")
     .map((item): Problem => {
+      const database = databaseProblem(item, now);
+      if (database) return database;
       const known = settingsWarnings[item.code];
       return {
         key: `config-${item.code}`,

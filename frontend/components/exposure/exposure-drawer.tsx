@@ -29,6 +29,10 @@ function Report({ service, report }: { service: Service; report: ExposureReport 
                 <LinkButton variant="link" href="/certificates">
                   Open certificates
                 </LinkButton>
+              ) : finding.page === "settings" ? (
+                <LinkButton variant="link" href="/settings?area=https">
+                  Open settings
+                </LinkButton>
               ) : null}
             </li>
           ))}

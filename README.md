@@ -53,7 +53,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Access methods per route: session, OIDC SSO, PIN, email code, magic link
 - User groups and service groups for reusable policy
 - Access windows with timezone aware weekday and time ranges
-- IP allow and block lists, GeoIP allow and block lists per service
+- IP allow and block lists, country allow and block lists and blocked network operators, per service and port. The country database loads and updates itself
 - CrowdSec LAPI integration with periodic decisions pull and usage metrics for `cscli metrics`
 
 ### Identity
@@ -68,11 +68,13 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 
 ### Certificates
 
-- ACME with HTTP-01 and DNS-01 challenges
-- Wildcard certificates through DNS-01
-- DNS providers: Cloudflare, Hetzner DNS, AWS Route 53, DigitalOcean DNS
-- Multi SAN issuance, Let's Encrypt production and staging
-- Automatic renewal, manual renew, retry, sync status, PEM import
+- Requested by itself for every new service and domain, over HTTP-01 or DNS-01
+- One certificate for a domain and its wildcard as soon as a DNS provider is connected
+- DNS providers: Cloudflare, Hetzner, netcup, IONOS, OVHcloud, Porkbun, INWX, deSEC, Gandi, Duck DNS, AWS Route 53, DigitalOcean
+- Shows whether each domain points to the server and creates missing records at the DNS provider
+- Names the step that failed and tries again when the cause is gone
+- Multi SAN issuance, Let's Encrypt production and staging, own ACME authorities
+- Automatic renewal, import of own certificates
 - DNS provider credentials encrypted at rest with AES-256-GCM and Argon2id derived keys
 
 ### Tunnel
@@ -80,8 +82,9 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Userspace WireGuard server in the same process, backed by `wireguard-go` and gVisor netstack
 - No kernel module and no `wg-quick` glue. The tunnel itself runs in userspace; binding privileged ports may still need root, Linux capabilities, or a fronting proxy depending on the deployment
 - Per node WireGuard keypairs that never leave the node, enrollment via single use tokens
+- Node agent for Linux, macOS, Windows, Docker and NAS systems, installed with one command from the dashboard
 - Per service routing through a tunnel node by setting `node_id` on the service
-- Subnet routing so a node can advertise LAN subnets that the mesh can reach
+- Nodes report their local networks, one click shares a LAN with your devices
 - Roaming clients with a WireGuard config and QR code for the official WireGuard app
 
 ### Audit and operations
@@ -95,7 +98,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 
 - Releases are built from GitHub Actions and signed with Cosign keyless via Sigstore
 - Self update verifies the SHA-256 checksum and the full Sigstore certificate chain through sigstore-go against an embedded TUF trust root before atomic swap
-- No telemetry and no analytics SDK. The hub checks GitHub for new releases every 12 hours and sends no instance data. Turn it off with `UPDATE_CHECK=false`
+- No telemetry and no analytics SDK. The hub checks GitHub for new releases every 12 hours and sends no instance data. Turn it off with `UPDATE_CHECK=false`. Once you turn on country lookup, it also downloads the country database from GitHub or DB-IP
 
 ## Installation
 
@@ -132,7 +135,7 @@ cp .env.docker.example .env.docker
 docker compose --env-file .env.docker up -d
 ```
 
-The Compose stack pulls a pinned `ghcr.io/portlyn/portlyn` tag. Override it with `PORTLYN_IMAGE_TAG=v1.2.3`. The admin UI ships inside that image, so there is no separate frontend container. To build it locally, add the dev overlay (`-f docker-compose.yml -f docker-compose.dev.yml up -d --build`).
+The Compose stack follows the current major version of `ghcr.io/portlyn/portlyn`. Pin it with `PORTLYN_IMAGE_TAG=v1.2.3`. The admin UI ships inside that image, so there is no separate frontend container. To build it locally, add the dev overlay (`-f docker-compose.yml -f docker-compose.dev.yml up -d --build`).
 
 Detailed steps for release verification with Cosign, node agent enrollment, configuration, and the production checklist are in [docs/INSTALL.md](docs/INSTALL.md).
 
@@ -147,7 +150,7 @@ Detailed steps for release verification with Cosign, node agent enrollment, conf
 - Not a CDN and not protection against volumetric L3/L4 DDoS
 - Not a Web Application Firewall; it does not inspect request bodies
 - Not multi tenant; all admins see all services
-- Not a mature HA edge cluster. Several hubs can share a PostgreSQL and a Redis with one of them holding the ACME lease, and that mode is documented in [docs/HA-DEPLOYMENT.md](docs/HA-DEPLOYMENT.md), but there is no automated failover testing behind it yet. Plan for a single hub unless you are willing to verify the cluster path yourself
+- Not a mature HA edge cluster. Several hubs can share a PostgreSQL and a Redis and that mode is documented in [docs/HA-DEPLOYMENT.md](docs/HA-DEPLOYMENT.md), but there is no automated failover testing behind it yet. Plan for a single hub unless you are willing to verify the cluster path yourself
 - Not a replacement for fixing vulnerable upstream applications
 
 ## Screenshots

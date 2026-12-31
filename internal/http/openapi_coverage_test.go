@@ -23,11 +23,12 @@ var httpMethodKeys = map[string]bool{
 }
 
 var openAPIExcluded = map[string]bool{
-	"GET /healthz":    true,
-	"GET /readyz":     true,
-	"GET /livez":      true,
-	"GET /metrics":    true,
-	"GET /install.sh": true,
+	"GET /healthz":     true,
+	"GET /readyz":      true,
+	"GET /livez":       true,
+	"GET /metrics":     true,
+	"GET /install.sh":  true,
+	"GET /install.ps1": true,
 }
 
 func TestOpenAPIMatchesRoutes(t *testing.T) {

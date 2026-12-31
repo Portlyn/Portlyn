@@ -81,12 +81,14 @@ func (s *Server) validateBreakGlassRequest(r *http.Request, token string) (bool,
 }
 
 func (s *Server) breakGlassAllowedSource(r *http.Request) bool {
-	if !s.requestFromTrustedProxy(r) && (strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" || strings.TrimSpace(r.Header.Get("X-Real-Ip")) != "") {
-		return false
-	}
-	addr, err := netip.ParseAddr(s.clientIPForRequest(r))
-	if err != nil {
-		return false
+	addr, known := s.forwardedClientIP(r)
+	if !known {
+		if strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" || strings.TrimSpace(r.Header.Get("X-Real-Ip")) != "" {
+			return false
+		}
+		if addr, known = remoteAddrFromRequest(r); !known {
+			return false
+		}
 	}
 	for _, raw := range s.cfg.BreakGlassAllowCIDRs {
 		prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))

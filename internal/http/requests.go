@@ -65,6 +65,10 @@ type heartbeatNodeRequest struct {
 	WGRxBytes        *int64     `json:"wg_rx_bytes"`
 	WGTxBytes        *int64     `json:"wg_tx_bytes"`
 	TunnelStatus     *string    `json:"tunnel_status" validate:"omitempty,oneof=inactive provisioned connected stale"`
+	// The rest comes from agents that saw a tunnel section in the targets.
+	WGHandshakeAge *int64    `json:"wg_handshake_age_seconds" validate:"omitempty,min=0,max=315360000"`
+	LocalNetworks  *[]string `json:"local_networks" validate:"omitempty,max=64"`
+	Platform       *string   `json:"platform" validate:"omitempty,max=32"`
 }
 
 type createDomainRequest struct {
@@ -85,16 +89,19 @@ type updateDomainRequest struct {
 	Notes       *string   `json:"notes"`
 	IPAllowlist *[]string `json:"ip_allowlist"`
 	IPBlocklist *[]string `json:"ip_blocklist"`
+	// Zero goes back to the choice of the hub.
+	DNSProviderID *uint `json:"dns_provider_id"`
 }
 
 type createCertificateRequest struct {
-	DomainID          uint              `json:"domain_id" validate:"required,gt=0"`
-	Type              string            `json:"type" validate:"required,oneof=single wildcard multi_san"`
-	ChallengeType     string            `json:"challenge_type" validate:"required,oneof=http-01 dns-01"`
-	Issuer            string            `json:"issuer" validate:"required,oneof=letsencrypt_prod letsencrypt_staging"`
-	SANs              []string          `json:"sans"`
+	Names             []string          `json:"names" validate:"max=100"`
+	DomainID          uint              `json:"domain_id"`
+	Type              string            `json:"type" validate:"omitempty,oneof=single wildcard multi_san"`
+	ChallengeType     string            `json:"challenge_type" validate:"omitempty,oneof=http-01 dns-01"`
+	Issuer            string            `json:"issuer" validate:"omitempty,oneof=letsencrypt_prod letsencrypt_staging"`
+	SANs              []string          `json:"sans" validate:"max=100"`
 	ExpiresAt         *time.Time        `json:"expires_at"`
-	IsAutoRenew       bool              `json:"is_auto_renew"`
+	IsAutoRenew       *bool             `json:"is_auto_renew"`
 	RenewalWindowDays int               `json:"renewal_window_days" validate:"omitempty,gte=7,lte=90"`
 	DNSProviderID     *uint             `json:"dns_provider_id" validate:"omitempty,gt=0"`
 	PrimaryDomain     string            `json:"primary_domain" validate:"omitempty,max=255"`
@@ -117,14 +124,14 @@ type updateCertificateRequest struct {
 
 type createDNSProviderRequest struct {
 	Name   string            `json:"name" validate:"required,min=2,max=255"`
-	Type   string            `json:"type" validate:"required,oneof=cloudflare hetzner route53 digitalocean"`
+	Type   string            `json:"type" validate:"required,max=64"`
 	Config map[string]string `json:"config"`
 	Active *bool             `json:"is_active"`
 }
 
 type updateDNSProviderRequest struct {
 	Name   *string           `json:"name" validate:"omitempty,min=2,max=255"`
-	Type   *string           `json:"type" validate:"omitempty,oneof=cloudflare hetzner route53 digitalocean"`
+	Type   *string           `json:"type" validate:"omitempty,max=64"`
 	Config map[string]string `json:"config"`
 	Active *bool             `json:"is_active"`
 }
@@ -133,6 +140,22 @@ type importCertificatePEMRequest struct {
 	CertificatePEM string `json:"certificate_pem" validate:"required"`
 	PrivateKeyPEM  string `json:"private_key_pem" validate:"required"`
 	IssuerKey      string `json:"issuer_key" validate:"omitempty,max=255"`
+}
+
+type importOwnCertificateRequest struct {
+	CertificatePEM string `json:"certificate_pem" validate:"required"`
+	PrivateKeyPEM  string `json:"private_key_pem" validate:"required"`
+}
+
+type createRecordsRequest struct {
+	Names   []string `json:"names" validate:"required,min=1,max=50,dive,max=253"`
+	Replace bool     `json:"replace"`
+}
+
+type updateHTTPSSettingsRequest struct {
+	RedirectHTTPToHTTPS *bool     `json:"redirect_http_to_https"`
+	ACMEEmail           *string   `json:"acme_email" validate:"omitempty,max=255"`
+	PublicAddresses     *[]string `json:"public_addresses" validate:"omitempty,max=8,dive,max=64"`
 }
 
 type accessWindowRequest struct {
@@ -186,6 +209,7 @@ type createServiceRequest struct {
 	IPBlocklist        []string                  `json:"ip_blocklist"`
 	AllowedCountries   []string                  `json:"allowed_countries"`
 	BlockedCountries   []string                  `json:"blocked_countries"`
+	BlockedASNs        []uint                    `json:"blocked_asns" validate:"max=500"`
 	AccessWindows      []accessWindowRequest     `json:"access_windows"`
 	AccessRules        []accessRuleRequest       `json:"access_rules" validate:"max=100,dive"`
 	LoginHosts         []string                  `json:"login_hosts" validate:"max=100"`
@@ -217,6 +241,7 @@ type updateServiceRequest struct {
 	IPBlocklist        *[]string                  `json:"ip_blocklist"`
 	AllowedCountries   *[]string                  `json:"allowed_countries"`
 	BlockedCountries   *[]string                  `json:"blocked_countries"`
+	BlockedASNs        *[]uint                    `json:"blocked_asns" validate:"omitempty,max=500"`
 	AccessWindows      *[]accessWindowRequest     `json:"access_windows"`
 	AccessRules        *[]accessRuleRequest       `json:"access_rules" validate:"omitempty,max=100,dive"`
 	LoginHosts         *[]string                  `json:"login_hosts" validate:"omitempty,max=100"`
@@ -369,10 +394,11 @@ type sessionBridgeTokenRequest struct {
 }
 
 type createNodeEnrollmentTokenRequest struct {
-	Name        string `json:"name" validate:"required,min=2,max=255"`
+	Name        string `json:"name" validate:"required_without=NodeID,omitempty,min=2,max=255"`
 	Description string `json:"description"`
 	TTLSeconds  *int   `json:"ttl_seconds" validate:"omitempty,gte=60,lte=2592000"`
 	SingleUse   *bool  `json:"single_use"`
+	NodeID      *uint  `json:"node_id" validate:"omitempty,gt=0"`
 }
 
 type enrollNodeRequest struct {

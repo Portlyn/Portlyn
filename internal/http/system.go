@@ -170,9 +170,14 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	adminsWithoutMFA := countAdminsWithoutMFA(users)
-	onlineNodes, offlineNodes, offlineNodeItems := s.nodeStatusSummary(nodes)
+	onlineNodes, offlineNodes, offlineNodeItems := s.nodeStatusSummary(r.Context(), nodes)
 	expiring, failed := summarizeCertificates(certificates, now)
 	riskyServices := summarizeRiskyServices(services, settings)
+	countryWarnings, err := s.countryDatabaseWarnings(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
 
 	healthCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
@@ -198,9 +203,9 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 			ProxyHTTPAddr:       s.cfg.ProxyHTTPAddr,
 			ProxyHTTPSAddr:      s.cfg.ProxyHTTPSAddr,
 			TLSEnabled:          s.acme != nil && s.acme.HasHTTPS(),
-			ACMEEnabled:         s.cfg.ACMEEnabled,
+			ACMEEnabled:         s.acme != nil && s.acme.Active(),
 			ACMEChallengeTypes:  []string{domain.CertificateChallengeHTTP01, domain.CertificateChallengeDNS01},
-			RedirectHTTPToHTTPS: s.cfg.RedirectHTTPToHTTPS,
+			RedirectHTTPToHTTPS: s.redirectsToHTTPS(r.Context()),
 			CheckedAt:           now,
 		},
 		Certificates: CertificateOverview{
@@ -251,7 +256,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 			FailedCertificates:   failed,
 			OfflineNodes:         offlineNodeItems,
 			RiskyServices:        riskyServices,
-			Config:               summarizeConfigWarnings(settings),
+			Config:               append(summarizeConfigWarnings(settings), countryWarnings...),
 		},
 		Health: SystemHealthBreakdown{
 			Livez:    StatusCondition{Name: "process", Scope: "livez", Level: HealthLevelOK, Summary: "process is serving requests", Required: true, CheckedAt: now},
@@ -271,12 +276,13 @@ func overallDependencyLevel(items []StatusCondition, name string) string {
 	return HealthLevelOK
 }
 
-func (s *Server) nodeStatusSummary(nodes []domain.Node) (int, int, []domain.Node) {
+func (s *Server) nodeStatusSummary(ctx context.Context, nodes []domain.Node) (int, int, []domain.Node) {
 	online := 0
 	offline := 0
 	offlineNodes := make([]domain.Node, 0)
+	view := s.tunnelView(ctx)
 	for i := range nodes {
-		s.evaluateNodeStatus(&nodes[i])
+		s.evaluateNodeStatus(&nodes[i], view)
 		if nodes[i].Status == domain.NodeStatusOnline {
 			online++
 			continue

@@ -50,6 +50,7 @@ func sendImplicitTLS(cfg SMTPConfig, address string, to []string, subject, textB
 		return err
 	}
 	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(smtpDialTimeout))
 
 	client, err := smtp.NewClient(conn, cfg.Host)
 	if err != nil {

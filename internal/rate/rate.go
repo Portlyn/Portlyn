@@ -10,11 +10,14 @@ import (
 
 type RateLimiter interface {
 	Allow(ctx context.Context, key string, limit int, window time.Duration) (allowed bool, remaining int, reset time.Time, err error)
+	// Refund takes the last counted attempt back.
+	Refund(ctx context.Context, key string) error
 }
 
 type RedisLimiter struct {
 	client *redis.Client
 	script *redis.Script
+	refund *redis.Script
 	prefix string
 }
 
@@ -33,7 +36,18 @@ end
 local ttl = redis.call("PTTL", KEYS[1])
 return {current, ttl}
 `),
+		// A plain DECR would create an expired key again, without an expiry.
+		refund: redis.NewScript(`
+if tonumber(redis.call("GET", KEYS[1]) or "0") > 0 then
+  redis.call("DECR", KEYS[1])
+end
+return 0
+`),
 	}
+}
+
+func (r *RedisLimiter) Refund(ctx context.Context, key string) error {
+	return r.refund.Run(ctx, r.client, []string{r.key(key)}).Err()
 }
 
 func (r *RedisLimiter) Allow(ctx context.Context, key string, limit int, window time.Duration) (bool, int, time.Time, error) {

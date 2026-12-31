@@ -1,0 +1,158 @@
+.home {
+  display: grid;
+  gap: 16px;
+}
+
+.home h2 {
+  margin: 8px 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.top,
+.rest {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.top {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
+.rest {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+
+.top li,
+.rest li {
+  position: relative;
+  min-width: 0;
+}
+
+.tile,
+.row {
+  display: flex;
+  gap: 12px;
+  height: 100%;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: inherit;
+  text-decoration: none;
+}
+
+.tile {
+  flex-direction: column;
+  padding: 16px;
+}
+
+.row {
+  align-items: center;
+  padding: 10px 44px 10px 12px;
+}
+
+:is(.tile, .row):hover {
+  background: var(--hover);
+}
+
+:is(.tile, .row) > span:last-child {
+  min-width: 0;
+}
+
+:is(.tile, .row) :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.tile, .row) strong {
+  font-weight: 500;
+}
+
+.tile strong {
+  font-size: 15px;
+}
+
+:is(.tile, .row) small {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+:is(.tile, .row) small.down {
+  color: var(--warn-text);
+}
+
+.pin {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.rest .pin {
+  inset-block: 0;
+  margin-block: auto;
+}
+
+.pin:hover {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.pin svg {
+  width: 17px;
+  height: 17px;
+}
+
+@media (hover: hover) {
+  .pin {
+    opacity: 0;
+  }
+
+  li:hover > .pin,
+  .pin:focus-visible {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 640px) {
+  .home {
+    gap: 12px;
+  }
+
+  .top {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tile {
+    padding: 14px 12px;
+  }
+
+  .pin {
+    width: 40px;
+    height: 40px;
+    inset: 4px 4px auto auto;
+  }
+}

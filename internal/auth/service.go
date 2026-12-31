@@ -126,6 +126,9 @@ type OTPRequestResult struct {
 	Token     string    `json:"token,omitempty"`
 }
 
+// CodeDelivery sends a code by email.
+type CodeDelivery func(ctx context.Context) error
+
 func NewService(
 	users *store.UserStore,
 	groups *store.GroupStore,
@@ -246,12 +249,12 @@ func (s *Service) localLoginDisabled(ctx context.Context) bool {
 
 func (s *Service) Login(ctx context.Context, email, password string, meta RequestMetadata) (*LoginResult, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	now := time.Now().UTC()
 	if s.localLoginDisabled(ctx) {
 		s.observeAuth("password", "local_login_disabled")
 		return nil, ErrLocalLoginDisabled
 	}
-	if s.isRateLimited(ctx, "pwd:"+email, now) || s.isRateLimited(ctx, "pwd-ip:"+rateLimitRemoteAddr(meta.RemoteAddr), now) {
+	limits := s.passwordLimits(email, meta.RemoteAddr)
+	if !s.countAttempt(ctx, limits) {
 		s.observeAuth("password", "rate_limited")
 		return nil, ErrRateLimited
 	}
@@ -276,6 +279,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 		s.observeAuth("password", "invalid_credentials")
 		return nil, ErrInvalidCredentials
 	}
+	s.forgetAttempt(ctx, limits)
 	if !user.Active {
 		s.observeAuth("password", "inactive")
 		return nil, ErrInactiveUser
@@ -323,65 +327,70 @@ func (s *Service) LoginBreakGlass(ctx context.Context, email, password string, m
 	return result, err
 }
 
-func (s *Service) RequestOTP(ctx context.Context, email string, meta RequestMetadata) (*OTPRequestResult, error) {
+// RequestOTP answers the same for every address. The delivery is nil when no
+// code goes out, and it is left to the caller because it takes long enough to
+// tell which addresses have an account.
+func (s *Service) RequestOTP(ctx context.Context, email string, meta RequestMetadata) (*OTPRequestResult, CodeDelivery, error) {
 	otpCfg := s.currentOTPConfig(ctx)
 	if !otpCfg.Enabled {
-		return nil, ErrOTPDisabled
+		return nil, nil, ErrOTPDisabled
+	}
+	if !s.canSendCodes(ctx) {
+		return nil, nil, ErrSMTPNotConfigured
 	}
 
 	email = strings.ToLower(strings.TrimSpace(email))
 	now := time.Now().UTC()
+	result := &OTPRequestResult{ExpiresAt: now.Add(otpCfg.TokenTTL)}
 	if s.isRateLimited(ctx, "otp:"+email, now) {
 		s.observeAuth("otp_request", "rate_limited")
-		return nil, ErrRateLimited
+		return result, nil, nil
 	}
 
 	user, err := s.users.GetByEmail(ctx, email)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, store.ErrNotFound
-		}
-		return nil, err
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !user.Active) {
+		return result, nil, nil
 	}
-	if !user.Active {
-		return nil, ErrInactiveUser
+	if err != nil {
+		return nil, nil, err
 	}
 
 	requests, err := s.loginTokens.CountRecentByEmail(ctx, email, now.Add(-otpCfg.RequestWindow))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if requests >= int64(otpCfg.RequestLimit) {
-		return nil, ErrRateLimited
+		s.observeAuth("otp_request", "rate_limited")
+		return result, nil, nil
 	}
 
 	token, err := randomCode(8)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	item := &domain.LoginToken{
 		UserID:     &user.ID,
 		Email:      email,
 		Token:      hashToken(token),
 		Scope:      domain.LoginTokenScopeAccountLogin,
-		ExpiresAt:  now.Add(otpCfg.TokenTTL),
+		ExpiresAt:  result.ExpiresAt,
 		RemoteAddr: meta.RemoteAddr,
 		UserAgent:  meta.UserAgent,
 	}
 	if err := s.loginTokens.Create(ctx, item); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-
-	response := &OTPRequestResult{ExpiresAt: item.ExpiresAt}
-	if err := s.sendOTPEmail(ctx, email, token, item.ExpiresAt, false); err != nil {
-		s.observeAuth("otp_request", "delivery_failed")
-		return nil, err
-	}
-	s.observeAuth("otp_request", "success")
 	if otpCfg.ResponseIncludesCode {
-		response.Token = token
+		result.Token = token
 	}
-	return response, nil
+	return result, func(ctx context.Context) error {
+		if err := s.sendOTPEmail(ctx, email, token, item.ExpiresAt, false); err != nil {
+			s.observeAuth("otp_request", "delivery_failed")
+			return err
+		}
+		s.observeAuth("otp_request", "success")
+		return nil
+	}, nil
 }
 
 func (s *Service) VerifyOTP(ctx context.Context, email, token string, meta RequestMetadata) (*LoginResult, error) {
@@ -625,6 +634,11 @@ func (s *Service) getCachedAuthResult(ctx context.Context, tokenString string) (
 			groupCopy := append([]uint(nil), entry.GroupIDs...)
 			return &userCopy, groupCopy, true
 		}
+		// A missing entry can mean that another hub removed it, the local copy
+		// would bring back what was taken away.
+		if err == nil {
+			return nil, nil, false
+		}
 	}
 
 	if s.cacheTTL <= 0 {
@@ -768,13 +782,18 @@ func rateLimitRemoteAddr(remoteAddr string) string {
 }
 
 func (s *Service) isRateLimited(ctx context.Context, key string, now time.Time) bool {
+	_ = now
+	return s.exceedsLimit(ctx, key, s.rateLimit.LoginAttempts)
+}
+
+func (s *Service) exceedsLimit(ctx context.Context, key string, limit int) bool {
 	if s.distributedRateLimiter != nil {
-		allowed, _, _, err := s.distributedRateLimiter.Allow(ctx, key, s.rateLimit.LoginAttempts, s.rateLimit.Window)
+		allowed, _, _, err := s.distributedRateLimiter.Allow(ctx, key, limit, s.rateLimit.Window)
 		if err != nil {
 			if s.fallbackRateLimiter == nil {
 				return true
 			}
-			allowed, _, _, _ = s.fallbackRateLimiter.Allow(ctx, key, s.rateLimit.LoginAttempts, s.rateLimit.Window)
+			allowed, _, _, _ = s.fallbackRateLimiter.Allow(ctx, key, limit, s.rateLimit.Window)
 		}
 		if !allowed && s.metrics != nil {
 			namespace := strings.SplitN(key, ":", 2)[0]
@@ -782,7 +801,6 @@ func (s *Service) isRateLimited(ctx context.Context, key string, now time.Time) 
 		}
 		return !allowed
 	}
-	_ = now
 	return false
 }
 

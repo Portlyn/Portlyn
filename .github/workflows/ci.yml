@@ -38,7 +38,7 @@ jobs:
         run: go vet ./...
 
       - name: Test backend (race)
-        run: go test -race -timeout 5m ./...
+        run: go test -race -timeout 10m ./...
 
       - name: Build backend
         run: go build ./...
@@ -104,10 +104,10 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Run the migration tests against postgres
+      - name: Run the database tests against postgres
         env:
           PORTLYN_TEST_POSTGRES_URL: postgres://portlyn:portlyn@localhost:5432/portlyn_test?sslmode=disable
-        run: go test ./internal/store/ -run TestPostgres -v -count=1
+        run: go test -p 1 ./internal/store/ ./internal/backup/ -run Postgres -v -count=1
 
   container-build:
     runs-on: ubuntu-latest

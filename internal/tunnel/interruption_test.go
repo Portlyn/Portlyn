@@ -10,10 +10,10 @@ import (
 	"portlyn/internal/domain"
 )
 
-func startHub(t *testing.T, keys KeyPair, port int) *Server {
+func startHub(t testing.TB, keys KeyPair, port int) *Server {
 	t.Helper()
 	hub := NewServer(ServerOptions{})
-	err := hub.Start(context.Background(), &domain.AppSettings{
+	err := hub.Apply(&domain.AppSettings{
 		TunnelEnabled: true, TunnelServerPrivateKey: keys.PrivateKey, TunnelServerTunnelIP: "10.42.0.1", TunnelCIDR: "10.42.0.0/16", TunnelListenPort: port,
 	})
 	if err != nil {
@@ -23,7 +23,7 @@ func startHub(t *testing.T, keys KeyPair, port int) *Server {
 	return hub
 }
 
-func waitForHandshake(t *testing.T, hub *Server, publicKey string) time.Time {
+func waitForHandshake(t testing.TB, hub *Server, publicKey string) time.Time {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
@@ -36,7 +36,7 @@ func waitForHandshake(t *testing.T, hub *Server, publicKey string) time.Time {
 	return time.Time{}
 }
 
-func freeUDPPort(t *testing.T) int {
+func freeUDPPort(t testing.TB) int {
 	t.Helper()
 	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -88,7 +88,7 @@ func TestTunnelsSurviveChangesAndHubRestarts(t *testing.T) {
 	waitForHandshake(t, restarted, nodeKeys.PublicKey)
 }
 
-func mustKeyPair(t *testing.T) KeyPair {
+func mustKeyPair(t testing.TB) KeyPair {
 	t.Helper()
 	keys, err := GenerateKeyPair()
 	if err != nil {

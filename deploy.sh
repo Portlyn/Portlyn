@@ -226,14 +226,6 @@ audit_hmac_secret="$(prompt_secret "AUDIT_HMAC_SECRET" "Audit log HMAC secret" "
 postgres_password="$(prompt_secret "POSTGRES_PASSWORD" "PostgreSQL password" "$(random_secret)")"
 grafana_admin_password="$(prompt_secret "GRAFANA_ADMIN_PASSWORD" "Grafana admin password" "$(random_secret)")"
 bootstrap_admin_enabled="$(prompt_yes_no "BOOTSTRAP_ADMIN_ENABLED" "Keep bootstrap admin access on localhost and direct IPs" "true")"
-acme_enabled="$(prompt_yes_no "ACME_ENABLED" "Enable ACME / Let's Encrypt now" "false")"
-
-redirect_http_to_https="false"
-acme_email=""
-if [ "$acme_enabled" = "true" ]; then
-  acme_email="$(prompt_value "ACME_EMAIL" "ACME email" "$(get_env_value "ACME_EMAIL")")"
-  redirect_http_to_https="$(prompt_yes_no "REDIRECT_HTTP_TO_HTTPS" "Redirect HTTP to HTTPS" "true")"
-fi
 
 require_non_empty "FRONTEND_BASE_URL" "$frontend_base_url"
 require_non_empty "CORS_ALLOWED_ORIGINS" "$cors_allowed_origins"
@@ -249,9 +241,6 @@ require_non_empty "DATA_ENCRYPTION_SECRET" "$data_encryption_secret"
 require_non_empty "AUDIT_HMAC_SECRET" "$audit_hmac_secret"
 require_non_empty "GRAFANA_ADMIN_PASSWORD" "$grafana_admin_password"
 require_non_empty "POSTGRES_PASSWORD" "$postgres_password"
-if [ "$acme_enabled" = "true" ]; then
-  require_non_empty "ACME_EMAIL" "$acme_email"
-fi
 
 set_env_value "FRONTEND_BASE_URL" "$frontend_base_url"
 set_env_value "CORS_ALLOWED_ORIGINS" "$cors_allowed_origins"
@@ -268,9 +257,6 @@ set_env_value "AUDIT_HMAC_SECRET" "$audit_hmac_secret"
 set_env_value "POSTGRES_PASSWORD" "$postgres_password"
 set_env_value "GRAFANA_ADMIN_PASSWORD" "$grafana_admin_password"
 set_env_value "BOOTSTRAP_ADMIN_ENABLED" "$bootstrap_admin_enabled"
-set_env_value "ACME_ENABLED" "$acme_enabled"
-set_env_value "REDIRECT_HTTP_TO_HTTPS" "$redirect_http_to_https"
-set_env_value "ACME_EMAIL" "$acme_email"
 set_env_value "ALLOW_INSECURE_DEV_MODE" "false"
 set_env_value "OTP_RESPONSE_INCLUDES_CODE" "false"
 

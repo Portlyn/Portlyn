@@ -126,6 +126,7 @@ func runSelfUpdate(cfg updateConfig) error {
 	if err != nil {
 		return fmt.Errorf("stat executable: %w", err)
 	}
+	replacedAt := time.Now()
 	backup, err := selfupdate.AtomicSwap(exe, &binary, info.Mode())
 	if err != nil {
 		return err
@@ -137,11 +138,5 @@ func runSelfUpdate(cfg updateConfig) error {
 		return nil
 	}
 	fmt.Printf("Restarting %s ...\n", cfg.unit)
-	if err := selfupdate.RestartSystemd(ctx, cfg.unit); err != nil {
-		fmt.Fprintln(os.Stderr, "warning:", err)
-		fmt.Println("Restart it manually with: sudo systemctl restart " + cfg.unit)
-		return nil
-	}
-	fmt.Println("Updated successfully.")
-	return nil
+	return restartOrPutBack(ctx, cfg.unit, installed{path: exe, oldProgram: backup, mode: info.Mode(), tag: rel.Tag, replacedAt: replacedAt})
 }

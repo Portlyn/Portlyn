@@ -173,6 +173,7 @@ func (s *SQLRoutingStore) toRouteConfigs(services []domain.Service) []routing.Ro
 			BlockCIDRs:            append([]string{}, append(append([]string{}, service.Domain.IPBlocklist...), service.IPBlocklist...)...),
 			AllowedCountries:      append([]string{}, service.AllowedCountries...),
 			BlockedCountries:      append([]string{}, service.BlockedCountries...),
+			BlockedASNs:           append([]uint{}, service.BlockedASNs...),
 			AccessWindows:         append([]domain.AccessWindow{}, service.AccessWindows...),
 			AccessRules:           append([]domain.AccessRule{}, service.AccessRules...),
 			DeploymentRevision:    service.DeploymentRevision,

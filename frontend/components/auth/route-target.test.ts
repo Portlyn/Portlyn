@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildReturnTarget, routeLoginPath, serviceAddress } from "@/components/auth/route-target";
+import { buildReturnTarget, routeLoginPath, serviceAddress, withFragment } from "@/components/auth/route-target";
 import type { RouteAuthService } from "@/lib/types";
 
 const service = { id: 4, name: "Wiki", domain_name: "wiki.example.com", path: "/" } as RouteAuthService;
@@ -22,6 +22,15 @@ describe("return target of a service", () => {
     expect(buildReturnTarget(wildcard, null)).toBeNull();
     expect(buildReturnTarget(wildcard, "/page")).toBeNull();
     expect(buildReturnTarget(wildcard, "http://app.example.com/")?.hostname).toBe("app.example.com");
+  });
+});
+
+describe("part after the hash", () => {
+  it("travels with the return address", () => {
+    expect(withFragment("https://wiki.example.com/web/", "#/movies")).toBe("https://wiki.example.com/web/#/movies");
+    expect(withFragment("https://wiki.example.com/web/#/a", "#/b")).toBe("https://wiki.example.com/web/#/a");
+    expect(withFragment("https://wiki.example.com/", "")).toBe("https://wiki.example.com/");
+    expect(withFragment(null, "#/movies")).toBeNull();
   });
 });
 

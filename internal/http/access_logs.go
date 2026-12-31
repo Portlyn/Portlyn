@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"portlyn/internal/accesslog"
+	"portlyn/internal/geoip"
 )
 
 func (s *Server) SetAccessLog(recorder *accesslog.Recorder) {
@@ -21,6 +22,16 @@ func (s *Server) handleListAccessLogs(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		IP:      strings.TrimSpace(query.Get("ip")),
 		Query:   strings.TrimSpace(query.Get("q")),
 		Outcome: strings.TrimSpace(query.Get("outcome")),
+	}
+	for _, value := range strings.Split(query.Get("country"), ",") {
+		if value = strings.ToUpper(strings.TrimSpace(value)); value != "" {
+			filter.Countries = append(filter.Countries, value)
+		}
+	}
+	for _, value := range strings.Split(query.Get("asn"), ",") {
+		if number, ok := geoip.ParseASN(value); ok {
+			filter.ASNs = append(filter.ASNs, number)
+		}
 	}
 	if raw := strings.TrimSpace(query.Get("service_id")); raw != "" {
 		if id, err := strconv.ParseUint(raw, 10, strconv.IntSize); err == nil {

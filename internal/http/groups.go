@@ -66,7 +66,7 @@ func (s *Server) handleCreateGroup(w stdhttp.ResponseWriter, r *stdhttp.Request)
 	}
 	item := &domain.Group{Name: req.Name, Description: req.Description}
 	if err := s.groups.Create(r.Context(), item); err != nil {
-		s.internalError(w, err)
+		s.handleWriteError(w, err, "A group with this name already exists")
 		return
 	}
 	s.auth.InvalidateAll()
@@ -95,7 +95,7 @@ func (s *Server) handleUpdateGroup(w stdhttp.ResponseWriter, r *stdhttp.Request)
 		item.Description = *req.Description
 	}
 	if err := s.groups.Update(r.Context(), item); err != nil {
-		s.internalError(w, err)
+		s.handleWriteError(w, err, "A group with this name already exists")
 		return
 	}
 	s.auth.InvalidateAll()
@@ -210,7 +210,7 @@ func (s *Server) handleCreateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 		AccessMethodConfig: buildAccessMethodConfig(req.AccessMethod, req.AccessMethodConfig, nil),
 	}
 	if err := s.serviceGroups.Create(r.Context(), item); err != nil {
-		s.internalError(w, err)
+		s.handleWriteError(w, err, "A service group with this name already exists")
 		return
 	}
 	if err := s.serviceGroups.ReplaceServices(r.Context(), item.ID, req.ServiceIDs); err != nil {
@@ -270,7 +270,7 @@ func (s *Server) handleUpdateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 		item.AccessMethodConfig = buildAccessMethodConfig(method, derefAccessMethodConfig(req.AccessMethodConfig), item.AccessMethodConfig)
 	}
 	if err := s.serviceGroups.Update(r.Context(), item); err != nil {
-		s.internalError(w, err)
+		s.handleWriteError(w, err, "A service group with this name already exists")
 		return
 	}
 	if req.ServiceIDs != nil {

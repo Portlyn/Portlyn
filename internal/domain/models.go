@@ -71,6 +71,48 @@ const (
 	DNSProviderTypeHetzner    = "hetzner"
 	DNSProviderTypeRoute53    = "route53"
 	DNSProviderTypeDO         = "digitalocean"
+	DNSProviderTypeNetcup     = "netcup"
+	DNSProviderTypeIONOS      = "ionos"
+	DNSProviderTypeOVH        = "ovh"
+	DNSProviderTypePorkbun    = "porkbun"
+	DNSProviderTypeINWX       = "inwx"
+	DNSProviderTypeDeSEC      = "desec"
+	DNSProviderTypeGandi      = "gandi"
+	DNSProviderTypeDuckDNS    = "duckdns"
+)
+
+const (
+	DNSTestOK          = "ok"
+	DNSTestFailed      = "failed"
+	DNSTestUnreachable = "unreachable"
+	DNSTestUnverified  = "unverified"
+)
+
+// What the hub is doing for a certificate right now, empty when nothing runs.
+const (
+	CertificateStepName  = "name"
+	CertificateStepReach = "reach"
+	CertificateStepOrder = "order"
+	CertificateStepWait  = "wait"
+)
+
+const (
+	CertificateFailureNoRecord        = "no_record"
+	CertificateFailurePointsElsewhere = "points_elsewhere"
+	CertificateFailurePrivateAddress  = "private_address"
+	CertificateFailureAddressUnknown  = "address_unknown"
+	CertificateFailureNotReachable    = "not_reachable"
+	CertificateFailureProviderMissing = "provider_missing"
+	CertificateFailureProviderRefused = "provider_refused"
+	CertificateFailureProviderDown    = "provider_unreachable"
+	CertificateFailureNotPropagated   = "not_propagated"
+	CertificateFailureRateLimited     = "rate_limited"
+	CertificateFailureCAA             = "caa"
+	CertificateFailureNameRefused     = "name_refused"
+	CertificateFailureEmailRefused    = "email_refused"
+	CertificateFailureIssuerDown      = "issuer_unreachable"
+	CertificateFailureTurnedOff       = "acme_off"
+	CertificateFailureOther           = "other"
 )
 
 const (
@@ -84,6 +126,12 @@ const (
 	TunnelStatusProvisioned = "provisioned"
 	TunnelStatusConnected   = "connected"
 	TunnelStatusStale       = "stale"
+
+	TunnelProblemRevoked = "revoked"
+	TunnelProblemMissing = "missing"
+	TunnelProblemOff     = "off"
+	TunnelProblemFailed  = "failed"
+	TunnelProblemBlocked = "blocked"
 )
 
 type JSONStringSlice []string
@@ -319,7 +367,11 @@ type Node struct {
 	WGRxBytes          int64      `gorm:"not null;default:0" json:"wg_rx_bytes"`
 	WGTxBytes          int64      `gorm:"not null;default:0" json:"wg_tx_bytes"`
 	AdvertisedSubnets  string     `gorm:"size:512" json:"advertised_subnets"`
+	LocalNetworks      string     `gorm:"size:1024" json:"local_networks"`
+	Platform           string     `gorm:"size:32" json:"platform"`
 	TunnelStatus       string     `gorm:"size:32;not null;default:inactive" json:"tunnel_status"`
+	TunnelRevokedAt    *time.Time `json:"tunnel_revoked_at"`
+	TunnelProblem      string     `gorm:"-" json:"tunnel_problem,omitempty"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
 }
@@ -332,6 +384,9 @@ type Client struct {
 	WGTunnelIP      string     `gorm:"size:64;index" json:"wg_tunnel_ip"`
 	WGAllowedIPs    string     `gorm:"size:512" json:"wg_allowed_ips"`
 	AllowedNodeIDs  string     `gorm:"size:512" json:"allowed_node_ids"`
+	Networks        string     `gorm:"size:512" json:"networks"`
+	IssuedConfig    string     `gorm:"size:512" json:"-"`
+	Outdated        bool       `gorm:"-" json:"outdated"`
 	Enabled         bool       `gorm:"not null" json:"enabled"`
 	WGLastHandshake *time.Time `json:"wg_last_handshake"`
 	WGRxBytes       int64      `gorm:"not null;default:0" json:"wg_rx_bytes"`
@@ -350,8 +405,13 @@ type NodeEnrollmentToken struct {
 	SingleUse   bool       `gorm:"not null" json:"single_use"`
 	Active      bool       `gorm:"not null" json:"active"`
 	UsedAt      *time.Time `json:"used_at"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	// NodeID names the node whose place the machine takes.
+	NodeID           *uint      `gorm:"index" json:"node_id"`
+	LastAttemptAt    *time.Time `json:"last_attempt_at"`
+	LastAttemptName  string     `gorm:"size:255" json:"last_attempt_name"`
+	LastAttemptError string     `gorm:"size:64" json:"last_attempt_error"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 type Domain struct {
@@ -362,8 +422,10 @@ type Domain struct {
 	Notes       string          `gorm:"type:text" json:"notes"`
 	IPAllowlist JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"ip_allowlist"`
 	IPBlocklist JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"ip_blocklist"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
+	// DNSProviderID stays empty while the hub picks the provider by itself.
+	DNSProviderID *uint     `gorm:"index" json:"dns_provider_id"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type Certificate struct {
@@ -382,6 +444,9 @@ type Certificate struct {
 	NextRenewalAt     *time.Time       `json:"next_renewal_at"`
 	RenewalWindowDays int              `gorm:"not null;default:30" json:"renewal_window_days"`
 	IsAutoRenew       bool             `gorm:"not null" json:"is_auto_renew"`
+	Imported          bool             `gorm:"not null;default:false" json:"imported"`
+	Step              string           `gorm:"size:32;not null;default:''" json:"step"`
+	FailureCode       string           `gorm:"size:64;not null;default:''" json:"failure_code"`
 	FailureCount      int              `gorm:"not null;default:0" json:"failure_count"`
 	NextAttemptAt     *time.Time       `gorm:"index" json:"next_attempt_at"`
 	DNSProviderID     *uint            `gorm:"index" json:"dns_provider_id"`
@@ -410,6 +475,7 @@ type DNSProvider struct {
 	LastTestStatus      string          `gorm:"size:64" json:"last_test_status"`
 	LastTestError       string          `gorm:"type:text" json:"last_test_error"`
 	HasStoredSecret     bool            `gorm:"not null;default:false" json:"has_stored_secret"`
+	Zones               JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"zones"`
 	MaskedConfig        JSONObject      `gorm:"-" json:"masked_config,omitempty"`
 	SupportedChallenges JSONStringSlice `gorm:"type:text;not null;default:'[\"dns-01\"]'" json:"supported_challenges"`
 	CreatedAt           time.Time       `json:"created_at"`
@@ -461,6 +527,7 @@ type Service struct {
 	IPBlocklist          JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"ip_blocklist"`
 	AllowedCountries     JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"allowed_countries"`
 	BlockedCountries     JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"blocked_countries"`
+	BlockedASNs          JSONUintSlice    `gorm:"column:blocked_asns;type:text;not null;default:'[]'" json:"blocked_asns"`
 	AccessWindows        AccessWindowList `gorm:"type:text;not null;default:'[]'" json:"access_windows"`
 	AccessRules          AccessRuleList   `gorm:"type:text;not null;default:'[]'" json:"access_rules"`
 	LoginHosts           JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"login_hosts"`
@@ -496,6 +563,8 @@ type Session struct {
 	User               User       `json:"user,omitempty"`
 	TokenID            string     `gorm:"uniqueIndex;size:64;not null" json:"token_id"`
 	RefreshTokenHash   string     `gorm:"uniqueIndex;size:128;not null" json:"-"`
+	PreviousTokenHash  string     `gorm:"index;size:128;not null;default:''" json:"-"`
+	RefreshedAt        *time.Time `json:"-"`
 	Label              string     `gorm:"size:255" json:"label"`
 	UserAgent          string     `gorm:"size:512" json:"user_agent"`
 	RemoteAddr         string     `gorm:"size:255" json:"remote_addr"`
@@ -643,11 +712,16 @@ type AppSettings struct {
 	TunnelServerTunnelIP      string          `gorm:"size:64;not null;default:'10.42.0.1'" json:"tunnel_server_tunnel_ip"`
 	TunnelConfigPath          string          `gorm:"size:512" json:"tunnel_config_path"`
 	GeoIPDBPath               string          `gorm:"size:512" json:"geoip_db_path"`
+	CountryDatabaseEnabled    bool            `gorm:"not null;default:false" json:"country_database_enabled"`
 	CrowdSecEnabled           bool            `gorm:"not null;default:false" json:"crowdsec_enabled"`
 	CrowdSecAPIURL            string          `gorm:"size:512" json:"crowdsec_api_url"`
 	CrowdSecAPIKeyEncrypted   string          `gorm:"type:text" json:"-"`
 	CrowdSecPollIntervalSecs  int             `gorm:"not null;default:60" json:"crowdsec_poll_interval_secs"`
 	UpdateCheckDisabled       bool            `gorm:"not null;default:false" json:"update_check_disabled"`
+	AlertEmails               JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"alert_emails"`
+	RedirectHTTPToHTTPS       bool            `gorm:"column:redirect_http_to_https;not null;default:false" json:"redirect_http_to_https"`
+	ACMEEmail                 string          `gorm:"column:acme_email;size:255;not null;default:''" json:"acme_email"`
+	PublicAddresses           JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"public_addresses"`
 	CreatedAt                 time.Time       `json:"created_at"`
 	UpdatedAt                 time.Time       `json:"updated_at"`
 }

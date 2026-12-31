@@ -3,26 +3,31 @@ import type { AuditWebhook } from "@/lib/types";
 const ALL_EVENTS = "*";
 
 export const eventLabels: Record<string, string> = {
-  [ALL_EVENTS]: "All events",
-  login_succeeded: "Login",
-  login_failed: "Failed login",
-  mfa_verify_succeeded: "Second factor accepted",
-  mfa_verify_failed: "Second factor rejected",
-  break_glass_login: "Emergency login",
-  magic_link_issued: "Login link created",
+  service_down: "Service stopped answering",
+  service_up: "Service answers again",
+  node_down: "Node went offline",
+  node_up: "Node is back",
+  certificate_failed: "Certificate not renewed",
+  certificate_recovered: "Certificate valid again",
+  update_available: "New version of Portlyn",
+  backup_failed: "Backup failed",
+  backup_recovered: "Backup works again",
+  login_succeeded: "Sign-in",
+  login_failed: "Failed sign-in",
+  break_glass_login_succeeded: "Emergency sign-in",
+  break_glass_login_failed: "Failed emergency sign-in",
+  magic_link_issued: "Link shared",
   passkey_registered: "Passkey added",
   passkey_deleted: "Passkey removed",
   route_pin_failed: "Wrong PIN",
   route_email_code_verify_failed: "Wrong email code",
-  proxy_access: "Request to a service",
+  proxy_access: "Visitor refused",
   create: "Something created",
   update: "Something changed",
   delete: "Something deleted",
   enroll: "Node added",
   node_heartbeat_rejected: "Node rejected",
-  tunnel_bootstrap: "Tunnel set up",
-  tunnel_revoke: "Tunnel removed",
-  security_alert: "Security alert"
+  tunnel_revoke: "Tunnel removed"
 };
 
 export const formatLabels: Record<AuditWebhook["format"], string> = {
@@ -32,19 +37,36 @@ export const formatLabels: Record<AuditWebhook["format"], string> = {
   ntfy: "ntfy"
 };
 
-/** A webhook without events gets a fixed selection of important ones. */
-export const DEFAULT_EVENTS = "Logins, changes and alerts";
+const outages = Object.keys(eventLabels).slice(0, 9);
 
-export function eventSummary(events: string[]) {
-  if (events.length === 0) return DEFAULT_EVENTS;
-  if (events.includes(ALL_EVENTS)) return eventLabels[ALL_EVENTS];
-  return events.length > 2 ? `${events.length} events` : events.map((event) => eventLabels[event] ?? event).join(", ");
+export type Topic = "outages" | "usual" | "all" | "own";
+
+export const topicLabels: Record<Topic, string> = {
+  outages: "Outages",
+  usual: "Outages, sign-ins and changes",
+  all: "Everything",
+  own: "Choose"
+};
+
+const same = (a: string[], b: string[]) => a.length === b.length && a.every((event) => b.includes(event));
+
+/** A webhook without events gets a fixed selection from the hub. */
+export function topicOf(events: string[]): Topic {
+  if (events.length === 0) return "usual";
+  if (events.includes(ALL_EVENTS)) return "all";
+  return same(events, outages) ? "outages" : "own";
 }
 
-/** "All events" and single events exclude each other, the latest choice wins. */
-export function chooseEvents(before: string[], next: string[]) {
-  if (!next.includes(ALL_EVENTS) || next.length === 1) return next;
-  return before.includes(ALL_EVENTS) ? next.filter((event) => event !== ALL_EVENTS) : [ALL_EVENTS];
+export function eventsOf(topic: Topic, own: string[]) {
+  if (topic === "usual") return [];
+  if (topic === "all") return [ALL_EVENTS];
+  return topic === "outages" ? outages : own;
+}
+
+export function eventSummary(events: string[]) {
+  const topic = topicOf(events);
+  if (topic !== "own") return topicLabels[topic];
+  return events.length > 2 ? `${events.length} events` : events.map((event) => eventLabels[event] ?? event).join(", ");
 }
 
 export function parseURL(value: string) {

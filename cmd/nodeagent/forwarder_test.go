@@ -1,9 +1,11 @@
 package main
 
 import (
+	"io"
 	"net"
 	"sync"
 	"testing"
+	"time"
 )
 
 type fakeListener struct {
@@ -83,5 +85,30 @@ func TestForwarderReconcileSkipsInvalid(t *testing.T) {
 	})
 	if got := len(f.listeners); got != 0 {
 		t.Fatalf("expected no listeners for invalid targets, got %d", got)
+	}
+}
+
+func TestForwarderKeepsOneWayTransfers(t *testing.T) {
+	const idle = 200 * time.Millisecond
+	target, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	go func() {
+		conn, err := target.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for range 12 {
+			_, _ = conn.Write([]byte{'x'})
+			time.Sleep(idle / 4)
+		}
+	}()
+	visitor, tunnelSide := net.Pipe()
+	go handleConn(tunnelSide, target.Addr().String(), idle)
+	if got, err := io.ReadAll(visitor); err != nil || len(got) != 12 {
+		t.Fatalf("download cut after %d of 12 bytes, %v", len(got), err)
 	}
 }

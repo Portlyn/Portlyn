@@ -71,7 +71,10 @@ func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Rout
 	if m.cache != nil {
 		configs, ok, err = m.cache.GetRoutesForHost(ctx, host)
 		if err != nil {
-			return nil, err
+			ok = false
+			if m.logger != nil {
+				m.logger.Warn("shared route cache does not answer, reading from the database", "host", host, "error", err)
+			}
 		}
 	}
 	if !ok {
@@ -94,7 +97,10 @@ func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Rout
 	for _, config := range configs {
 		route, err := m.routeFromConfig(config)
 		if err != nil {
-			return nil, err
+			if m.logger != nil {
+				m.logger.Error("service cannot be reached until its settings are corrected", "service_id", config.ServiceID, "error", err)
+			}
+			route = Route{Broken: true, ServiceID: config.ServiceID, ServiceName: config.ServiceName, Host: normalizeHost(config.Host), Path: normalizePath(config.Path), Service: config.Service}
 		}
 		compiled = append(compiled, route)
 	}
@@ -147,13 +153,19 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 	upstreamServerName := upstreamTLSServerName(config.Service, config.TargetURL)
 	switch {
 	case strings.TrimSpace(config.Service.UpstreamCAPEM) != "":
-		if pinned := pinnedUpstreamTransport(chosenTransport, strings.TrimSpace(config.Service.UpstreamCAPEM), upstreamServerName); pinned != nil {
+		caPEM := strings.TrimSpace(config.Service.UpstreamCAPEM)
+		pinned := m.sharedTransport(chosenTransport, "ca "+upstreamServerName+" "+caPEM, func(base *http.Transport) *http.Transport {
+			return pinnedUpstreamTransport(base, caPEM, upstreamServerName)
+		})
+		if pinned != nil {
 			chosenTransport = pinned
 		}
 	case config.Service.UpstreamSkipVerify:
-		chosenTransport = insecureUpstreamTransport(chosenTransport)
+		chosenTransport = m.sharedTransport(chosenTransport, "insecure", insecureUpstreamTransport)
 	case viaNode && upstreamServerName != "" && target.Scheme == "https":
-		chosenTransport = serverNameUpstreamTransport(chosenTransport, upstreamServerName)
+		chosenTransport = m.sharedTransport(chosenTransport, "name "+upstreamServerName, func(base *http.Transport) *http.Transport {
+			return serverNameUpstreamTransport(base, upstreamServerName)
+		})
 	}
 	proxy := reverseProxyForTarget(target, chosenTransport, routePath, m.forwardedProto, m.authoritativeClientIP, config.Service.PassHostHeader)
 	if viaNode && !config.Service.PassHostHeader {
@@ -164,15 +176,18 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		}
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		m.recordTargetFailure(config.TargetURL, err)
+		// Whoever hangs up, or needs no sign-in, must not close the service for the others.
+		if hangs(err) && r.Context().Err() == nil && !isMarkedPreflight(r) {
+			m.recordTargetFailure(effectiveTargetURL, err)
+		}
 		refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", visitorPage{Title: config.ServiceName + " is not answering", Text: "Try again in a few minutes.", Retry: true})
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
-		if resp.StatusCode >= http.StatusBadGateway {
-			m.recordTargetFailure(config.TargetURL, fmt.Errorf("returned status %d", resp.StatusCode))
+		if isMarkedPreflight(resp.Request) {
+			keepPreflightAnswer(resp)
 			return nil
 		}
-		m.recordTargetSuccess(config.TargetURL)
+		m.recordTargetSuccess(effectiveTargetURL)
 		return nil
 	}
 
@@ -192,6 +207,7 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		BlockPrefixes:         blockPrefixes,
 		AllowedCountries:      append([]string{}, config.AllowedCountries...),
 		BlockedCountries:      append([]string{}, config.BlockedCountries...),
+		BlockedASNs:           append([]uint{}, config.BlockedASNs...),
 		CompiledWindows:       compiledWindows,
 		AccessRules:           accessRules,
 		DeploymentRevision:    revision,
@@ -245,9 +261,9 @@ func statusCode(status int) string {
 
 func statusMessage(status int) string {
 	if status == http.StatusUnauthorized {
-		return "missing or invalid bearer token"
+		return "sign in to use this service"
 	}
-	return "insufficient permissions"
+	return "complete account setup before using this service"
 }
 
 func matchesPath(routePath, requestPath string) bool {

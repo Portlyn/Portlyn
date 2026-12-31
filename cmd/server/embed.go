@@ -13,6 +13,10 @@ import (
 //go:embed all:frontend_dist
 var embeddedFrontend embed.FS
 
+func init() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
+
 func embeddedFrontendHandler() http.Handler {
 	sub, err := fs.Sub(embeddedFrontend, "frontend_dist")
 	if err != nil {

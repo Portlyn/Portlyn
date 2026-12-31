@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -47,16 +48,28 @@ func sqliteDSN(path string) string {
 	return path + separator + pragmas
 }
 
+// createDatabaseFile makes a new database readable for the hub only. SQLite
+// itself would let everybody on the machine read it.
+func createDatabaseFile(path string) {
+	if path == "" || strings.HasPrefix(path, "file:") || strings.Contains(path, ":memory:") {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	if file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); err == nil {
+		_ = file.Close()
+	}
+}
+
 func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 	dbLogger := gormlogger.New(log.New(os.Stderr, "", log.LstdFlags), gormlogger.Config{
 		SlowThreshold:             time.Second,
 		LogLevel:                  gormLogLevel(cfg.DatabaseLogLevel),
 		IgnoreRecordNotFoundError: true,
 	})
-	gormConfig := &gorm.Config{
-		PrepareStmt: true,
-		Logger:      dbLogger,
-	}
+	// Without PrepareStmt: its cache takes a lock that a query waiting for a
+	// connection keeps from the transaction holding it. With the single connection
+	// of SQLite the whole hub then stands still.
+	gormConfig := &gorm.Config{Logger: dbLogger}
 
 	var (
 		db  *gorm.DB
@@ -67,6 +80,7 @@ func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 	case "postgres":
 		db, err = gorm.Open(postgres.Open(cfg.DatabaseURL), gormConfig)
 	case "sqlite":
+		createDatabaseFile(cfg.DatabasePath)
 		db, err = gorm.Open(sqlite.Open(sqliteDSN(cfg.DatabasePath)), gormConfig)
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", cfg.DatabaseDriver)

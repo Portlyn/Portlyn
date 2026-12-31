@@ -8,7 +8,7 @@ export interface Finding {
   why: string;
   fix: string;
   /** Page that helps to fix it. The service itself is always linked. */
-  page?: "certificates";
+  page?: "certificates" | "settings";
 }
 
 const known: Array<Finding> = [
@@ -69,7 +69,8 @@ const known: Array<Finding> = [
     tone: "warn",
     label: "No redirect to HTTPS",
     why: "Visitors who open the address with http:// stay on an unencrypted connection.",
-    fix: "Start Portlyn with REDIRECT_HTTP_TO_HTTPS=true."
+    fix: "Turn on the redirect to HTTPS in the settings.",
+    page: "settings"
   },
   {
     code: "hsts_missing",

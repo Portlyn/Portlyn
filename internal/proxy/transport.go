@@ -1,20 +1,25 @@
 package proxy
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
-	"portlyn/internal/auth"
-	"portlyn/internal/domain"
-	"portlyn/internal/netguard"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
+
+	"portlyn/internal/auth"
+	"portlyn/internal/domain"
+	"portlyn/internal/netguard"
 )
 
 func makeDialControl(blockPrivate bool) func(network, address string, _ syscall.RawConn) error {
@@ -36,6 +41,30 @@ func makeDialControl(blockPrivate bool) func(network, address string, _ syscall.
 		}
 		return nil
 	}
+}
+
+// sharedTransport keeps one transport per kind of target. Routes are rebuilt
+// every few seconds, and new connection pools each time would pile up.
+func (m *Manager) sharedTransport(base *http.Transport, kind string, build func(*http.Transport) *http.Transport) *http.Transport {
+	sum := sha256.Sum256([]byte(kind))
+	key := fmt.Sprintf("%p-%s", base, hex.EncodeToString(sum[:]))
+	m.transportsMu.Lock()
+	defer m.transportsMu.Unlock()
+	if transport, ok := m.transports[key]; ok {
+		return transport
+	}
+	transport := build(base)
+	if transport == nil {
+		return nil
+	}
+	if len(m.transports) >= 512 {
+		for old, unused := range m.transports {
+			unused.CloseIdleConnections()
+			delete(m.transports, old)
+		}
+	}
+	m.transports[key] = transport
+	return transport
 }
 
 func insecureUpstreamTransport(base *http.Transport) *http.Transport {
@@ -140,18 +169,25 @@ func reverseProxyForTarget(target *url.URL, transport *http.Transport, routePath
 }
 
 func (m *Manager) stripPortlynCredentials(r *http.Request) {
-	if token := bearerToken(r.Header.Get("Authorization")); token != "" && m.auth != nil && m.auth.IsPortlynCredential(token) {
+	if m.sentPortlynCredential(r) {
+		kept := slices.DeleteFunc(slices.Clone(r.Header.Values("Authorization")), m.isPortlynAuthorization)
 		r.Header.Del("Authorization")
+		for _, value := range kept {
+			r.Header.Add("Authorization", value)
+		}
 	}
 	stripPortlynCookies(r.Header)
 }
 
-func bearerToken(header string) string {
-	header = strings.TrimSpace(header)
-	if len(header) < 7 || !strings.EqualFold(header[:7], "Bearer ") {
-		return ""
-	}
-	return strings.TrimSpace(header[7:])
+func (m *Manager) sentPortlynCredential(r *http.Request) bool {
+	return slices.ContainsFunc(r.Header.Values("Authorization"), m.isPortlynAuthorization)
+}
+
+// isPortlynAuthorization also holds for expired tokens, odd spellings of the
+// scheme and several credentials that were joined into one header.
+func (m *Manager) isPortlynAuthorization(value string) bool {
+	parts := strings.FieldsFunc(value, func(c rune) bool { return strings.ContainsRune(" \t,;=\"", c) })
+	return m.auth != nil && slices.ContainsFunc(parts, m.auth.IsPortlynCredential)
 }
 
 func stripPortlynCookies(headers http.Header) {
@@ -219,8 +255,18 @@ func (m *Manager) recordTargetFailure(target string, err error) {
 		state.lastError = err.Error()
 	}
 	if state.consecutiveFailures >= 3 {
-		state.degradedUntil = time.Now().UTC().Add(30 * time.Second)
+		state.degradedUntil = time.Now().UTC().Add(breakerPause)
 	}
+}
+
+const breakerPause = 10 * time.Second
+
+// hangs is true when no connection came about in time. Only then does the
+// breaker save anybody a wait. A refused connection fails at once, and an app
+// that is starting should be back with the next click.
+func hangs(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial" && op.Timeout()
 }
 
 func (m *Manager) recordTargetSuccess(target string) {
@@ -242,10 +288,15 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return resp, nil
 		}
 		lastErr = err
-		if !isIdempotentMethod(req.Method) || attempt+1 >= attempts {
+		var op *net.OpError
+		if !isIdempotentMethod(req.Method) || attempt+1 >= attempts || !errors.As(err, &op) || op.Op != "dial" || op.Timeout() {
 			break
 		}
-		time.Sleep(t.backoff)
+		select {
+		case <-req.Context().Done():
+			return nil, lastErr
+		case <-time.After(t.backoff):
+		}
 	}
 	return nil, lastErr
 }

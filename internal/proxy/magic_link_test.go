@@ -5,39 +5,19 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"portlyn/internal/auth"
-	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/routing"
-	"portlyn/internal/store"
 )
 
 func newSharingManager(t *testing.T, routes ...routing.RouteConfig) (*Manager, *auth.Service) {
 	t.Helper()
-	db, err := store.NewDatabase(config.Config{DatabaseDriver: "sqlite", DatabasePath: filepath.Join(t.TempDir(), "portlyn.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if sqlDB, err := db.DB(); err == nil {
-			_ = sqlDB.Close()
-		}
-	})
-	if err := store.Migrate(context.Background(), db); err != nil {
-		t.Fatal(err)
-	}
-	secret := strings.Repeat("x", 32)
-	service, err := auth.NewService(store.NewUserStore(db), store.NewGroupStore(db), store.NewLoginTokenStore(db), store.NewSessionStore(db), store.NewAppSettingsStore(db),
-		secret, secret+"b", secret+"o", secret+"m", "portlyn", "https://portlyn.example.com", time.Hour, time.Hour, config.OIDCConfig{}, config.OTPConfig{}, time.Hour, config.RateLimitConfig{LoginAttempts: 100, Window: time.Minute}, time.Minute, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return NewManager(newFakeRoutingStore(routes...), NewInMemoryConfigCache(), NewInMemoryConfigBus(), service, nil, nil, nil, ManagerOptions{LocalCacheTTL: time.Hour, LocalCacheCapacity: 16}), service
+	gate := newGate(t, ManagerOptions{}, routes...)
+	return gate.manager, gate.auth
 }
 
 func TestSharedLinkOpensServicesThatNeedAnAccount(t *testing.T) {

@@ -15,6 +15,8 @@ export interface LogColumn<T> {
   width: string;
   /** Leaves the column out on phones. */
   roomy?: boolean;
+  /** Shows the column only on wide screens. */
+  wide?: boolean;
   align?: "end";
   quiet?: boolean;
   tone?: (item: T) => LineTone;
@@ -58,15 +60,18 @@ export function LogList<T>({
     return <EmptyRow>{empty}</EmptyRow>;
   }
   const timeTrack = "8ch";
-  const template = {
-    "--tracks": [timeTrack, ...columns.map((column) => column.width)].join(" "),
-    "--tracks-phone": [
-      ...(timeOnPhone ? [timeTrack] : []),
-      ...columns.filter((column) => !column.roomy).map((column) => column.width)
-    ].join(" ")
-  } as CSSProperties;
   const selectedKey = selected ? rowKey(selected) : null;
   const shown = selected ? detail(selected) : null;
+  const narrow = stacked || shown !== null;
+  const tracks = (wanted: LogColumn<T>[]) => [timeTrack, ...wanted.map((column) => column.width)].join(" ");
+  const template = {
+    "--tracks": tracks(columns.filter((column) => !column.wide)),
+    "--tracks-wide": tracks(columns.filter((column) => !(column.wide && narrow))),
+    "--tracks-phone": [
+      ...(timeOnPhone ? [timeTrack] : []),
+      ...columns.filter((column) => !column.roomy && !column.wide).map((column) => column.width)
+    ].join(" ")
+  } as CSSProperties;
   let lastDay = formatDay(new Date().toISOString());
 
   return (
@@ -88,10 +93,11 @@ export function LogList<T>({
                 onClick={() => onSelect(current ? null : item)}
               >
                 <span className={cx(styles.quiet, !timeOnPhone && styles.roomy)}>{formatClock(time(item))}</span>
-                {columns.map((column) => (
+                {columns.filter((column) => !(column.wide && narrow)).map((column) => (
                   <span
                     key={column.key}
                     className={cx(
+                      column.wide && styles.wide,
                       column.quiet && styles.quiet,
                       column.roomy && styles.roomy,
                       column.align && styles.end,

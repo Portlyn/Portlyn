@@ -21,6 +21,8 @@ const messages: Record<string, string> = {
   otp_expired: expired,
   code_expired: expired,
   invalid_pin: "Wrong PIN.",
+  smtp_not_configured: "This server cannot send emails.",
+  otp_disabled: "Signing in with a code is turned off.",
   passkey_failed: "This passkey was not accepted.",
   webauthn_unavailable: "Passkeys are not available on this server."
 };
@@ -46,13 +48,7 @@ export function authMessage(err: unknown, fallback: string) {
 }
 
 /** Only known addresses get as far as these answers, so showing them would tell strangers who has access. */
-const dependsOnAddress = new Set([
-  "email_domain_not_allowed",
-  "rate_limited",
-  "smtp_not_configured",
-  "smtp_delivery_failed",
-  "otp_disabled"
-]);
+const dependsOnAddress = new Set(["email_domain_not_allowed", "smtp_delivery_failed"]);
 
 /** Asks for a code by email. Resolves to the code itself only on development servers. */
 export async function askForCode(request: () => Promise<{ code?: string; token?: string }>) {

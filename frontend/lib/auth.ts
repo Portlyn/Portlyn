@@ -105,7 +105,7 @@ export async function dismissBootstrap() {
 
 export async function logoutRequest() {
   try {
-    await apiFetch<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" });
+    await apiFetch<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST", signal: AbortSignal.timeout(5000) });
   } catch (err) {
     if (typeof console !== "undefined") {
       console.warn("logout request failed; local session cleared but server session may persist", err);

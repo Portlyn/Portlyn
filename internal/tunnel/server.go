@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"golang.zx2c4.com/wireguard/conn"
@@ -21,9 +22,8 @@ import (
 )
 
 type ServerOptions struct {
-	MTU       int
-	LogLevel  int
-	DNSServer []netip.Addr
+	MTU      int
+	LogLevel int
 }
 
 type Server struct {
@@ -32,12 +32,16 @@ type Server struct {
 	device     *device.Device
 	net        *NetStack
 	started    bool
-	listenPort int
-	cidr       netip.Prefix
-	tunnelIP   netip.Addr
-	settings   *domain.AppSettings
+	config     serverConfig
 	forwarding atomic.Pointer[[]ForwardRule]
 	peers      map[string]PeerSpec
+}
+
+type serverConfig struct {
+	keyHex string
+	port   int
+	cidr   netip.Prefix
+	ip     netip.Addr
 }
 
 type ForwardRule struct {
@@ -47,7 +51,7 @@ type ForwardRule struct {
 
 func NewServer(opts ServerOptions) *Server {
 	if opts.MTU <= 0 {
-		opts.MTU = 1420
+		opts.MTU = DefaultMTU
 	}
 	if opts.LogLevel == 0 {
 		opts.LogLevel = device.LogLevelError
@@ -61,82 +65,101 @@ func (s *Server) Started() bool {
 	return s.started
 }
 
-func (s *Server) Start(ctx context.Context, settings *domain.AppSettings) error {
+func parseServerConfig(settings *domain.AppSettings) (serverConfig, error) {
+	var cfg serverConfig
+	if strings.TrimSpace(settings.TunnelServerPrivateKey) == "" {
+		return cfg, fmt.Errorf("tunnel: server private key missing")
+	}
+	var err error
+	if cfg.keyHex, err = keyToHex(settings.TunnelServerPrivateKey); err != nil {
+		return cfg, err
+	}
+	if cfg.ip, err = netip.ParseAddr(strings.TrimSpace(settings.TunnelServerTunnelIP)); err != nil {
+		return cfg, fmt.Errorf("tunnel: parse server tunnel ip: %w", err)
+	}
+	if cfg.cidr, err = netip.ParsePrefix(strings.TrimSpace(settings.TunnelCIDR)); err != nil {
+		return cfg, fmt.Errorf("tunnel: parse cidr: %w", err)
+	}
+	if cfg.port = settings.TunnelListenPort; cfg.port <= 0 {
+		cfg.port = domain.DefaultTunnelPort
+	}
+	return cfg, nil
+}
+
+// Apply starts, restarts or stops the server so that it matches the settings.
+// It leaves a running server alone when nothing it depends on has changed, and
+// returns to the previous state when the new one does not work.
+func (s *Server) Apply(settings *domain.AppSettings) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.started {
-		return nil
-	}
 	if !settings.TunnelEnabled {
+		s.stopLocked()
 		return nil
 	}
-	if strings.TrimSpace(settings.TunnelServerPrivateKey) == "" {
-		return fmt.Errorf("tunnel: server private key missing")
-	}
-	tunnelIP, err := netip.ParseAddr(strings.TrimSpace(settings.TunnelServerTunnelIP))
+	cfg, err := parseServerConfig(settings)
 	if err != nil {
-		return fmt.Errorf("tunnel: parse server tunnel ip: %w", err)
+		return err
 	}
-	cidr, err := netip.ParsePrefix(strings.TrimSpace(settings.TunnelCIDR))
-	if err != nil {
-		return fmt.Errorf("tunnel: parse cidr: %w", err)
+	if s.started && cfg == s.config {
+		return nil
 	}
-	listenPort := settings.TunnelListenPort
-	if listenPort <= 0 {
-		listenPort = 51820
+	previous, running := s.config, s.started
+	if running && cfg.port != previous.port {
+		if err := checkPort(cfg.port); err != nil {
+			return err
+		}
 	}
+	s.stopLocked()
+	if err := s.startLocked(cfg); err != nil {
+		if running {
+			return errors.Join(err, s.startLocked(previous))
+		}
+		return err
+	}
+	return nil
+}
 
-	tunDevice, netStack, err := CreateNetStack([]netip.Addr{tunnelIP}, s.options.MTU)
+func (s *Server) startLocked(cfg serverConfig) error {
+	tunDevice, netStack, err := CreateNetStack([]netip.Addr{cfg.ip}, s.options.MTU)
 	if err != nil {
 		return fmt.Errorf("tunnel: create tun: %w", err)
 	}
-
-	logger := device.NewLogger(s.options.LogLevel, "portlyn-wg: ")
-	dev := device.NewDevice(tunDevice, conn.NewDefaultBind(), logger)
-	uapi, err := keyToHex(settings.TunnelServerPrivateKey)
+	dev := device.NewDevice(tunDevice, conn.NewDefaultBind(), device.NewLogger(s.options.LogLevel, "portlyn-wg: "))
+	err = dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", cfg.keyHex, cfg.port))
+	if err == nil {
+		err = dev.Up()
+	}
 	if err != nil {
 		dev.Close()
-		return err
-	}
-	cfg := fmt.Sprintf("private_key=%s\nlisten_port=%d\n", uapi, listenPort)
-	if err := dev.IpcSet(cfg); err != nil {
-		dev.Close()
-		return fmt.Errorf("tunnel: ipc set: %w", err)
-	}
-	if err := dev.Up(); err != nil {
-		dev.Close()
-		return fmt.Errorf("tunnel: bring up: %w", err)
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return portInUse(cfg.port)
+		}
+		return fmt.Errorf("tunnel: start: %w", err)
 	}
 	netStack.SetInboundFilter(func(src, dst netip.Addr) bool {
-		return dst == tunnelIP || s.forwardAllowed(src, dst)
+		return dst == cfg.ip || s.forwardAllowed(src, dst)
 	})
 	netStack.EnableForwarding()
 
 	s.device = dev
 	s.net = netStack
-	s.listenPort = listenPort
-	s.cidr = cidr
-	s.tunnelIP = tunnelIP
-	s.settings = settings
+	s.config = cfg
 	s.peers = map[string]PeerSpec{}
 	s.started = true
-
-	go func() {
-		<-ctx.Done()
-		s.Stop()
-	}()
 	return nil
 }
 
 func (s *Server) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stopLocked()
+}
+
+func (s *Server) stopLocked() {
 	if !s.started {
 		return
 	}
-	if s.device != nil {
-		s.device.Close()
-	}
+	s.device.Close()
 	s.device = nil
 	s.net = nil
 	s.started = false
@@ -271,7 +294,7 @@ func (s *Server) ContainsTunnelIP(addr string) bool {
 	if err != nil {
 		return false
 	}
-	return s.cidr.Contains(parsed)
+	return s.config.cidr.Contains(parsed)
 }
 
 func (s *Server) PeerHandshakes() map[string]time.Time {

@@ -10,12 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"portlyn/internal/config"
 )
 
 const initBanner = `
-Portlyn — initial setup
-=======================
-This wizard generates a complete .env so the server can boot in dev or prod.
+Portlyn setup
+======This wizard generates a complete .env so the server can boot in dev or prod.
 You can re-run it at any time; existing .env files are preserved unless --force is set.
 `
 
@@ -40,11 +41,11 @@ func runInitWizard(args []string) error {
 	domainFlag := flags.String("domain", envDefault("PORTLYN_DOMAIN", ""), "primary admin domain")
 	adminEmailFlag := flags.String("admin-email", envDefault("PORTLYN_ADMIN_EMAIL", ""), "admin email")
 	adminPasswordFlag := flags.String("admin-password", os.Getenv("PORTLYN_ADMIN_PASSWORD"), "admin password (min 16 chars; auto-generated if empty in --non-interactive)")
-	acmeEmailFlag := flags.String("acme-email", envDefault("PORTLYN_ACME_EMAIL", ""), "letsencrypt email")
+	acmeEmailFlag := flags.String("acme-email", envDefault("PORTLYN_ACME_EMAIL", ""), "fix the Let's Encrypt email here instead of in the dashboard")
 	dnsProviderFlag := flags.String("dns-provider", envDefault("PORTLYN_DNS_PROVIDER", ""), "seed a DNS-01 provider: cloudflare, hetzner, or digitalocean")
 	dnsTokenFlag := flags.String("dns-token", os.Getenv("PORTLYN_DNS_TOKEN"), "API token for the selected --dns-provider")
 	nonInteractive := flags.Bool("non-interactive", envBoolDefault("PORTLYN_NONINTERACTIVE", false), "never prompt; fail if required values are missing")
-	acmeEnabled := flags.Bool("acme", true, "enable ACME/Letsencrypt HTTPS")
+	acmeEnabled := flags.Bool("acme", true, "get certificates from Let's Encrypt")
 	breakGlass := flags.Bool("break-glass", true, "seed a loopback-only break-glass recovery login (recommended, prevents SSO-only lockout)")
 	force := flags.Bool("force", false, "overwrite existing output file")
 	if err := flags.Parse(args); err != nil {
@@ -75,9 +76,6 @@ func runInitWizard(args []string) error {
 	}
 
 	if *nonInteractive {
-		if answers.ACMEEmail == "" {
-			answers.ACMEEmail = answers.AdminEmail
-		}
 		if answers.AdminPassword == "" {
 			generated, err := randomURLSafe(24)
 			if err != nil {
@@ -86,7 +84,7 @@ func runInitWizard(args []string) error {
 			answers.AdminPassword = generated
 			answers.PasswordGenerated = true
 		}
-	} else if answers.Domain == "" || answers.AdminEmail == "" || answers.AdminPassword == "" || answers.ACMEEmail == "" {
+	} else if answers.Domain == "" || answers.AdminEmail == "" || answers.AdminPassword == "" {
 		fmt.Print(initBanner)
 		reader := bufio.NewReader(os.Stdin)
 		if answers.Domain == "" {
@@ -103,10 +101,6 @@ func runInitWizard(args []string) error {
 			suggested := prompt(reader, fmt.Sprintf("Admin password (press enter to use generated: %s)", generated), generated)
 			answers.AdminPassword = suggested
 		}
-		if answers.ACMEEmail == "" {
-			answers.ACMEEmail = prompt(reader, "ACME / Letsencrypt email", answers.AdminEmail)
-		}
-		answers.HTTPSEnabled = yesNo(reader, "Enable ACME (HTTPS via Letsencrypt)?", true)
 	}
 
 	if isLocalInitDomain(answers.Domain) && answers.AdminEmail == "" {
@@ -259,7 +253,12 @@ const optionalEnvReference = `
 #ROUTE_LOCAL_CACHE_TTL=5s
 #ROUTE_LOCAL_CACHE_SIZE=2048
 
-# Certificates
+# Certificates. The redirect and the email are settings in the dashboard, a
+# value here fixes them.
+#ACME_ENABLED=true
+#ACME_LEADER=true
+#ACME_EMAIL=ops@example.com
+#REDIRECT_HTTP_TO_HTTPS=true
 #ACME_RENEW_WITHIN=720h
 #ACME_POLL_INTERVAL=1m
 
@@ -290,6 +289,11 @@ const optionalEnvReference = `
 #AUDIT_RETENTION_DAYS=0
 #AUDIT_WEBHOOK_ALLOW_PRIVATE_TARGETS=false
 
+# Nightly encrypted copies of everything
+#BACKUP_KEEP=7
+#BACKUP_DIR=
+#BACKUP_PASSPHRASE=
+
 # Alerting thresholds, counted within ALERT_WINDOW
 #ALERT_WINDOW=15m
 #ALERT_LOGIN_FAIL_SPIKE_THRESHOLD=20
@@ -318,16 +322,7 @@ const optionalEnvReference = `
 #DATA_ENCRYPTION_LEGACY_SECRETS=
 `
 
-var generatedSecretKeys = []string{
-	"JWT_SECRET",
-	"JWT_SIGNING_SECRET",
-	"SESSION_BRIDGE_SECRET",
-	"OIDC_STATE_SECRET",
-	"MFA_ENCRYPTION_SECRET",
-	"CSRF_SECRET",
-	"DATA_ENCRYPTION_SECRET",
-	"AUDIT_HMAC_SECRET",
-}
+var generatedSecretKeys = config.KeyNames()
 
 func buildEnvFile(a initAnswers) (string, error) {
 	secrets := map[string]string{}
@@ -359,12 +354,10 @@ func buildEnvFile(a initAnswers) (string, error) {
 	fmt.Fprintf(&b, "CERTIFICATE_STORAGE_DIR=%s\n", filepath.Join(a.DataDir, "certificates"))
 	fmt.Fprintf(&b, "ADMIN_EMAIL=%s\n", a.AdminEmail)
 	fmt.Fprintf(&b, "ADMIN_PASSWORD=%s\n", a.AdminPassword)
-	fmt.Fprintf(&b, "ACME_EMAIL=%s\n", a.ACMEEmail)
-	if a.HTTPSEnabled && !local {
-		fmt.Fprintln(&b, "ACME_ENABLED=true")
-		fmt.Fprintln(&b, "ACME_LEADER=true")
-		fmt.Fprintln(&b, "REDIRECT_HTTP_TO_HTTPS=true")
-	} else {
+	if a.ACMEEmail != "" {
+		fmt.Fprintf(&b, "ACME_EMAIL=%s\n", a.ACMEEmail)
+	}
+	if !a.HTTPSEnabled || local {
 		fmt.Fprintln(&b, "ACME_ENABLED=false")
 	}
 	if a.DNSProvider != "" {
@@ -405,20 +398,6 @@ func prompt(reader *bufio.Reader, label, defaultValue string) string {
 		return defaultValue
 	}
 	return line
-}
-
-func yesNo(reader *bufio.Reader, label string, defaultYes bool) bool {
-	suffix := "[Y/n]"
-	if !defaultYes {
-		suffix = "[y/N]"
-	}
-	fmt.Printf("%s %s: ", label, suffix)
-	line, _ := reader.ReadString('\n')
-	line = strings.TrimSpace(strings.ToLower(line))
-	if line == "" {
-		return defaultYes
-	}
-	return line == "y" || line == "yes"
 }
 
 func randomURLSafe(byteLen int) (string, error) {

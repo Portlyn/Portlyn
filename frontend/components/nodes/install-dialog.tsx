@@ -1,63 +1,82 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { hubUrl, type InstallMethod, installCommand } from "@/components/nodes/install-command";
+import { browserOrigin, hubAddress, type InstallMethod, installCommand, installMethods } from "@/components/nodes/machine-command";
+import { installState, nodeRemedy, splitEndpoint } from "@/components/nodes/nodes";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Form, Segments } from "@/components/ui/field";
 import { CopyLine } from "@/components/ui/notice";
 import { Status } from "@/components/ui/status";
 import { formatDateTime } from "@/lib/format";
-import type { Node, NodeEnrollmentTokenCreateResponse } from "@/lib/types";
-
-const methods: Array<{ value: InstallMethod; label: string }> = [
-  { value: "script", label: "Linux, macOS" },
-  { value: "docker", label: "Docker" },
-  { value: "windows", label: "Windows" }
-];
+import type { Node, NodeEnrollmentToken, NodeEnrollmentTokenCreateResponse, TunnelSettings } from "@/lib/types";
 
 export function InstallDialog({
   open,
-  token,
-  connected,
+  created,
+  tokens,
+  nodes,
+  tunnel,
+  reload,
   onClose
 }: {
   open: boolean;
-  token: NodeEnrollmentTokenCreateResponse | null;
-  connected?: Node;
+  created: NodeEnrollmentTokenCreateResponse | null;
+  tokens: NodeEnrollmentToken[];
+  nodes: Node[];
+  tunnel: TunnelSettings | null;
+  reload: () => Promise<void>;
   onClose: () => void;
 }) {
   const [method, setMethod] = useState<InstallMethod>("script");
+  const token = tokens.find((item) => item.id === created?.id);
+  const node = created ? nodes.find((item) => item.enrollment_token_id === created.id) : undefined;
+  const state = installState(token, node);
+  const waiting = open && state.tone !== "ok";
+  const remedy = node && state.tone === "warn" ? nodeRemedy(node) : null;
+  const { host, port } = splitEndpoint(tunnel?.server_endpoint, tunnel?.listen_port);
+
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setInterval(() => void reload(), 2000);
+    return () => window.clearInterval(timer);
+  }, [reload, waiting]);
+
   return (
     <Dialog
       sticky
       open={open}
       onClose={onClose}
-      title={token?.single_use ? `Install ${token.name}` : "Install nodes"}
+      title={created?.single_use ? `Install ${created.name}` : "Install nodes"}
       footer={
         <Button variant="primary" onClick={onClose}>
           Done
         </Button>
       }
     >
-      {token ? (
+      {created ? (
         <Form>
           <div>
-            <Segments label="System" value={method} onChange={setMethod} options={methods} />
+            <Segments label="System" value={method} onChange={setMethod} options={installMethods} />
           </div>
           <CopyLine
             label="Copy command"
-            value={installCommand(method, hubUrl(), token.token, token.single_use ? token.name : undefined)}
+            value={installCommand(
+              method,
+              hubAddress(browserOrigin(), created.setup_command, tunnel?.server_endpoint),
+              created.token,
+              created.single_use ? created.name : undefined
+            )}
           />
+          {method === "compose" ? <p>Compose file for Synology, Unraid and TrueNAS.</p> : null}
+          {method === "windows" ? <p>Run it in PowerShell as administrator.</p> : null}
           <p>
-            Shown only now. Works {token.single_use ? "once" : "on several machines"} until {formatDateTime(token.expires_at)}.
+            Shown only now. Works {created.single_use ? "once" : "on several machines"} until {formatDateTime(created.expires_at)}.
+            {host ? ` UDP port ${port} of ${host} has to be open.` : null}
           </p>
-          {connected ? (
-            <Status tone="ok">{connected.name} is connected</Status>
-          ) : (
-            <Status tone="wait">Waiting for the node</Status>
-          )}
+          <Status tone={state.tone}>{state.label}</Status>
+          {remedy ? <p>{remedy}.</p> : null}
         </Form>
       ) : null}
     </Dialog>

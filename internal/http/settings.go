@@ -160,6 +160,10 @@ func (s *Server) handleUpdateAuthSettings(w stdhttp.ResponseWriter, r *stdhttp.R
 		item.OTPRequestWindowSeconds = *req.OTPRequestWindowSeconds
 	}
 	if req.RequireMFAForAdmins != nil {
+		if s.cfg.RequireMFAForAdminsFixed && !*req.RequireMFAForAdmins {
+			writeError(w, stdhttp.StatusConflict, "fixed_by_environment", "REQUIRE_MFA_FOR_ADMINS=true is set on the server")
+			return
+		}
 		item.RequireMFAForAdmins = *req.RequireMFAForAdmins
 	}
 	if req.SMTPEnabled != nil {
@@ -272,6 +276,7 @@ func (s *Server) authSettingsResponse(item *domain.AppSettings) map[string]any {
 		"otp_request_limit":              item.OTPRequestLimit,
 		"otp_request_window_seconds":     item.OTPRequestWindowSeconds,
 		"require_mfa_for_admins":         item.RequireMFAForAdmins,
+		"require_mfa_for_admins_fixed":   s.cfg.RequireMFAForAdminsFixed,
 		"smtp_enabled":                   item.SMTPEnabled,
 		"smtp_host":                      item.SMTPHost,
 		"smtp_port":                      item.SMTPPort,

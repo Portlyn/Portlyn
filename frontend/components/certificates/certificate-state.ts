@@ -25,6 +25,13 @@ export function certificateState(certificate: Certificate, now = Date.now()): Ce
   return left < SOON ? "soon" : "valid";
 }
 
+const waitingText: Record<string, { text: string; short?: string }> = {
+  name: { text: "Checking the name", short: "Checking" },
+  reach: { text: "Checking port 80", short: "Checking" },
+  order: { text: "Being issued" },
+  wait: { text: "Waiting for DNS", short: "Waiting" }
+};
+
 /** What the list says about the expiry. `short` is for phones. */
 export function expiryText(certificate: Certificate, now = Date.now()): { text: string; short?: string } {
   const relative = formatRelative(certificate.expires_at, "", now);
@@ -34,7 +41,7 @@ export function expiryText(certificate: Certificate, now = Date.now()): { text: 
     case "failed":
       return relative ? { text: `Renewal failed, expires ${relative}`, short: "Renewal failed" } : { text: "Not issued" };
     case "waiting":
-      return { text: certificate.status === "renewing" ? "Renewing" : "Requested" };
+      return waitingText[certificate.step] ?? { text: certificate.status === "renewing" ? "Renewing" : "Requested" };
     default:
       return { text: relative };
   }
@@ -73,5 +80,6 @@ export function certificateFor(domain: string, certificates: Certificate[], now 
 }
 
 export function issuerName(certificate: Certificate) {
+  if (certificate.imported) return "Imported";
   return certificate.issuer === "letsencrypt_staging" ? "Let's Encrypt staging" : "Let's Encrypt";
 }

@@ -14,9 +14,11 @@ describe("messages on the sign-in pages", () => {
   it("answers the same for addresses with and without access", async () => {
     const refused = (code: string) => askForCode(() => Promise.reject(new ApiError("refused", 403, code)));
     await expect(askForCode(async () => ({}))).resolves.toBeUndefined();
-    for (const code of ["email_domain_not_allowed", "rate_limited", "smtp_not_configured", "smtp_delivery_failed", "otp_disabled"]) {
+    for (const code of ["email_domain_not_allowed", "smtp_delivery_failed"]) {
       await expect(refused(code)).resolves.toBeUndefined();
     }
-    await expect(refused("validation_error")).rejects.toThrow("refused");
+    for (const code of ["validation_error", "smtp_not_configured", "otp_disabled", "rate_limited"]) {
+      await expect(refused(code)).rejects.toThrow("refused");
+    }
   });
 });

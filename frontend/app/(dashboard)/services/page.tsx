@@ -4,10 +4,8 @@ import { IconExternalLink, IconPlayerPause, IconPlayerPlay, IconTrash } from "@t
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { useAuth } from "@/components/providers";
 import { NewServiceForm } from "@/components/services/new-service-form";
 import { answerProblem, serviceState, splitTarget } from "@/components/services/service-state";
-import { ViewerServices } from "@/components/services/viewer-services";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button, LinkButton } from "@/components/ui/button";
 import { ConfirmDialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
@@ -29,11 +27,6 @@ import { useResource } from "@/lib/use-resource";
 const FORM = "new-service-form";
 
 export default function ServicesPage() {
-  const { user } = useAuth();
-  return user?.role === "admin" ? <AdminServices /> : <ViewerServices />;
-}
-
-function AdminServices() {
   const router = useRouter();
   const { data, error, reload } = useResource(
     () =>

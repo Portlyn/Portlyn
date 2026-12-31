@@ -229,7 +229,7 @@ func TestServerForwardingEnforcesClientNodeScope(t *testing.T) {
 		TunnelServerTunnelIP:   "10.98.0.1",
 	}
 	srv := NewServer(ServerOptions{MTU: 1420, LogLevel: device.LogLevelSilent})
-	if err := srv.Start(context.Background(), settings); err != nil {
+	if err := srv.Apply(settings); err != nil {
 		t.Fatalf("server start: %v", err)
 	}
 	t.Cleanup(srv.Stop)

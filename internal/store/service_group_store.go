@@ -42,11 +42,11 @@ func (s *ServiceGroupStore) GetByID(ctx context.Context, id uint) (*domain.Servi
 }
 
 func (s *ServiceGroupStore) Create(ctx context.Context, item *domain.ServiceGroup) error {
-	return s.db.WithContext(ctx).Create(item).Error
+	return conflict(s.db.WithContext(ctx).Create(item).Error)
 }
 
 func (s *ServiceGroupStore) Update(ctx context.Context, item *domain.ServiceGroup) error {
-	return s.db.WithContext(ctx).Omit("Services.*").Save(item).Error
+	return conflict(s.db.WithContext(ctx).Omit("Services.*").Save(item).Error)
 }
 
 func (s *ServiceGroupStore) Delete(ctx context.Context, id uint) error {

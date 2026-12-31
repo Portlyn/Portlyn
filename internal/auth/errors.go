@@ -14,6 +14,7 @@ var (
 	ErrOTPUsed             = errors.New("otp already used")
 	ErrOIDCEmailBlocked    = errors.New("oidc email domain blocked")
 	ErrOIDCEmailUnverified = errors.New("oidc email not verified")
+	ErrOIDCStateRejected   = errors.New("oidc state rejected")
 	ErrOIDCLinkDenied      = errors.New("oidc account linking denied")
 	ErrSMTPNotConfigured   = errors.New("smtp not configured")
 	ErrSMTPDeliveryFailed  = errors.New("smtp delivery failed")

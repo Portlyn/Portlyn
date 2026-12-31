@@ -5,6 +5,7 @@ import (
 	"fmt"
 	stdhttp "net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,9 @@ type serviceHealthInfo struct {
 	Error     string
 	Reason    string
 	CheckedAt time.Time
+	Latency   time.Duration
+	// Since is known for services that have been watched for a while.
+	Since *time.Time
 }
 
 const (
@@ -41,13 +45,13 @@ func (s *Server) handleListServices(w stdhttp.ResponseWriter, r *stdhttp.Request
 	isViewer := user != nil && user.Role == domain.RoleViewer
 	visible := make([]domain.Service, 0, len(items))
 	for _, item := range items {
-		if isViewer && !viewerCanAccessService(user, groupIDs, item) {
+		if isViewer && (!item.Enabled || !viewerCanAccessService(user, groupIDs, item)) {
 			continue
 		}
 		visible = append(visible, item)
 	}
 
-	healthByServiceID := s.evaluateServicesHealth(r.Context(), visible)
+	healthByServiceID := s.lastServicesHealth(r.Context(), visible)
 	response := make([]map[string]any, 0, len(visible))
 	for _, item := range visible {
 		cert := s.certInfoForService(r.Context(), item)
@@ -96,6 +100,9 @@ func (s *Server) certInfoForService(ctx context.Context, item domain.Service) ac
 
 func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service) serviceHealthInfo {
 	checkedAt := time.Now().UTC()
+	if !item.Enabled {
+		return serviceHealthInfo{Status: "paused", Reason: "paused", CheckedAt: checkedAt}
+	}
 	if item.LastDeployedAt == nil {
 		return serviceHealthInfo{Status: "pending", Reason: "not_deployed", CheckedAt: checkedAt}
 	}
@@ -134,6 +141,7 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
+	started := time.Now()
 	err := probeHTTPHealthTarget(probeCtx, client, HTTPHealthTarget{
 		Name: item.Name,
 		URL:  probeURL,
@@ -147,7 +155,7 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 			CheckedAt: checkedAt,
 		}
 	}
-	return serviceHealthInfo{Status: "healthy", Reason: "target_reachable", CheckedAt: checkedAt}
+	return serviceHealthInfo{Status: "healthy", Reason: "target_reachable", CheckedAt: checkedAt, Latency: time.Since(started)}
 }
 
 func viewerCanAccessService(user *domain.User, groupIDs []uint, item domain.Service) bool {
@@ -165,31 +173,10 @@ func viewerCanAccessService(user *domain.User, groupIDs []uint, item domain.Serv
 	case "", domain.AccessModePublic, domain.AccessModeAuthenticated:
 		return true
 	case domain.AccessModeRestricted:
-		return restrictedPolicyAllowsUser(user, groupIDs, policy)
+		return proxy.AllowedByRestrictedPolicy(user, groupIDs, policy)
 	default:
 		return false
 	}
-}
-
-func restrictedPolicyAllowsUser(user *domain.User, groupIDs []uint, policy domain.AccessPolicy) bool {
-	if user == nil {
-		return false
-	}
-	for _, role := range policy.AllowedRoles {
-		if role == user.Role {
-			return true
-		}
-	}
-	groupSet := make(map[uint]struct{}, len(groupIDs))
-	for _, id := range groupIDs {
-		groupSet[id] = struct{}{}
-	}
-	for _, groupID := range policy.AllowedGroups {
-		if _, ok := groupSet[groupID]; ok {
-			return true
-		}
-	}
-	return len(policy.AllowedRoles) == 0 && len(policy.AllowedGroups) == 0
 }
 
 func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert acme.CertInfo) map[string]any {
@@ -201,7 +188,9 @@ func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert a
 		"name":                   item.Name,
 		"enabled":                item.Enabled,
 		"domain_id":              item.DomainID,
-		"domain":                 item.Domain,
+		"domain":                 domain.Domain{ID: item.Domain.ID, Name: item.Domain.Name, Type: item.Domain.Type, IPAllowlist: domain.JSONStringSlice{}, IPBlocklist: domain.JSONStringSlice{}},
+		"subdomain":              item.Subdomain,
+		"hostname":               domain.ServiceHost(item),
 		"path":                   item.Path,
 		"target_url":             "",
 		"tls_mode":               "",
@@ -288,8 +277,11 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
-	if err := validateAccessRules(item.AccessRules); err != nil {
+	if err := validateServiceSettings(*item); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+	if !s.checkPlaceRules(w, placeRules{}, placeRulesOf(*item)) {
 		return
 	}
 	loginHosts, loginErr := domain.NormalizeLoginHosts(item.LoginHosts)
@@ -298,6 +290,11 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 	item.LoginHosts = loginHosts
+	s.routes.Lock()
+	defer s.routes.Unlock()
+	if !s.routeIsFree(w, r, *item, nil) {
+		return
+	}
 	if err := s.services.Create(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return
@@ -313,6 +310,7 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "service", &deployed.ID, deployed)
+	s.requestServiceCertificate(r, *deployed)
 
 	writeJSON(w, stdhttp.StatusCreated, serviceResponse(*deployed, s.evaluateServiceHealth(r.Context(), *deployed), s.certInfoForService(r.Context(), *deployed)))
 }
@@ -343,6 +341,7 @@ func buildServiceFromCreateRequest(req createServiceRequest, subdomain string, e
 		IPBlocklist:          normalizeStringList(req.IPBlocklist),
 		AllowedCountries:     normalizeCountryList(req.AllowedCountries),
 		BlockedCountries:     normalizeCountryList(req.BlockedCountries),
+		BlockedASNs:          normalizeASNs(req.BlockedASNs),
 		AccessWindows:        toAccessWindows(req.AccessWindows),
 		AccessRules:          toAccessRules(req.AccessRules),
 		LoginHosts:           domain.JSONStringSlice(req.LoginHosts),
@@ -363,7 +362,8 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if !ok {
 		return
 	}
-	previousHost := domain.ServiceHost(*item)
+	previousHost, previous := domain.ServiceHost(*item), *item
+	before := placeRulesOf(*item)
 
 	var req updateServiceRequest
 	if !s.decodeAndValidate(w, r, &req) {
@@ -457,15 +457,17 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if req.BlockedCountries != nil {
 		item.BlockedCountries = normalizeCountryList(*req.BlockedCountries)
 	}
+	if req.BlockedASNs != nil {
+		item.BlockedASNs = normalizeASNs(*req.BlockedASNs)
+	}
+	if !s.checkPlaceRules(w, before, placeRulesOf(*item)) {
+		return
+	}
 	if req.AccessWindows != nil {
 		item.AccessWindows = toAccessWindows(*req.AccessWindows)
 	}
 	if req.AccessRules != nil {
 		item.AccessRules = toAccessRules(*req.AccessRules)
-		if err := validateAccessRules(item.AccessRules); err != nil {
-			writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
-			return
-		}
 	}
 	if req.LoginHosts != nil {
 		hosts, err := domain.NormalizeLoginHosts(*req.LoginHosts)
@@ -487,7 +489,16 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 		item.NodeID = nodeID
 	}
+	if err := validateServiceSettings(*item); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
 
+	s.routes.Lock()
+	defer s.routes.Unlock()
+	if !s.routeIsFree(w, r, *item, &previous) {
+		return
+	}
 	if err := s.services.Update(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return
@@ -511,6 +522,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "service", &deployed.ID, deployed)
+	s.requestServiceCertificate(r, *deployed)
 
 	writeJSON(w, stdhttp.StatusOK, serviceResponse(*deployed, s.evaluateServiceHealth(r.Context(), *deployed), s.certInfoForService(r.Context(), *deployed)))
 }
@@ -663,6 +675,16 @@ func normalizeCountryList(values []string) domain.JSONStringSlice {
 	return domain.JSONStringSlice(geoip.NormalizeCountryList(values))
 }
 
+func normalizeASNs(values []uint) domain.JSONUintSlice {
+	out := make(domain.JSONUintSlice, 0, len(values))
+	for _, value := range values {
+		if !slices.Contains(out, value) {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
 func toAccessWindows(values []accessWindowRequest) domain.AccessWindowList {
 	out := make(domain.AccessWindowList, 0, len(values))
 	for _, value := range values {
@@ -688,6 +710,14 @@ func toAccessRules(values []accessRuleRequest) domain.AccessRuleList {
 		})
 	}
 	return out
+}
+
+// validateServiceSettings refuses what would leave the service unreachable.
+func validateServiceSettings(item domain.Service) error {
+	if err := validateAccessRules(item.AccessRules); err != nil {
+		return err
+	}
+	return proxy.ValidateService(item)
 }
 
 func validateAccessRules(rules domain.AccessRuleList) error {

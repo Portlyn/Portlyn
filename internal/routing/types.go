@@ -34,6 +34,7 @@ type RouteConfig struct {
 	BlockCIDRs            []string              `json:"block_cidrs"`
 	AllowedCountries      []string              `json:"allowed_countries"`
 	BlockedCountries      []string              `json:"blocked_countries"`
+	BlockedASNs           []uint                `json:"blocked_asns"`
 	AccessWindows         []domain.AccessWindow `json:"access_windows"`
 	AccessRules           []domain.AccessRule   `json:"access_rules"`
 	DeploymentRevision    uint64                `json:"deployment_revision"`

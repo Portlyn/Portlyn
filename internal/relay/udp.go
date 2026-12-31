@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"os"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -15,7 +14,7 @@ import (
 const (
 	maxDatagram      = 65535
 	sessionQueue     = 128
-	udpIdleTimeout   = 2 * time.Minute
+	UDPIdleTimeout   = 2 * time.Minute
 	udpUnrepliedTime = 15 * time.Second
 	UDPMaxSessions   = 4096
 	udpMaxPerSource  = 64
@@ -78,7 +77,7 @@ func NewUDP(socket PacketSocket, opts UDPOptions) *UDP {
 		opts.MaxPerSource = udpMaxPerSource
 	}
 	if opts.Idle <= 0 {
-		opts.Idle = udpIdleTimeout
+		opts.Idle = UDPIdleTimeout
 	}
 	if opts.Unreplied <= 0 {
 		opts.Unreplied = udpUnrepliedTime
@@ -214,7 +213,7 @@ func (u *UDP) run(session *udpSession) {
 		n, err := upstream.Read(buf)
 		if err != nil {
 			quiet := time.Since(time.Unix(0, session.activity.Load()))
-			if errors.Is(err, os.ErrDeadlineExceeded) && session.replied.Load() && quiet < idle {
+			if isTimeout(err) && session.replied.Load() && quiet < idle {
 				continue
 			}
 			if errors.Is(err, syscall.ECONNREFUSED) && u.opts.OnError != nil {

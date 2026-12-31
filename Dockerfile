@@ -15,6 +15,8 @@ RUN apk upgrade --no-cache && \
 COPY ${BINARY_SOURCE_DIR}/portlyn-linux-${TARGETARCH} /app/server
 RUN chmod +x /app/server
 
+ENV DATABASE_PATH=/data/portlyn.db CERTIFICATE_STORAGE_DIR=/data/certificates
+
 USER app
 
 EXPOSE 8080 80 443
