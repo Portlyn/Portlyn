@@ -31,7 +31,7 @@ const reasons: Record<string, string> = {
   route_access_bridge: "Access granted by PIN or code",
   magic_link: "Opened with a shared link",
   service_key: "Opened with a key in the address",
-  lockdown: "Refused, keys do not work during a lockdown",
+  lockdown: "Refused during a lockdown",
   invalid_configuration: "Refused, the settings of the service are not valid",
   invalid_key: "Refused, wrong key",
   expired_key: "Refused, the key has ended",

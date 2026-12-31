@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"portlyn/internal/accesslog"
 	"portlyn/internal/auth"
 	"portlyn/internal/clientcert"
 	"portlyn/internal/domain"
@@ -271,5 +272,20 @@ func TestLockdownCutsWhoeverCameWithoutSigningIn(t *testing.T) {
 		}
 		<-done
 		turn(t, lock, false)
+	}
+}
+
+func TestRequestLogSaysWhyALinkWasRefused(t *testing.T) {
+	recorder, err := accesslog.New(accesslog.Options{Capacity: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := protectedRoute(echo(t))
+	route.BlockCIDRs = []string{"203.0.113.0/24"}
+	g := newGate(t, ManagerOptions{AccessLog: recorder}, route)
+	_, address := g.share(t, domain.SharedLink{})
+	g.serve(http.MethodPost, address, nil)
+	if entry := recorder.List(accesslog.Filter{}, 1)[0]; entry.Outcome != "denied" || entry.Reason != "blocked_network" {
+		t.Fatalf("%+v", entry)
 	}
 }

@@ -413,9 +413,13 @@ func (m *Manager) Handler() http.Handler {
 			reason = "route_access_bridge"
 			return
 		}
-		if m.handleMagicLink(writer, r) {
+		if handled, refused := m.handleMagicLink(writer, r); handled {
 			outcome = "magic_link"
 			reason = "magic_link"
+			if refused != "" {
+				outcome = "denied"
+				reason = refused
+			}
 			return
 		}
 
