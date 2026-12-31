@@ -85,6 +85,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Per service routing through a tunnel node by setting `node_id` on the service
 - Subnet routing so a node can advertise LAN subnets that the mesh can reach
 - Roaming clients with a WireGuard config and QR code for the official WireGuard app
+- Devices sign their person in, open services by name in the tunnel, and can be limited to nodes, networks and ports
 
 ### Audit and operations
 
