@@ -305,8 +305,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 
 func (s *Service) LoginBreakGlass(ctx context.Context, email, password string, meta RequestMetadata) (*LoginResult, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	now := time.Now().UTC()
-	if s.isRateLimited(ctx, "breakglass:"+email, now) || s.isRateLimited(ctx, "breakglass-ip:"+rateLimitRemoteAddr(meta.RemoteAddr), now) {
+	if s.isRateLimited(ctx, "breakglass:"+email) || s.isRateLimited(ctx, "breakglass-ip:"+rateLimitRemoteAddr(meta.RemoteAddr)) {
 		s.observeAuth("break_glass", "rate_limited")
 		return nil, ErrRateLimited
 	}
@@ -353,7 +352,7 @@ func (s *Service) RequestOTP(ctx context.Context, email string, meta RequestMeta
 	email = strings.ToLower(strings.TrimSpace(email))
 	now := time.Now().UTC()
 	result := &OTPRequestResult{ExpiresAt: now.Add(otpCfg.TokenTTL)}
-	if s.isRateLimited(ctx, "otp:"+email, now) {
+	if s.isRateLimited(ctx, "otp:"+email) {
 		s.observeAuth("otp_request", "rate_limited")
 		return result, nil, nil
 	}
@@ -410,7 +409,7 @@ func (s *Service) VerifyOTP(ctx context.Context, email, token string, meta Reque
 	}
 	email = strings.ToLower(strings.TrimSpace(email))
 	now := time.Now().UTC()
-	if s.isRateLimited(ctx, "otp-verify:"+email, now) || s.isRateLimited(ctx, "otp-verify-ip:"+rateLimitRemoteAddr(meta.RemoteAddr), now) {
+	if s.isRateLimited(ctx, "otp-verify:"+email) || s.isRateLimited(ctx, "otp-verify-ip:"+rateLimitRemoteAddr(meta.RemoteAddr)) {
 		s.observeAuth("otp_verify", "rate_limited")
 		return nil, ErrRateLimited
 	}
@@ -804,8 +803,7 @@ func rateLimitRemoteAddr(remoteAddr string) string {
 	return strings.TrimSpace(remoteAddr)
 }
 
-func (s *Service) isRateLimited(ctx context.Context, key string, now time.Time) bool {
-	_ = now
+func (s *Service) isRateLimited(ctx context.Context, key string) bool {
 	return s.exceedsLimit(ctx, key, s.rateLimit.LoginAttempts)
 }
 

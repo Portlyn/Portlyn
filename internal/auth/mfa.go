@@ -243,7 +243,7 @@ func (s *Service) beginMFAChallenge(ctx context.Context, user *domain.User, meta
 
 func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta RequestMetadata) (*LoginResult, error) {
 	now := time.Now().UTC()
-	if s.isRateLimited(ctx, "mfa-ip:"+rateLimitRemoteAddr(meta.RemoteAddr), now) {
+	if s.isRateLimited(ctx, "mfa-ip:"+rateLimitRemoteAddr(meta.RemoteAddr)) {
 		s.observeAuth("mfa", "rate_limited")
 		return nil, ErrRateLimited
 	}
@@ -257,7 +257,7 @@ func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta R
 	if item.ExpiresAt.Before(now) || item.UserID == nil {
 		return nil, ErrInvalidToken
 	}
-	if s.isRateLimited(ctx, fmt.Sprintf("mfa-user:%d", *item.UserID), now) {
+	if s.isRateLimited(ctx, fmt.Sprintf("mfa-user:%d", *item.UserID)) {
 		s.observeAuth("mfa", "rate_limited")
 		return nil, ErrRateLimited
 	}

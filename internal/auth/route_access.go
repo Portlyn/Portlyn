@@ -252,7 +252,7 @@ func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, ema
 	}
 	email = strings.ToLower(strings.TrimSpace(email))
 	now := time.Now().UTC()
-	if s.isRateLimited(ctx, "route-email:"+strconv.FormatUint(uint64(serviceID), 10)+":"+email, now) {
+	if s.isRateLimited(ctx, "route-email:"+strconv.FormatUint(uint64(serviceID), 10)+":"+email) {
 		return nil, nil, ErrRateLimited
 	}
 	requests, err := s.loginTokens.CountRecentByEmailAndScope(ctx, email, domain.LoginTokenScopeRouteAccess, &serviceID, now.Add(-otpCfg.RequestWindow))
