@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
 	"gvisor.dev/gvisor/pkg/buffer"
@@ -48,6 +49,7 @@ type NetStack struct {
 	listenAddr     tcpip.Address
 	inboundFilter  atomic.Pointer[PacketFilter]
 	forwarding     atomic.Bool
+	keepalive      time.Duration
 }
 
 func CreateNetStack(localAddrs []netip.Addr, mtu int) (tun.Device, *NetStack, error) {
@@ -67,6 +69,7 @@ func CreateNetStackWithProxy(localAddrs []netip.Addr, mtu int, proxy *SubnetProx
 		incomingPacket: make(chan *buffer.View, 256),
 		closed:         make(chan struct{}),
 		mtu:            mtu,
+		keepalive:      keepaliveInterval,
 	}
 	sackEnabled := tcpip.TCPSACKEnabled(true)
 	if err := dev.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &sackEnabled); err != nil {
@@ -207,6 +210,8 @@ func (n *NetStack) WriteNotify() {
 func (n *NetStack) Close() error {
 	n.closeOnce.Do(func() {
 		close(n.closed)
+		// Without this, everything that still reads from a connection waits forever.
+		n.stack.Close()
 		n.stack.RemoveNIC(nicID)
 		n.ep.Close()
 		close(n.events)
@@ -232,11 +237,6 @@ func (n *NetStack) DialContext(ctx context.Context, network, address string) (ne
 		return gonet.DialUDP(n.stack, nil, &full, ipv4.ProtocolNumber)
 	}
 	return gonet.DialContextTCP(ctx, n.stack, full, ipv4.ProtocolNumber)
-}
-
-func (n *NetStack) ListenTCP(port int) (net.Listener, error) {
-	full := tcpip.FullAddress{NIC: nicID, Addr: n.listenAddr, Port: uint16(port)}
-	return gonet.ListenTCP(n.stack, full, ipv4.ProtocolNumber)
 }
 
 func (n *NetStack) ListenUDP(port int) (net.PacketConn, error) {

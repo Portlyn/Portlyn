@@ -61,12 +61,19 @@ func (s *Server) PeerAt(addr netip.Addr) (string, bool) {
 		return "", false
 	}
 	own := netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen()).String()
+	key := ""
 	for _, spec := range s.peers {
-		if slices.Contains(spec.AllowedIPs, own) {
-			return spec.PublicKey, true
+		if !slices.Contains(spec.AllowedIPs, own) {
+			continue
 		}
+		// Two hubs can give out the same address at the same moment. Then
+		// nobody knows which of the two peers sent the packet.
+		if key != "" {
+			return "", false
+		}
+		key = spec.PublicKey
 	}
-	return "", false
+	return key, key != ""
 }
 
 // Reaches tells whether an address belongs to a peer or a network behind one.

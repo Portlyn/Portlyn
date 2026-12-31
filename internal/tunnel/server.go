@@ -202,8 +202,10 @@ func (s *Server) ApplyPeerSpecs(specs []PeerSpec) error {
 	}
 
 	var b strings.Builder
-	for hexKey := range s.peers {
+	var gone []netip.Addr
+	for hexKey, spec := range s.peers {
 		if _, keep := wanted[hexKey]; !keep {
+			gone = append(gone, hostsOf(spec.AllowedIPs)...)
 			fmt.Fprintf(&b, "public_key=%s\nremove=true\n", hexKey)
 		}
 	}
@@ -240,7 +242,20 @@ func (s *Server) ApplyPeerSpecs(specs []PeerSpec) error {
 		return errors.Join(err, s.device.IpcSet("replace_peers=true\n"))
 	}
 	s.peers = wanted
+	if len(gone) > 0 {
+		s.net.dropConnections(gone)
+	}
 	return nil
+}
+
+func hostsOf(networks []string) []netip.Addr {
+	var hosts []netip.Addr
+	for _, prefix := range parsePrefixes(networks) {
+		if prefix.IsSingleIP() {
+			hosts = append(hosts, prefix.Addr())
+		}
+	}
+	return hosts
 }
 
 func (s *Server) SetForwardRules(rules []ForwardRule) {
