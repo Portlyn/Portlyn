@@ -72,7 +72,7 @@ async function send(path: string, init: RequestInit, withToken: boolean): Promis
 
   for (;;) {
     const headers = new Headers(init.headers);
-    if (!headers.has("Content-Type") && init.body) {
+    if (!headers.has("Content-Type") && init.body && !(init.body instanceof FormData)) {
       headers.set("Content-Type", "application/json");
     }
     if (withToken && authToken) {

@@ -52,6 +52,8 @@ function AuthProvider({ children }: { children: ReactNode }) {
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const isPublicAuthRoute =
     normalizedPath === "/login" ||
+    normalizedPath === "/setup" ||
+    normalizedPath === "/rescue" ||
     normalizedPath === "/oidc/callback" ||
     normalizedPath === "/route-login" ||
     normalizedPath === "/route-forbidden";
