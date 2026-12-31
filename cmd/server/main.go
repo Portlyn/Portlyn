@@ -657,22 +657,28 @@ func main() {
 		_ = redisClient.Close()
 	}
 
+	closeRequestLog := func() {
+		accessLog.Close()
+		saveTraffic(trafficCounter, logger)
+	}
 	if err := apiServer.Shutdown(shutdownCtx); err != nil {
+		closeRequestLog()
 		logger.Error("api shutdown failed", "error", err)
 		os.Exit(1)
 	}
 	if err := proxyServer.Shutdown(shutdownCtx); err != nil {
+		closeRequestLog()
 		logger.Error("proxy shutdown failed", "error", err)
 		os.Exit(1)
 	}
 	if proxyHTTPSServer != nil {
 		if err := proxyHTTPSServer.Shutdown(shutdownCtx); err != nil {
+			closeRequestLog()
 			logger.Error("https proxy shutdown failed", "error", err)
 			os.Exit(1)
 		}
 	}
-	accessLog.Close()
-	saveTraffic(trafficCounter, logger)
+	closeRequestLog()
 }
 
 func portFromAddr(addr string) string {
