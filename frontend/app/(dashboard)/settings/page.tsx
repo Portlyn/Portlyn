@@ -16,6 +16,7 @@ import { SecurityArea } from "@/components/settings/security-area";
 import styles from "@/components/settings/settings.module.css";
 import { SignInArea } from "@/components/settings/sign-in-area";
 import { SsoArea } from "@/components/settings/sso-area";
+import { DevicesArea, toDevicesForm } from "@/components/settings/devices-area";
 import { TunnelArea, toTunnelForm } from "@/components/settings/tunnel-area";
 import { useSettingsForm } from "@/components/settings/use-settings-form";
 import { LoadingRows } from "@/components/ui/empty";
@@ -23,7 +24,7 @@ import { LoadError } from "@/components/ui/notice";
 import { PageStack, Panel } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { apiFetch } from "@/lib/api";
-import type { SystemOverview } from "@/lib/types";
+import type { SystemOverview, TunnelSettings } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 
 function Settings() {
@@ -33,7 +34,7 @@ function Settings() {
   const area = areas.find((item) => item.value === wanted)?.value ?? "general";
   const auth = useSettingsForm("/api/v1/settings/auth", toAuthForm);
   const network = useSettingsForm("/api/v1/settings/network", toNetworkForm);
-  const tunnel = useSettingsForm("/api/v1/tunnel/settings", toTunnelForm);
+  const tunnel = useSettingsForm("/api/v1/tunnel/settings", toTunnelAreaForm);
   const https = useSettingsForm("/api/v1/settings/https", toHTTPSForm);
   const overview = useResource(() => apiFetch<SystemOverview>("/api/v1/system/overview"), "The state of the system could not be loaded.");
 
@@ -46,7 +47,13 @@ function Settings() {
     codes: () => auth.loaded && <EmailCodesArea {...auth.loaded} />,
     email: () => auth.loaded && <EmailServerArea {...auth.loaded} ownEmail={user?.email ?? ""} />,
     network: () => network.loaded && <NetworkArea {...network.loaded} />,
-    tunnel: () => tunnel.loaded && <TunnelArea {...tunnel.loaded} />,
+    tunnel: () =>
+      tunnel.loaded && (
+        <>
+          <TunnelArea {...tunnel.loaded} />
+          <DevicesArea {...tunnel.loaded} />
+        </>
+      ),
     security: () => auth.loaded && <SecurityArea {...auth.loaded} overview={overview.data} />
   };
 
@@ -79,6 +86,8 @@ function Settings() {
     </div>
   );
 }
+
+const toTunnelAreaForm = (settings: TunnelSettings) => ({ ...toTunnelForm(settings), ...toDevicesForm(settings) });
 
 export default function SettingsPage() {
   return (

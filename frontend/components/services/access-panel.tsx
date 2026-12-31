@@ -46,6 +46,7 @@ export function AccessPanel({ service, groupNames, onEdit }: { service: Service;
       "Blocked operators",
       <Lines key="operators" items={blocked_asns.map((asn) => operatorName(asn, operators.get(asn)))} />
     ],
+    Boolean(service.devices_only) && ["Devices", "Only from devices in the tunnel"],
     ["Hours", access_windows?.length ? <Lines key="hours" items={access_windows.map(hoursText)} /> : "Always"],
     Boolean(service.access_message) && ["Message", service.access_message]
   ];
