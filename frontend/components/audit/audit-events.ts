@@ -59,6 +59,8 @@ const events: Record<string, string> = {
   route_email_code_verified: "Access code accepted",
   route_email_code_verify_failed: "Access code rejected",
   magic_link_issued: "Shared a link",
+  service_key_created: "Created key for apps",
+  service_key_revoked: "Revoked key for apps",
   password_changed: "Changed password",
   mfa_setup_started: "Started two-factor setup",
   mfa_enabled: "Turned on two-factor",

@@ -1,0 +1,8 @@
+.created {
+  display: grid;
+  gap: 10px;
+}
+
+.created p {
+  margin: 0;
+}
