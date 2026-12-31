@@ -117,7 +117,7 @@
           },
           "www_redirect": {
             "enum": [
-              "''",
+              "",
               "to_bare",
               "to_www"
             ]
@@ -301,7 +301,7 @@
                 "enum": [
                   "required",
                   "accepted",
-                  "''"
+                  ""
                 ]
               },
               "hint": {
@@ -449,7 +449,7 @@
                 "enum": [
                   "required",
                   "accepted",
-                  "''"
+                  ""
                 ]
               },
               "hint": {
