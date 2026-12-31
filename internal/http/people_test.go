@@ -173,6 +173,25 @@ func TestAnInvitedAddressStaysWhatTheAdminChose(t *testing.T) {
 	}
 }
 
+func TestOnlyAnAddressFromTheAdminCountsAsChecked(t *testing.T) {
+	h := newHub(t)
+	for email, chosen := range map[string]bool{"lena@example.com": false, "max@example.com": true} {
+		body := map[string]any{"name": "Somebody"}
+		if !chosen {
+			body["email"] = email
+		}
+		h.want(http.StatusOK, http.MethodPost, "/auth/invitation/accept", accept(h.invite(body).token(), email), "", nil)
+		user, err := h.users.GetByEmail(context.Background(), email)
+		if err != nil || user.EmailSelfChosen != chosen {
+			t.Errorf("%s: %+v, %v", email, user, err)
+		}
+		h.want(http.StatusOK, http.MethodPatch, fmt.Sprintf("/users/%d", user.ID), map[string]any{"email": "new-" + email}, h.admin, nil)
+		if user, err = h.users.GetByID(context.Background(), user.ID); err != nil || user.EmailSelfChosen {
+			t.Errorf("%s after the admin changed it: %v", email, err)
+		}
+	}
+}
+
 func TestInvitationLinksThatStopWorking(t *testing.T) {
 	h := newHub(t)
 	open := func(token string, status int) {

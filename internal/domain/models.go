@@ -256,6 +256,7 @@ type User struct {
 	Username                string          `gorm:"size:255" json:"username"`
 	WebAuthnHandle          string          `gorm:"column:webauthn_handle;size:128;not null;default:''" json:"-"`
 	ViaAPIToken             bool            `gorm:"-" json:"-"`
+	EmailSelfChosen         bool            `gorm:"not null;default:false" json:"-"`
 	LastLoginAt             *time.Time      `json:"last_login_at"`
 	CreatedAt               time.Time       `json:"created_at"`
 	UpdatedAt               time.Time       `json:"updated_at"`

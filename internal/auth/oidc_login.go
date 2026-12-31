@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"portlyn/internal/domain"
 	"portlyn/internal/store"
@@ -128,6 +129,9 @@ func (s *Service) findOrCreateOIDCUser(ctx context.Context, claims *OIDCIdentity
 			if err := s.users.UpdateColumns(ctx, user.ID, columns); err != nil {
 				return nil, err
 			}
+			if err := s.withdrawAdminGrants(ctx, user, changed); err != nil {
+				return nil, err
+			}
 			user.AuthProvider = domain.AuthProviderOIDC
 			user.AuthProviderRef = ref
 			return user, nil
@@ -144,6 +148,10 @@ func (s *Service) findOrCreateOIDCUser(ctx context.Context, claims *OIDCIdentity
 				return nil, ErrOIDCLinkDenied
 			}
 			if user.AuthProvider == domain.AuthProviderLocal && !authenticator.cfg.AllowEmailLinking {
+				return nil, ErrOIDCLinkDenied
+			}
+			// Nobody has checked that the address belongs to whoever knows the password.
+			if user.EmailSelfChosen {
 				return nil, ErrOIDCLinkDenied
 			}
 			if user.AuthProvider == domain.AuthProviderOIDC && user.AuthProviderRef != "" && ref != "" && user.AuthProviderRef != ref {
@@ -167,6 +175,9 @@ func (s *Service) findOrCreateOIDCUser(ctx context.Context, claims *OIDCIdentity
 			if err := s.users.UpdateFields(ctx, user, fields...); err != nil {
 				return nil, err
 			}
+			if err := s.withdrawAdminGrants(ctx, user, changed); err != nil {
+				return nil, err
+			}
 			return user, nil
 		}
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -188,6 +199,13 @@ func (s *Service) findOrCreateOIDCUser(ctx context.Context, claims *OIDCIdentity
 		return nil, err
 	}
 	return user, nil
+}
+
+func (s *Service) withdrawAdminGrants(ctx context.Context, user *domain.User, roleChanged bool) error {
+	if !roleChanged || user.Role == domain.RoleAdmin {
+		return nil
+	}
+	return s.users.WithdrawGrants(ctx, user.ID, true, time.Now())
 }
 
 func oidcDisplayName(claims *OIDCIdentity) string {

@@ -164,6 +164,8 @@ func (s *Server) invitedUser(w stdhttp.ResponseWriter, r *stdhttp.Request, req i
 		Role:         item.Role,
 		Active:       true,
 		AuthProvider: domain.AuthProviderLocal,
+
+		EmailSelfChosen: item.Email == "",
 	}, true
 }
 

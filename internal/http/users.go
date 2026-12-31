@@ -99,6 +99,10 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 			s.internalError(w, err)
 			return
 		}
+		if user.Email != email {
+			user.EmailSelfChosen = false
+			fields = append(fields, "email_self_chosen")
+		}
 		user.Email = email
 		fields = append(fields, "email")
 	}
@@ -133,13 +137,14 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 	s.auth.InvalidateUser(user.ID)
-	if closed := originalActive && !user.Active; closed || (originalRole == domain.RoleAdmin && user.Role != originalRole) {
+	closed := req.Active != nil && !user.Active
+	if closed || (req.Role != nil && user.Role != domain.RoleAdmin) {
 		if err := s.endHandedOut(r, user.ID, !closed); err != nil {
 			s.internalError(w, err)
 			return
 		}
 	}
-	if (originalActive && !user.Active) || slices.Contains(fields, "password_hash") {
+	if closed || slices.Contains(fields, "password_hash") {
 		keep := uint(0)
 		if current, ok := auth.SessionFromContext(r.Context()); ok && current.UserID == user.ID {
 			keep = current.ID

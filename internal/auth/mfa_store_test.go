@@ -7,12 +7,20 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/store"
 )
 
 func newStoreBackedService(t *testing.T) (*Service, *store.UserStore) {
+	t.Helper()
+	service, users, _ := newServiceWithDatabase(t)
+	return service, users
+}
+
+func newServiceWithDatabase(t *testing.T) (*Service, *store.UserStore, *gorm.DB) {
 	t.Helper()
 	db, err := store.NewDatabase(config.Config{
 		DatabaseDriver: "sqlite",
@@ -37,7 +45,7 @@ func newStoreBackedService(t *testing.T) (*Service, *store.UserStore) {
 	if err != nil {
 		t.Fatalf("new service: %v", err)
 	}
-	return service, users
+	return service, users, db
 }
 
 func TestMFAFlowWritesOnlyMFAColumns(t *testing.T) {

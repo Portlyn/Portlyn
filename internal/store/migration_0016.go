@@ -12,6 +12,7 @@ var peopleColumns = []struct {
 }{
 	{&domain.Service{}, "AllowedUsers", "allowed_users"},
 	{&domain.User{}, "WebAuthnHandle", "webauthn_handle"},
+	{&domain.User{}, "EmailSelfChosen", "email_self_chosen"},
 }
 
 func addPeople(db *gorm.DB) error {
