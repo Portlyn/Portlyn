@@ -573,6 +573,7 @@ export interface AuthConfigResponse {
   oidc_label: string;
   otp_enabled: boolean;
   local_login_disabled: boolean;
+  passkeys_here: boolean;
   ui: AuthUISettings;
 }
 

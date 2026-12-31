@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"portlyn/internal/config"
@@ -57,6 +58,20 @@ func TestTemporaryHostClosesAtTheRealAddress(t *testing.T) {
 	}
 	if got := temporaryHostOf(t, server); got != "" {
 		t.Fatalf("still open: %q", got)
+	}
+}
+
+func TestPasskeysOnlyAtTheRealAddress(t *testing.T) {
+	server, _ := newAddressServer(t, false)
+	for host, want := range map[string]string{"203.0.113.9": `"passkeys_here":false`, "portlyn.example.com": `"passkeys_here":true`} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/config", nil)
+		request.Header.Set("X-Forwarded-Host", host)
+		request.RemoteAddr = "127.0.0.1:4000"
+		answer := httptest.NewRecorder()
+		server.Router().ServeHTTP(answer, request)
+		if !strings.Contains(answer.Body.String(), want) {
+			t.Errorf("%s: %s", host, answer.Body)
+		}
 	}
 }
 

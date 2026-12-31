@@ -47,7 +47,7 @@ describe("auth page settings", () => {
   });
 
   it("names the provider on the single sign-on button", () => {
-    const config = { oidc_enabled: true, oidc_label: "Keycloak", otp_enabled: false, local_login_disabled: false };
+    const config = { oidc_enabled: true, oidc_label: "Keycloak", otp_enabled: false, local_login_disabled: false, passkeys_here: true };
     expect(ssoLabel({ ...config, ui: mergeAuthUI() }, "login_oidc_label")).toBe("Continue with Keycloak");
     expect(ssoLabel({ ...config, ui: mergeAuthUI({ login_oidc_label: "Work account" }) }, "login_oidc_label")).toBe("Work account");
   });

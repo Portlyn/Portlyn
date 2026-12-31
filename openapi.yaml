@@ -510,6 +510,7 @@ paths:
                   oidc_label: { type: string }
                   otp_enabled: { type: boolean }
                   local_login_disabled: { type: boolean }
+                  passkeys_here: { type: boolean, description: False on an address that passkeys do not belong to }
                   ui: { type: object }
 
   /auth/logout:

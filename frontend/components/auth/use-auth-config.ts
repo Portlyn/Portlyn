@@ -11,6 +11,7 @@ const standard: AuthConfigResponse = {
   oidc_label: "SSO",
   otp_enabled: false,
   local_login_disabled: false,
+  passkeys_here: true,
   ui: mergeAuthUI()
 };
 
