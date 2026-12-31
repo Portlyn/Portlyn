@@ -99,12 +99,24 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 
 ## Installation
 
-One line install on Linux (downloads, verifies checksum + Cosign signature, creates a system user, installs the systemd unit):
+One container, no variables:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/portlyn/Portlyn/main/scripts/install-hub.sh \
-  | sudo PORTLYN_DOMAIN=portlyn.example.com PORTLYN_ADMIN_EMAIL=admin@example.com sh
+docker run -d --name portlyn --restart unless-stopped \
+  -p 80:80 -p 443:443 -p 51820:51820/udp \
+  -v portlyn:/data ghcr.io/portlyn/portlyn:1
+docker logs portlyn
 ```
+
+The log shows a link. Open it to create the first account or to restore a backup. The same as a Compose file: [docker-compose.single.yml](docker-compose.single.yml).
+
+Without Docker, one line on Linux (downloads, verifies checksum + Cosign signature, creates a system user, installs the systemd unit). It ends with the same link:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/portlyn/Portlyn/main/scripts/install-hub.sh | sudo sh
+```
+
+Locked out? `portlyn rescue` on the server, or `docker exec portlyn portlyn rescue`, prints a one-time link that sets a new password.
 
 Or install the single binary manually:
 
@@ -112,17 +124,16 @@ Or install the single binary manually:
 curl -L https://github.com/portlyn/Portlyn/releases/latest/download/portlyn-linux-amd64 -o portlyn
 chmod +x portlyn
 sudo mv portlyn /usr/local/bin/portlyn
-sudo portlyn init
 sudo portlyn
 ```
 
-`portlyn init` generates secrets, writes a `.env` file, prepares the data directory, and creates the admin account. Use `portlyn init --non-interactive` for scripted installs, and `portlyn doctor` to validate the whole environment in one pass.
+It keeps its data in the current folder and prints the same link. For scripted installs, `portlyn init --non-interactive` writes a `.env` file with secrets and the admin account, and `portlyn doctor` validates the whole environment in one pass.
 
 Just want to try it locally (no domain, no TLS, no root)? `PORTLYN_DOMAIN=localhost ./portlyn init --non-interactive && ./portlyn` → dashboard on `http://localhost:8000`.
 
 For production installs, verify the SHA-256 checksum and the Sigstore signature of the binary before running it. The full verification procedure is in [docs/INSTALL.md](docs/INSTALL.md).
 
-Docker Compose with the published image:
+Docker Compose with PostgreSQL, Loki and Grafana:
 
 ```bash
 git clone https://github.com/portlyn/Portlyn.git
@@ -174,7 +185,7 @@ Detailed steps for release verification with Cosign, node agent enrollment, conf
 - [Backup and restore](docs/BACKUP-RESTORE.md)
 - [HA deployment notes](docs/HA-DEPLOYMENT.md)
 - [Secret rotation](docs/SECRET-ROTATION.md)
-- [Break glass recovery](docs/RECOVERY-BREAKGLASS.md)
+- [Getting back in](docs/RECOVERY-BREAKGLASS.md)
 - [OpenAPI specification](openapi.yaml)
 - [Changelog](CHANGELOG.md)
 

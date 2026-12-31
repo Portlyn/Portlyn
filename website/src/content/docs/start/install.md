@@ -1,20 +1,72 @@
 ---
 title: Install on a server
-description: One-line install, manual binary, or Docker Compose, plus how to verify a release.
+description: One container, one-line install, manual binary, or Docker Compose, plus how to verify a release.
 sidebar:
   order: 2
 ---
 
+## One container
+
+```bash
+docker run -d --name portlyn --restart unless-stopped \
+  -p 80:80 -p 443:443 -p 51820:51820/udp \
+  -v portlyn:/data ghcr.io/portlyn/portlyn:1
+docker logs portlyn
+```
+
+Or with Compose, saved as `docker-compose.yml` in an empty folder and started with `docker compose up -d`:
+
+```yaml
+services:
+  portlyn:
+    image: ghcr.io/portlyn/portlyn:1
+    container_name: portlyn
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "51820:51820/udp"
+    volumes:
+      - portlyn:/data
+
+volumes:
+  portlyn:
+    name: portlyn
+```
+
+Everything is in the volume `portlyn`: the SQLite database, the certificates, the nightly backups and the keys, which the hub makes itself.
+
+## First start
+
+A hub without an account prints a link to its log:
+
+```
+http://203.0.113.9/setup?code=...
+```
+
+In a container the hub does not know the address of the server, so the link says `localhost`. Until there is an account, every address of the hub shows only the setup page, and the page does nothing without the code. A restart makes a new code.
+
+- **Start new** asks for the address of the dashboard, an email and a password. A domain gets HTTPS. The address you opened keeps working until an admin signs in at the domain.
+- **Restore a backup** takes a backup file and its passphrase. The hub takes over the data and the keys of the backup.
+
+You can change the address later under **Settings**, **General**, without a restart. `FRONTEND_BASE_URL` fixes it instead.
+
+Locked out later? See [Getting back in](/operations/break-glass/).
+
 ## One line
 
-The install script pulls the binary, checks its signature, makes a `portlyn` system user, drops a systemd unit, and runs `init` if you hand it a domain and email:
+The install script pulls the binary, checks its signature, makes a `portlyn` system user and drops a systemd unit. It ends with the link from [First start](#first-start):
+
+```bash
+curl -fsSL https://get.portlyn.dev | sudo sh
+```
+
+Hand it a domain and email and it runs `init` instead:
 
 ```bash
 curl -fsSL https://get.portlyn.dev \
   | sudo PORTLYN_DOMAIN=portlyn.example.com PORTLYN_ADMIN_EMAIL=you@example.com sh
 ```
-
-Leave the env vars off to install the binary and unit only, then configure it yourself.
 
 On a stripped-down box without `curl` or `sudo` (a minimal LXC, say), install the prerequisites first (`apt-get install -y curl ca-certificates`), or fetch the script with `wget` and run it as root:
 
@@ -34,7 +86,7 @@ sudo portlyn init
 sudo portlyn
 ```
 
-The systemd unit lives at [`scripts/portlyn.service`](https://github.com/portlyn/Portlyn/blob/main/scripts/portlyn.service). It expects the binary at `/usr/local/bin/portlyn` and the `.env` at `/var/lib/portlyn/.env`.
+The systemd unit lives at [`scripts/portlyn.service`](https://github.com/portlyn/Portlyn/blob/main/scripts/portlyn.service). It expects the binary at `/usr/local/bin/portlyn` and reads `/var/lib/portlyn/.env` if there is one.
 
 ## Verify a release
 
@@ -75,7 +127,7 @@ portlyn init --non-interactive \
 
 Env equivalents: `PORTLYN_DOMAIN`, `PORTLYN_ADMIN_EMAIL`, `PORTLYN_ADMIN_PASSWORD`, `PORTLYN_ACME_EMAIL`, `PORTLYN_DNS_PROVIDER`, `PORTLYN_DNS_TOKEN`, `PORTLYN_NONINTERACTIVE=true`.
 
-## Docker Compose
+## Docker Compose with PostgreSQL and Grafana
 
 ```bash
 git clone https://github.com/portlyn/Portlyn.git

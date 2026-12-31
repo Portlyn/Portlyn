@@ -32,6 +32,8 @@ docker compose --env-file .env.docker cp portlyn:/data/hub.backup .
 
 ## Restore
 
+A new hub without an account can restore on its [setup page](/start/install/#first-start) and needs none of this.
+
 Stop the hub, restore, start it again. The data that was there before is kept as `before-restore-<time>.backup`.
 
 ```bash
