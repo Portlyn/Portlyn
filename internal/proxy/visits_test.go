@@ -16,6 +16,7 @@ import (
 	"portlyn/internal/accesslog"
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/store"
 )
 
 const (
@@ -216,6 +217,15 @@ func TestOpenConnectionsEndWithTheVisit(t *testing.T) {
 	for range 20 {
 		if line, err := stream.ReadString('\n'); err != nil || line != "tick\n" {
 			t.Fatalf("cut although the visit goes on: %q, %v", line, err)
+		}
+	}
+	for _, ago := range []time.Duration{30 * time.Second, 2 * time.Minute} {
+		if err := gate.db.Model(&domain.Visit{}).Where("1 = 1").Update("last_seen_at", time.Now().UTC().Add(-ago)).Error; err != nil {
+			t.Fatal(err)
+		}
+		gate.manager.cutEndedVisits(ctx)
+		if written := time.Since(gate.visits(t)[0].LastSeenAt) < 10*time.Second; written != (ago > store.VisitSeenInterval) {
+			t.Fatalf("an open connection last seen %s ago: written %t", ago, written)
 		}
 	}
 	if _, err := gate.auth.EndSharedLink(ctx, 3, link.ID); err != nil {

@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -118,17 +120,27 @@ func (s *VisitStore) List(ctx context.Context, serviceID uint, limit int, now ti
 	return visits, err
 }
 
-// Remaining returns those of the given visits that have not ended.
+// Remaining returns those of the given visits that have not ended. They have
+// open requests, so they count as seen.
 func (s *VisitStore) Remaining(ctx context.Context, ids []string, now time.Time) ([]string, error) {
-	const batch = 500
 	var remaining []string
-	for start := 0; start < len(ids); start += batch {
-		var found []string
-		if err := currentVisits(s.db.WithContext(ctx).Model(&domain.Visit{}), now).
-			Where("id IN ?", ids[start:min(start+batch, len(ids))]).Pluck("id", &found).Error; err != nil {
+	for batch := range slices.Chunk(ids, 500) {
+		var found []domain.Visit
+		if err := currentVisits(s.db.WithContext(ctx), now).Select("id", "last_seen_at").Where("id IN ?", batch).Find(&found).Error; err != nil {
 			return nil, err
 		}
-		remaining = append(remaining, found...)
+		var unseen []string
+		for _, visit := range found {
+			remaining = append(remaining, visit.ID)
+			if now.Sub(visit.LastSeenAt) >= VisitSeenInterval {
+				unseen = append(unseen, visit.ID)
+			}
+		}
+		if len(unseen) > 0 {
+			if err := s.db.WithContext(ctx).Model(&domain.Visit{}).Where("id IN ? AND last_seen_at < ?", unseen, now).Update("last_seen_at", now).Error; err != nil {
+				slog.Warn("open visits could not be updated", "error", err)
+			}
+		}
 	}
 	return remaining, nil
 }
