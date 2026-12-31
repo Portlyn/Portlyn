@@ -192,6 +192,8 @@ func (i *Import) pangolinAccess(entry Entry, item blueprintResource) {
 	emails, _ := item.Auth["whitelist-users"].([]any)
 	switch {
 	case set("sso-enabled"):
+		// Without roles only administrators and the listed people get in.
+		entry["access_policy"] = map[string]any{"access_mode": "restricted", "allowed_roles": []any{"admin"}}
 		if roles, _ := item.Auth["sso-roles"].([]any); len(roles) > 0 {
 			var names []string
 			for _, role := range roles {
@@ -201,7 +203,7 @@ func (i *Import) pangolinAccess(entry Entry, item blueprintResource) {
 			entry["access_policy"] = map[string]any{"access_mode": "restricted", "allowed_groups": anyList(names)}
 		}
 		if set("sso-users") {
-			i.leaveOut(item.Name, "sso-users, put them in a group")
+			i.leaveOut(item.Name, "sso-users, put them in a group that may use it")
 		}
 		for _, name := range []string{"pincode", "whitelist-users"} {
 			if set(name) {

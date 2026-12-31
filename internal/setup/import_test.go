@@ -41,6 +41,11 @@ proxy-resources:
     full-domain: team.example.co.uk
     auth: { sso-enabled: true, sso-roles: [Member] }
     targets: [{ hostname: 10.0.0.2, method: http, port: 80 }]
+  few:
+    name: Few
+    full-domain: few.example.co.uk
+    auth: { sso-enabled: true, sso-users: [ben@example.com] }
+    targets: [{ hostname: 10.0.0.2, method: http, port: 80 }]
   locked:
     name: Locked
     full-domain: locked.example.co.uk
@@ -70,6 +75,9 @@ client-resources:
 	}
 	if api := entryNamed(t, result, Services, "Open /api"); api["path"] != "/api" || api["target_url"] != "https://api:8443" {
 		t.Errorf("api: %v", api)
+	}
+	if few := entryNamed(t, result, Services, "Few"); accessMode(few) != "restricted" || few["access_policy"].(map[string]any)["allowed_groups"] != nil {
+		t.Errorf("only some people could use it before: %v", few)
 	}
 	if mode := accessMode(entryNamed(t, result, Services, "Team")); mode != "restricted" {
 		t.Errorf("team: %v", mode)

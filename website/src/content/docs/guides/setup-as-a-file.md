@@ -79,4 +79,4 @@ portlyn import pangolin blueprint.yaml --output setup.yaml
 portlyn import npm data/database.sqlite --output setup.yaml
 ```
 
-This writes a setup file and lists what could not be taken over. Where a login cannot be taken over, the service asks for an account instead.
+This writes a setup file and lists what could not be taken over. Where a login cannot be taken over, the service asks for an account instead. A Pangolin resource with SSO but without roles is only open to administrators.
