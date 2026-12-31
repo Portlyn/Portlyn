@@ -26,7 +26,7 @@ const states: Record<PortForwardStatus["state"], { tone: Tone; label: string }> 
   pending: { tone: "wait", label: "Waiting for node" },
   error: { tone: "bad", label: "Error" },
   disabled: { tone: "off", label: "Paused" },
-  lockdown: { tone: "warn", label: "Closed by the lockdown" }
+  lockdown: { tone: "warn", label: "Lockdown" }
 };
 
 const columns: Column<PortForward>[] = [
