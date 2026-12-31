@@ -40,16 +40,18 @@ func sanitizePortlynIdentityHeaders(headers http.Header) {
 }
 
 func (m *Manager) matchRoute(ctx context.Context, host, path string) (Route, bool) {
+	route, found, _ := m.findRoute(ctx, host, path)
+	return route, found
+}
+
+func (m *Manager) findRoute(ctx context.Context, host, path string) (Route, bool, error) {
 	routes, err := m.resolveRoutesForHost(ctx, host)
-	if err != nil {
-		return Route{}, false
-	}
 	for _, route := range routes {
 		if matchesPath(route.Path, path) {
-			return route, true
+			return route, true, nil
 		}
 	}
-	return Route{}, false
+	return Route{}, false, err
 }
 
 func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Route, error) {

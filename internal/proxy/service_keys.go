@@ -124,11 +124,11 @@ func (m *Manager) checkKey(w http.ResponseWriter, r *http.Request, route *Route,
 	case err != nil:
 		// An app that is told 401 here would throw a good key away.
 		refusal = keyRefusal{status: http.StatusServiceUnavailable, code: "key_unchecked", message: "the key cannot be checked right now"}
-	case (sent.inAddress || sent.inCookie) && !key.InAddress:
-		refusal = keyRefusal{status: http.StatusForbidden, code: "key_in_address", message: "this key may not be sent in the address"}
-	case !KeyCovers(*key, requestMethods(r), path):
-		refusal = keyRefusal{status: http.StatusForbidden, code: "key_scope", message: "this key is not valid for this path or method"}
 	default:
+		if wrongUse := keyRefusalFor(*key, r, sent, path); wrongUse != nil {
+			refusal = *wrongUse
+			break
+		}
 		route.OpenedByKey = key
 		if sent.inAddress && r.Method == http.MethodGet && wantsHTML(r) {
 			auth.SetServiceKeyCookie(w, key, sent.value, m.forwardedProto(r) == "https")
@@ -148,6 +148,17 @@ func (m *Manager) checkKey(w http.ResponseWriter, r *http.Request, route *Route,
 type keyRefusal struct {
 	status        int
 	code, message string
+}
+
+// keyRefusalFor is about a right key that does not count for this request.
+func keyRefusalFor(key domain.ServiceKey, r *http.Request, sent sentKey, path string) *keyRefusal {
+	switch {
+	case (sent.inAddress || sent.inCookie) && !key.InAddress:
+		return &keyRefusal{status: http.StatusForbidden, code: "key_in_address", message: "this key may not be sent in the address"}
+	case !KeyCovers(key, requestMethods(r), path):
+		return &keyRefusal{status: http.StatusForbidden, code: "key_scope", message: "this key is not valid for this path or method"}
+	}
+	return nil
 }
 
 // KeyCovers tells whether a key counts for a path and all methods a request may stand for.
