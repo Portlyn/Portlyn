@@ -161,7 +161,7 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		item.DeploymentRevision = existing.DeploymentRevision
 		item.LastDeployedAt = existing.LastDeployedAt
 		item.Enabled = existing.Enabled
-		if err := s.services.Update(r.Context(), item); err != nil {
+		if err := s.services.UpdateWithPeople(r.Context(), item); err != nil {
 			s.internalError(w, err)
 			return
 		}

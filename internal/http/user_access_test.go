@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/proxy"
+	"portlyn/internal/store"
 )
 
 func TestWhyAUserGetsIn(t *testing.T) {
@@ -153,8 +155,82 @@ func TestAskingForAccess(t *testing.T) {
 	if left := waiting(); len(left) != 0 {
 		t.Fatalf("settled requests are still listed: %+v", left)
 	}
-	for i := range 4 {
+	for i := range 5 {
 		ask(addService(t, h.Server, restricted(fmt.Sprintf("App%d", i))), http.StatusOK)
 	}
 	ask(addService(t, h.Server, restricted("One-more")), http.StatusTooManyRequests)
+}
+
+func TestSettledRequestsDoNotCount(t *testing.T) {
+	h := newHub(t)
+	_, login := addUser(t, h.Server, "lena@example.com", domain.RoleViewer)
+	services := make([]domain.Service, 6)
+	for i := range services {
+		services[i] = addService(t, h.Server, restricted(fmt.Sprintf("App%d", i)))
+	}
+	ask := func(service domain.Service, status int) {
+		t.Helper()
+		h.want(status, http.MethodPost, "/me/access-requests", map[string]any{"service_id": service.ID}, login.Token, nil)
+	}
+	for _, service := range services[:5] {
+		ask(service, http.StatusOK)
+	}
+	ask(services[5], http.StatusTooManyRequests)
+	h.want(http.StatusOK, http.MethodPatch, fmt.Sprintf("/services/%d", services[0].ID), map[string]any{"access_policy": map[string]any{"access_mode": "authenticated"}}, h.admin, nil)
+	ask(services[5], http.StatusOK)
+}
+
+func TestSavingAServiceKeepsWhoIsLetIn(t *testing.T) {
+	h := newHub(t)
+	ctx := context.Background()
+	lena, _ := addUser(t, h.Server, "lena@example.com", domain.RoleViewer)
+	service := restricted("Photos")
+	service.AllowedUsers = domain.JSONUintSlice{lena.ID}
+	service = addService(t, h.Server, service)
+
+	old, err := h.services.GetByID(ctx, service.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.want(http.StatusNoContent, http.MethodDelete, fmt.Sprintf("/services/%d/people/%d", service.ID, lena.ID), nil, h.admin, nil)
+	if err := h.services.Update(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	people := func() domain.JSONUintSlice {
+		t.Helper()
+		after, err := h.services.GetByID(ctx, service.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return after.AllowedUsers
+	}
+	if got := people(); len(got) != 0 {
+		t.Fatalf("an older copy lets %v in again", got)
+	}
+	policy := map[string]any{"access_policy": map[string]any{"access_mode": "restricted", "allowed_users": []uint{lena.ID}}}
+	h.want(http.StatusOK, http.MethodPatch, fmt.Sprintf("/services/%d", service.ID), policy, h.admin, nil)
+	if got := people(); !slices.Equal(got, domain.JSONUintSlice{lena.ID}) {
+		t.Fatalf("the choice in the form is lost: %v", got)
+	}
+	h.want(http.StatusOK, http.MethodPatch, fmt.Sprintf("/services/%d", service.ID), map[string]any{"name": "Pictures"}, h.admin, nil)
+	if got := people(); !slices.Equal(got, domain.JSONUintSlice{lena.ID}) {
+		t.Fatalf("a new name takes access away: %v", got)
+	}
+}
+
+func TestTakingAccessAwayTwiceClearsTheRouteAgain(t *testing.T) {
+	h := newHub(t)
+	lena, _ := addUser(t, h.Server, "lena@example.com", domain.RoleViewer)
+	service := addService(t, h.Server, restricted("Photos"))
+	bus := proxy.NewInMemoryConfigBus()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	events := bus.SubscribeRouteChanged(ctx)
+	h.proxy = proxy.NewManager(store.NewRoutingStore(h.db), proxy.NewInMemoryConfigCache(), bus, h.auth, nil, nil, nil, proxy.ManagerOptions{ServiceDeploymentStore: h.services})
+	h.want(http.StatusNoContent, http.MethodDelete, fmt.Sprintf("/services/%d/people/%d", service.ID, lena.ID), nil, h.admin, nil)
+	select {
+	case <-events:
+	case <-time.After(time.Second):
+		t.Fatal("a second try does not reach the other hubs")
+	}
 }

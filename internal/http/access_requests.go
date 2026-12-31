@@ -78,6 +78,11 @@ func (s *Server) handleAskForAccess(w stdhttp.ResponseWriter, r *stdhttp.Request
 	}
 	item, created, err := s.accessRequests.Ask(r.Context(), user.ID, service.ID, time.Now())
 	if errors.Is(err, store.ErrTooManyRequests) {
+		if err = s.dropSettledRequests(r, user, groupIDs); err == nil {
+			item, created, err = s.accessRequests.Ask(r.Context(), user.ID, service.ID, time.Now())
+		}
+	}
+	if errors.Is(err, store.ErrTooManyRequests) {
 		writeError(w, stdhttp.StatusTooManyRequests, "too_many_access_requests", "wait until your other requests are answered")
 		return
 	}
@@ -89,6 +94,31 @@ func (s *Server) handleAskForAccess(w stdhttp.ResponseWriter, r *stdhttp.Request
 		s.logAccessRequest(r, "access_requested", user, service)
 	}
 	writeJSON(w, stdhttp.StatusOK, ownRequest(*item))
+}
+
+// dropSettledRequests removes open requests that no admin sees any more. They
+// would count against the limit forever.
+func (s *Server) dropSettledRequests(r *stdhttp.Request, user *domain.User, groupIDs []uint) error {
+	items, err := s.accessRequests.ListByUser(r.Context(), user.ID, time.Now())
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.RefusedAt != nil {
+			continue
+		}
+		service, err := s.services.GetByID(r.Context(), item.ServiceID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err == nil && !viewerCanAccessService(user, groupIDs, *service) && canBeLetIn(user, *service) {
+			continue
+		}
+		if err := s.accessRequests.Delete(r.Context(), item.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // canBeLetIn is false when naming the user in the service would not be enough.

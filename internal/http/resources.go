@@ -471,7 +471,11 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 
-	if err := s.services.Update(r.Context(), item); err != nil {
+	save := s.services.Update
+	if req.AccessPolicy != nil {
+		save = s.services.UpdateWithPeople
+	}
+	if err := save(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return
 	}

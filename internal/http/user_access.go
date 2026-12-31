@@ -1,12 +1,14 @@
 package http
 
 import (
+	"errors"
 	stdhttp "net/http"
 	"slices"
 	"time"
 
 	"portlyn/internal/domain"
 	"portlyn/internal/proxy"
+	"portlyn/internal/store"
 )
 
 const (
@@ -163,14 +165,16 @@ func (s *Server) loadServicePerson(w stdhttp.ResponseWriter, r *stdhttp.Request)
 
 func (s *Server) setServicePerson(r *stdhttp.Request, item *domain.Service, user *domain.User, allowed bool) error {
 	changed, err := s.services.SetPerson(r.Context(), item.ID, user.ID, allowed)
-	if err != nil || !changed {
+	if err != nil {
 		return err
 	}
-	action := "access_removed"
-	if allowed {
-		action = "access_granted"
+	if changed {
+		action := "access_removed"
+		if allowed {
+			action = "access_granted"
+		}
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), action, "service", &item.ID, map[string]any{"user_id": user.ID, "email": user.Email, "service": item.Name})
 	}
-	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), action, "service", &item.ID, map[string]any{"user_id": user.ID, "email": user.Email, "service": item.Name})
 	return s.proxy.InvalidateHost(r.Context(), domain.ServiceHost(*item))
 }
 
@@ -179,7 +183,7 @@ func (s *Server) setServicePerson(r *stdhttp.Request, item *domain.Service, user
 func (s *Server) knownUsers(r *stdhttp.Request, ids []uint) domain.JSONUintSlice {
 	return slices.DeleteFunc(uniqueIDs(ids), func(id uint) bool {
 		_, err := s.users.GetByID(r.Context(), id)
-		return err != nil
+		return errors.Is(err, store.ErrNotFound)
 	})
 }
 

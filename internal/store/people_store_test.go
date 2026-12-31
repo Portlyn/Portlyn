@@ -129,3 +129,28 @@ func TestAFailedAcceptKeepsTheInvitation(t *testing.T) {
 		t.Fatalf("the link never ends: %v", err)
 	}
 }
+
+func TestPostgresRequestsOfOnePersonStayWithinTheLimit(t *testing.T) {
+	db := newPostgresTestDB(t)
+	dropEverything(t, db)
+	ctx, now := context.Background(), time.Now()
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	user := &domain.User{Email: "lena@example.com", Role: domain.RoleViewer, Active: true}
+	mustCreate(t, db, user)
+	store := NewAccessRequestStore(db)
+	var wait sync.WaitGroup
+	for i := range 40 {
+		wait.Go(func() {
+			if _, _, err := store.Ask(ctx, user.ID, uint(i/2+1), now); err != nil && !errors.Is(err, ErrTooManyRequests) {
+				t.Error(err)
+			}
+		})
+	}
+	wait.Wait()
+	open, err := store.ListOpen(ctx)
+	if err != nil || len(open) != maxOpenAccessRequests {
+		t.Fatalf("%d open requests, %v", len(open), err)
+	}
+}

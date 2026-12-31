@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"portlyn/internal/domain"
 )
@@ -65,7 +66,7 @@ func forgetPerson(tx *gorm.DB, userID uint) error {
 		}
 	}
 	var groups []domain.ServiceGroup
-	if err := tx.Find(&groups).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Find(&groups).Error; err != nil {
 		return err
 	}
 	for _, group := range groups {
@@ -114,6 +115,13 @@ var ErrTooManyRequests = errors.New("too many open requests")
 // Ask files a request. One that is open or was refused lately is returned as it is.
 func (s *AccessRequestStore) Ask(ctx context.Context, userID, serviceID uint, now time.Time) (item *domain.AccessRequest, created bool, err error) {
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Requests of one person wait for each other, otherwise they could pass the limit together.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").Take(&domain.User{}, userID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
 		var known []domain.AccessRequest
 		if err := tx.Where("user_id = ?", userID).Find(&known).Error; err != nil {
 			return err
