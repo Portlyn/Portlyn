@@ -18,6 +18,8 @@ type placeResponse struct {
 	// the hub itself.
 	Network string `json:"network,omitempty"`
 	geoip.Place
+	// Credit names a source whose licence asks for a link next to its data.
+	Credit string `json:"credit,omitempty"`
 }
 
 func (s *Server) handleGeoLookup(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -35,7 +37,11 @@ func (s *Server) handleGeoLookup(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 
 func (s *Server) placeResponse(addr netip.Addr) placeResponse {
 	addr = addr.Unmap().WithZone("")
-	return placeResponse{IP: addr.String(), Network: networkAround(addr), Place: s.geoip.Find(addr)}
+	out := placeResponse{IP: addr.String(), Network: networkAround(addr), Place: s.geoip.Find(addr)}
+	if status := s.countryDatabaseStatus(); status.Source == geoip.SourceFallback || status.OperatorSource == geoip.SourceFallback {
+		out.Credit = geoip.SourceFallback
+	}
+	return out
 }
 
 // networkAround guesses what one household shares: a single public IPv4

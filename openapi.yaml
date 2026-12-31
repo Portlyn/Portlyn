@@ -380,6 +380,7 @@ components:
         country: { type: string, description: ISO 3166 code }
         asn: { type: integer }
         operator: { type: string }
+        credit: { type: string, enum: [db-ip], description: Set while a source is in use whose licence asks for a link }
     CountryDatabase:
       type: object
       description: State on the hub that answers. Each hub keeps its own copy of the files.
