@@ -1,5 +1,5 @@
 import type { Tone } from "@/components/ui/status";
-import { formatRelative, hasDate } from "@/lib/format";
+import { formatDateTime, formatRelative, hasDate } from "@/lib/format";
 import type { SystemOverview } from "@/lib/types";
 
 export interface Problem {
@@ -45,6 +45,13 @@ function accessMistake({ name, reasons }: SystemOverview["warnings"]["risky_serv
   return null;
 }
 
+function sinceText(value: string, now: number) {
+  const date = new Date(value);
+  return date.toDateString() === new Date(now).toDateString()
+    ? date.toLocaleTimeString("de-DE", { timeStyle: "short" })
+    : formatDateTime(value);
+}
+
 function certificateProblems({ warnings }: SystemOverview, now: number): Problem[] {
   const items = new Map([...warnings.expiring_certificates, ...warnings.failed_certificates].map((item) => [item.id, item]));
   return [...items.values()].map((item): Problem => {
@@ -85,10 +92,10 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
         key: `service-${item.name}`,
         tone: item.level === "error" ? "bad" : "warn",
         title: item.reason === "not_deployed" ? `${item.name} is not deployed` : `${item.name} does not answer`,
-        text: serviceReasons[item.reason ?? ""] ?? item.summary,
+        text: hasDate(item.since) ? `Since ${sinceText(item.since, now)}` : (serviceReasons[item.reason ?? ""] ?? item.summary),
         area: "Service",
-        href: "/services",
-        service: item.name
+        href: item.service_id ? `/services/detail?id=${item.service_id}` : "/services",
+        service: item.service_id ?? item.name
       })
     );
   const cluster = health.cluster

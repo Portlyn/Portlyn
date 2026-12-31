@@ -70,7 +70,7 @@ export const sections: Section[] = [
     pages: [
       { label: "Settings", href: "/settings" },
       { label: "API tokens", href: "/api-tokens" },
-      { label: "Webhooks", href: "/audit-webhooks" },
+      { label: "Alerts", href: "/audit-webhooks" },
       { label: "System", href: "/system" }
     ],
     roles: ["admin"]

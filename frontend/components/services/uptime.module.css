@@ -1,0 +1,42 @@
+.chart {
+  padding: 4px 16px 14px;
+}
+
+.days {
+  display: flex;
+  gap: 3px;
+  height: 32px;
+}
+
+.days > span {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.days > .known {
+  background: color-mix(in srgb, var(--off) 65%, transparent);
+}
+
+.days > span:hover {
+  filter: brightness(1.2);
+}
+
+.days > span > span {
+  background: var(--bad);
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 7px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}

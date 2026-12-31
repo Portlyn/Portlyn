@@ -15,6 +15,7 @@ import { serviceState } from "@/components/services/service-state";
 import { ServiceTitle } from "@/components/services/service-title";
 import { ShareDialog } from "@/components/services/share-dialog";
 import { TargetPanel } from "@/components/services/target-panel";
+import { UptimePanel } from "@/components/services/uptime-panel";
 import { Crumbs } from "@/components/shell/crumbs";
 import { ConfirmDialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
 import { LoadingPage } from "@/components/ui/empty";
@@ -136,6 +137,7 @@ function ServiceDetail({ id }: { id: number }) {
         />
         <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={() => layer.show("access")} />
         <RulesPanel rules={item.access_rules ?? []} onEdit={() => layer.show("rules")} />
+        <UptimePanel serviceID={item.id} />
         <RecentRequests serviceID={item.id} />
       </Columns>
 

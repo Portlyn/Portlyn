@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { chooseEvents, DEFAULT_EVENTS, eventLabels, formatLabels, parseURL } from "@/components/audit-webhooks/webhooks";
+import { eventLabels, eventsOf, formatLabels, parseURL, type Topic, topicLabels, topicOf } from "@/components/audit-webhooks/webhooks";
 import { Form, Switch, TextField } from "@/components/ui/field";
 import { MultiSelect, Select } from "@/components/ui/select";
 import type { AuditWebhook } from "@/lib/types";
@@ -27,24 +27,26 @@ export function WebhookForm({
     name: item?.name ?? "",
     url: item?.url ?? "",
     format: item?.format ?? "generic",
-    event_types: item ? (item.event_types ?? []) : ["*"],
+    event_types: item ? (item.event_types ?? []) : eventsOf("outages", []),
     active: item?.active ?? true
   }));
+  const [topic, setTopic] = useState<Topic>(() => topicOf(draft.event_types));
   const [checked, setChecked] = useState(false);
   const update = (next: Partial<WebhookPayload>) => setDraft((current) => ({ ...current, ...next }));
 
   const events = [...new Set([...Object.keys(eventLabels), ...draft.event_types])];
   const errors = {
     name: draft.name.trim().length < 2 ? "At least 2 characters" : null,
-    url: isWebURL(draft.url.trim()) ? null : "An address that starts with https://"
+    url: isWebURL(draft.url.trim()) ? null : "An address that starts with https://",
+    events: topic === "own" && draft.event_types.length === 0 ? "Choose at least one" : null
   };
 
   const submit = () => {
-    if (errors.name || errors.url) {
+    if (errors.name || errors.url || errors.events) {
       setChecked(true);
       return;
     }
-    onSubmit({ ...draft, name: draft.name.trim(), url: draft.url.trim() });
+    onSubmit({ ...draft, event_types: eventsOf(topic, draft.event_types), name: draft.name.trim(), url: draft.url.trim() });
   };
 
   return (
@@ -66,13 +68,25 @@ export function WebhookForm({
         onChange={(format) => update({ format: format as AuditWebhook["format"] })}
         options={Object.entries(formatLabels).map(([value, label]) => ({ value, label }))}
       />
-      <MultiSelect
-        label="Events"
-        placeholder={DEFAULT_EVENTS}
-        values={draft.event_types}
-        onChange={(next) => update({ event_types: chooseEvents(draft.event_types, next) })}
-        options={events.map((value) => ({ value, label: eventLabels[value] ?? value }))}
+      <Select
+        label="About"
+        value={topic}
+        onChange={(next) => {
+          setTopic(next as Topic);
+          if (next === "own") update({ event_types: draft.event_types.filter((event) => event !== "*") });
+        }}
+        options={Object.entries(topicLabels).map(([value, label]) => ({ value, label }))}
       />
+      {topic === "own" ? (
+        <MultiSelect
+          label="Events"
+          placeholder="Choose"
+          values={draft.event_types}
+          onChange={(event_types) => update({ event_types })}
+          options={events.map((value) => ({ value, label: eventLabels[value] ?? value }))}
+          error={checked && errors.events}
+        />
+      ) : null}
       {item ? <Switch label="Active" checked={draft.active} onChange={(active) => update({ active })} /> : null}
     </Form>
   );

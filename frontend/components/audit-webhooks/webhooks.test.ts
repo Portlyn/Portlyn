@@ -1,18 +1,26 @@
 import { describe, expect, it } from "vitest";
 
-import { chooseEvents, eventSummary } from "@/components/audit-webhooks/webhooks";
+import { eventLabels, eventsOf, eventSummary, topicOf } from "@/components/audit-webhooks/webhooks";
 
-describe("webhook events", () => {
-  it("keeps all events and single events apart", () => {
-    expect(chooseEvents(["*"], ["*", "create"])).toEqual(["create"]);
-    expect(chooseEvents(["create", "delete"], ["create", "delete", "*"])).toEqual(["*"]);
-    expect(chooseEvents(["create"], [])).toEqual([]);
+describe("webhook topics", () => {
+  it("reads and writes the same topic", () => {
+    for (const topic of ["outages", "usual", "all"] as const) {
+      expect(topicOf(eventsOf(topic, []))).toBe(topic);
+    }
+    expect(topicOf(["login_failed"])).toBe("own");
+    expect(eventsOf("own", ["login_failed"])).toEqual(["login_failed"]);
+  });
+
+  it("counts only outages as outages", () => {
+    expect(eventsOf("outages", [])).toContain("service_down");
+    expect(eventsOf("outages", []).map((event) => eventLabels[event])).not.toContain(undefined);
+    expect(eventsOf("outages", [])).not.toContain("login_succeeded");
   });
 
   it("sums up long lists", () => {
-    expect(eventSummary(["*"])).toBe("All events");
-    expect(eventSummary(["login_failed", "something_new"])).toBe("Failed login, something_new");
+    expect(eventSummary(["*"])).toBe("Everything");
+    expect(eventSummary(["login_failed", "something_new"])).toBe("Failed sign-in, something_new");
     expect(eventSummary(["create", "update", "delete"])).toBe("3 events");
-    expect(eventSummary([])).toBe("Logins, changes and alerts");
+    expect(eventSummary([])).toBe("Outages, sign-ins and changes");
   });
 });

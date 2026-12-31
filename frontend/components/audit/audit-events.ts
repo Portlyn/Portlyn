@@ -26,6 +26,7 @@ export const resources: Record<string, Resource> = {
   user_credential: { label: "passkey" },
   api_token: { label: "API token", list: "/api-tokens" },
   audit_webhook: { label: "webhook", list: "/audit-webhooks" },
+  update: { label: "update", list: "/system" },
   app_settings: { label: "settings", list: "/settings" },
   network_settings: { label: "network protection", list: "/settings?area=network" },
   tunnel_settings: { label: "tunnel settings", list: "/settings?area=tunnel" },
@@ -79,6 +80,13 @@ const events: Record<string, string> = {
   tunnel_self_bootstrap: "Node set up its tunnel",
   tunnel_revoke: "Revoked tunnel",
   certificate_status_changed: "Certificate status changed",
+  certificate_failed: "Certificate not renewed",
+  certificate_recovered: "Certificate valid again",
+  service_down: "Service stopped answering",
+  service_up: "Service answers again",
+  node_down: "Node went offline",
+  node_up: "Node is back",
+  update_available: "New version available",
   import_pem: "Imported certificate"
 };
 

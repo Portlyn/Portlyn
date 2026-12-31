@@ -395,6 +395,7 @@ export interface Service {
   service_status?: string;
   service_status_error?: string;
   service_status_checked_at?: string;
+  service_status_since?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -537,7 +538,16 @@ export interface SystemOverview {
   health: {
     livez: { name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string };
     readyz: Array<{ name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string }>;
-    services: Array<{ name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string }>;
+    services: Array<{
+      name: string;
+      scope: string;
+      level: string;
+      summary: string;
+      reason?: string;
+      checked_at: string;
+      since?: string;
+      service_id?: number;
+    }>;
     cluster: Array<{ name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string }>;
   };
 }
