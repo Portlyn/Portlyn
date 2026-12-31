@@ -12,13 +12,17 @@ import (
 
 // myApp is a service on somebody's start page.
 type myApp struct {
-	ID       uint       `json:"id"`
-	Name     string     `json:"name"`
-	Kind     string     `json:"kind"`
-	Host     string     `json:"host"`
-	Path     string     `json:"path"`
-	Section  string     `json:"section,omitempty"`
-	Down     bool       `json:"down"`
+	ID      uint   `json:"id"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Host    string `json:"host"`
+	Path    string `json:"path"`
+	Section string `json:"section,omitempty"`
+	Down    bool   `json:"down"`
+	// Asleep is a machine that wakes up when somebody opens the app.
+	Asleep bool `json:"asleep"`
+	// Needs is what the visitor lacks before the app opens.
+	Needs    string     `json:"needs,omitempty"`
 	Pinned   bool       `json:"pinned"`
 	OpenedAt *time.Time `json:"opened_at,omitempty"`
 }
@@ -38,6 +42,7 @@ func (s *Server) handleMyApps(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		s.internalError(w, err)
 		return
 	}
+	atDevice := s.atDevice(r)
 	health := s.lastServicesHealth(r.Context(), services)
 	apps := make([]myApp, 0, len(services))
 	for _, item := range services {
@@ -45,6 +50,7 @@ func (s *Server) handleMyApps(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		apps = append(apps, myApp{
 			ID: item.ID, Name: item.Name, Kind: item.Kind(), Host: domain.ServiceHost(item), Path: item.Path, Section: sectionName(item),
 			Down: health[item.ID].Status == "unhealthy", Pinned: shortcut.Pinned, OpenedAt: shortcut.OpenedAt,
+			Asleep: health[item.ID].Status == healthAsleep, Needs: s.appNeeds(item, atDevice),
 		})
 	}
 	slices.SortStableFunc(apps, func(a, b myApp) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
@@ -53,6 +59,25 @@ func (s *Server) handleMyApps(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 
 func (s *Server) openableApp(user *domain.User, groupIDs, providers []uint, item domain.Service) bool {
 	return item.Enabled && !strings.HasPrefix(domain.ServiceHost(item), "*") && s.canOpenNow(user, groupIDs, providers, item)
+}
+
+func (s *Server) atDevice(r *stdhttp.Request) bool {
+	addr, known := s.knownClient(r)
+	return known && s.deviceAt(r.Context(), addr.Unmap()) != nil
+}
+
+// appNeeds cannot see whether the browser has a certificate, it is only asked
+// for on the address of the app.
+func (s *Server) appNeeds(item domain.Service, atDevice bool) string {
+	if item.DevicesOnly && !atDevice {
+		return "device"
+	}
+	terms, _ := s.termsNow(item)
+	switch terms.CertificateDemand() {
+	case domain.ClientCertRequired, domain.ClientCertOnly:
+		return "certificate"
+	}
+	return ""
 }
 
 func sectionName(item domain.Service) string {
