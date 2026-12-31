@@ -369,7 +369,7 @@ func main() {
 			TrustedProxyCIDRs:           cfg.TrustedProxyCIDRs,
 			BootstrapAdminEnabled:       cfg.BootstrapAdminEnabled,
 			BootstrapAdminAllowRemote:   cfg.BootstrapAdminAllowRemote,
-			AdminAPITargetURL:           "http://127.0.0.1:8080",
+			AdminAPITargetURL:           ownAPIURL(cfg.HTTPAddr),
 			EmbeddedAdminUI:             embeddedFrontendHandler(),
 			EmbeddedAdminUIScriptHashes: embeddedScriptHashes(),
 			TunnelDialer:                tunnelServer,
@@ -663,4 +663,16 @@ func hostnameFromURL(raw string) string {
 		}
 	}
 	return ""
+}
+
+// ownAPIURL turns the listen address into one that this process can call.
+func ownAPIURL(listen string) string {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(listen))
+	if err != nil {
+		return "http://127.0.0.1:8080"
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }

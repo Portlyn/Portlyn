@@ -152,6 +152,17 @@ type ServiceDeploymentStore interface {
 	Update(ctx context.Context, item *domain.Service) error
 }
 
+// ownAPITransport reaches the API of this process. The limits for services do
+// not fit it: it is always local, and a certificate request takes a while.
+func ownAPITransport() *http.Transport {
+	return &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       90 * time.Second,
+		ResponseHeaderTimeout: 5 * time.Minute,
+	}
+}
+
 func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, authService *auth.Service, auditLogger *audit.Logger, logger *slog.Logger, metrics *observability.Metrics, options ManagerOptions) *Manager {
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
@@ -188,7 +199,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 	var adminAPIHandler http.Handler
 	if strings.TrimSpace(options.AdminAPITargetURL) != "" {
 		if target, err := url.Parse(strings.TrimSpace(options.AdminAPITargetURL)); err == nil {
-			adminAPIHandler = reverseProxyForTarget(target, transport, "/", directProto, nil, false)
+			adminAPIHandler = reverseProxyForTarget(target, ownAPITransport(), "/", directProto, nil, false)
 		}
 	}
 
