@@ -473,6 +473,13 @@ type Service struct {
 	ServiceGroups        []ServiceGroup   `gorm:"many2many:service_group_memberships" json:"service_groups,omitempty"`
 	CreatedAt            time.Time        `json:"created_at"`
 	UpdatedAt            time.Time        `json:"updated_at"`
+
+	Targets        []ServiceTarget `gorm:"-" json:"targets,omitempty"`
+	SpreadTargets  bool            `gorm:"not null;default:false" json:"spread_targets"`
+	HealthPath     string          `gorm:"size:255;not null;default:''" json:"health_path"`
+	HealthStatus   int             `gorm:"not null;default:0" json:"health_status"`
+	HealthInterval int             `gorm:"not null;default:0" json:"health_interval"`
+	tunnelPort     int
 }
 
 type LoginToken struct {

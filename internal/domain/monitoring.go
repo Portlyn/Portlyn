@@ -4,6 +4,7 @@ import "time"
 
 const (
 	MonitorKindService     = "service"
+	MonitorKindTarget      = "target"
 	MonitorKindNode        = "node"
 	MonitorKindCertificate = "certificate"
 	MonitorKindUpdate      = "update"

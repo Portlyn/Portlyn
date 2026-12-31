@@ -37,6 +37,9 @@ func (s *SQLRoutingStore) GetRoutesForHost(ctx context.Context, host string) ([]
 	if err != nil {
 		return nil, err
 	}
+	if err := loadTargets(s.db.WithContext(ctx), services); err != nil {
+		return nil, err
+	}
 	return filterRoutesByHost(s.toRouteConfigs(services), host), nil
 }
 
