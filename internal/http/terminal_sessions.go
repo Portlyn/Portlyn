@@ -93,7 +93,7 @@ func (s *Server) terminalHealth(ctx context.Context, item domain.Service, checke
 	if item.Kind() != domain.ServiceKindSSH || gateway == nil {
 		return serviceHealthInfo{Status: "pending", Reason: healthNotChecked, CheckedAt: checkedAt}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, targetTimeout)
 	defer cancel()
 	started := time.Now()
 	if err := gateway.Probe(ctx, item); err != nil {
