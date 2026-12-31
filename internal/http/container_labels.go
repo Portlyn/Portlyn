@@ -97,7 +97,7 @@ func readContainerLabels(container domain.Container, domains []domain.Domain, ow
 	}
 	out.port = port.ContainerPort
 	out.targetURL = scheme + "://" + net.JoinHostPort(port.Host, strconv.Itoa(port.Port))
-	return out, validateServiceTargetURL(out.targetURL)
+	return out, nil
 }
 
 func (l *labelledService) readHost(host string, domains []domain.Domain) error {

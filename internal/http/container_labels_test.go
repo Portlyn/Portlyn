@@ -35,7 +35,6 @@ func TestContainerLabels(t *testing.T) {
 		{"bad port", map[string]string{"host": "a.example.com", "port": "http"}, one, "not a port number", labelledService{}},
 		{"unpublished port", map[string]string{"host": "a.example.com", "port": "81"}, one, "cannot be reached", labelledService{}},
 		{"cut off value", map[string]string{"host": strings.Repeat("a", 256)}, one, "too long", labelledService{}},
-		{"metadata address", map[string]string{"host": "a.example.com"}, []domain.ContainerPort{tcpPort("169.254.169.254", 80, 80)}, "blocked", labelledService{}},
 	}
 	for _, c := range cases {
 		labels := map[string]string{"enable": "true"}

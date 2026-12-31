@@ -304,6 +304,9 @@ func (s *Server) handleAllowContainerLabels(w stdhttp.ResponseWriter, r *stdhttp
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "container_labels", "node", req.NodeID, map[string]any{"allowed": req.Allowed})
 	server, known := s.containers.get(nodeID)
+	if !known {
+		server = containerServer{}
+	}
 	apply := !req.Allowed || (known && server.failure == "")
 	if apply && nodeID == 0 && req.Allowed {
 		leads, err := s.leadsContainers(r.Context())

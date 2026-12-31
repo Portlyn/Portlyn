@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"portlyn/internal/domain"
@@ -19,11 +20,14 @@ const (
 	containerGoneAfter = 10 * time.Minute
 	// containerSeenEvery keeps a steady container from writing with every report.
 	containerSeenEvery = 2 * time.Minute
+	containerSyncLimit = time.Minute
+	maxProblem         = 255
 
 	problemLabelsOff  = "Labels are not allowed on this server."
 	problemNoLabel    = "The container has no label portlyn.enable any more."
 	problemGone       = "The container is gone."
 	problemTaken      = "The container is gone and another one has its address now."
+	problemNotSaved   = "its service could not be saved"
 	problemHostInUse  = "%s is already used by the service %s"
 	labelAuditTrigger = "container"
 )
@@ -44,6 +48,10 @@ type containerSync struct {
 func (s *Server) syncContainers(ctx context.Context, nodeID uint, running []domain.Container) (map[string]string, bool, error) {
 	s.containers.sync.Lock()
 	defer s.containers.sync.Unlock()
+	// A service that is saved but not deployed would stay open, so a report that
+	// is cut off is still carried out.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), containerSyncLimit)
+	defer cancel()
 
 	links, err := s.containers.store.LinksOn(ctx, nodeID)
 	if err != nil {
@@ -87,7 +95,7 @@ func (s *Server) syncContainers(ctx context.Context, nodeID uint, running []doma
 			err = run.follow(ctx, link, service, running)
 		}
 		if err != nil {
-			return nil, run.changed, err
+			run.failed(link.Name, err)
 		}
 	}
 
@@ -98,10 +106,16 @@ func (s *Server) syncContainers(ctx context.Context, nodeID uint, running []doma
 	slices.Sort(names)
 	for _, name := range names {
 		if err := run.label(ctx, wanting[name], domains); err != nil {
-			return nil, run.changed, fmt.Errorf("container %s: %w", name, err)
+			run.failed(name, err)
 		}
 	}
 	return run.problems, run.changed, nil
+}
+
+// failed keeps the trouble of one container away from the others.
+func (c *containerSync) failed(container string, err error) {
+	c.problems[container] = problemNotSaved
+	c.s.logger.Error("service of a container could not be saved", "node_id", c.nodeID, "container", container, "error", err)
 }
 
 func (c *containerSync) service(id uint) *domain.Service {
@@ -143,6 +157,7 @@ func (c *containerSync) follow(ctx context.Context, link *domain.ServiceContaine
 		if link.Paused && !service.Enabled {
 			columns["enabled"] = true
 		}
+		settled := len(columns) == 0 && !link.Paused && link.Problem == ""
 		target, err := url.Parse(link.TargetURL)
 		if err != nil {
 			return nil
@@ -150,8 +165,10 @@ func (c *containerSync) follow(ctx context.Context, link *domain.ServiceContaine
 		if !leadsTo(link.TargetURL, port) {
 			target.Host = net.JoinHostPort(port.Host, strconv.Itoa(port.Port))
 			columns["target_url"] = target.String()
-		}
-		if len(columns) == 0 || validateServiceTargetURL(target.String()) != nil {
+			if validateServiceTargetURL(target.String()) != nil {
+				return nil
+			}
+		} else if settled {
 			return nil
 		}
 		link.TargetURL, link.Paused, link.Problem, link.SeenAt = target.String(), false, "", time.Now().UTC()
@@ -188,6 +205,7 @@ func (c *containerSync) withoutLabel(ctx context.Context, link *domain.ServiceCo
 }
 
 func (c *containerSync) pause(ctx context.Context, link *domain.ServiceContainer, service *domain.Service, problem string) error {
+	problem = shortProblem(problem)
 	if !service.Enabled && link.Problem == problem {
 		return nil
 	}
@@ -199,6 +217,11 @@ func (c *containerSync) pause(ctx context.Context, link *domain.ServiceContainer
 	return c.apply(ctx, link, service, map[string]any{"enabled": false})
 }
 
+func shortProblem(problem string) string {
+	runes := []rune(strings.ReplaceAll(problem, "\x00", ""))
+	return string(runes[:min(len(runes), maxProblem)])
+}
+
 // label creates or updates the service a container asks for. What is wrong with
 // the labels closes the service, because the access they meant is not known.
 func (c *containerSync) label(ctx context.Context, container domain.Container, domains []domain.Domain) error {
@@ -207,6 +230,9 @@ func (c *containerSync) label(ctx context.Context, container domain.Container, d
 	var service *domain.Service
 	if link != nil {
 		service = c.service(link.ServiceID)
+	}
+	if err == nil && (link == nil || link.TargetURL != wish.targetURL) {
+		err = validateServiceTargetURL(wish.targetURL)
 	}
 	if err == nil {
 		if other := c.holderOf(wish, service); other != nil {
@@ -257,8 +283,8 @@ func (c *containerSync) holderOf(wish labelledService, own *domain.Service) *dom
 // abandoned finds the link of a service made by labels whose container went
 // away. A container with a new name and the same host takes it over.
 func (c *containerSync) abandoned(serviceID uint) *domain.ServiceContainer {
-	for name, link := range c.labelled {
-		if _, active := c.wanting[name]; link.ServiceID == serviceID && !active {
+	for _, link := range c.labelled {
+		if _, active := c.wanting[link.Name]; link.ServiceID == serviceID && !active {
 			return link
 		}
 	}
