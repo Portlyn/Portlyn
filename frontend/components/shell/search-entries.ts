@@ -1,5 +1,5 @@
 import { areaHref, areas } from "@/components/settings/areas";
-import { sectionsFor } from "@/lib/navigation";
+import { sections } from "@/lib/navigation";
 import { formatPortRange } from "@/lib/port-forwards";
 import { serviceHostname } from "@/lib/service-host";
 import type { Domain, Group, MeshClient, Node, PortForward, Service, User } from "@/lib/types";
@@ -39,7 +39,7 @@ const otherWords: Record<string, string> = {
 };
 
 export function pageEntries(): EntryGroup {
-  const pages = sectionsFor("admin").flatMap((section) =>
+  const pages = sections.flatMap((section) =>
     section.pages.map((page) => ({ label: page.label, sub: page.label === section.label ? undefined : section.label, href: page.href }))
   );
   const settings = areas.map((area) => ({ label: area.label, sub: "Settings", href: areaHref(area.value) }));

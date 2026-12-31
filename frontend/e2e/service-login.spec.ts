@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { expect, test, type APIRequestContext, type BrowserContext } from "@playwright/test";
+import { type APIRequestContext, type BrowserContext, expect, test } from "@playwright/test";
 
 import { ADMIN_EMAIL, ADMIN_PASSWORD, fillLoginForm, liveOnly, liveReason, signInExpectingSuccess } from "./helpers";
 
@@ -121,12 +121,12 @@ test.describe("signing in for a service", () => {
     await page.goto("/login");
     await api(context, "POST", "/auth/login", { email: VIEWER, password: "InitialPassword!2026" });
     await api(context, "POST", "/me/account-setup", { email: VIEWER, password: ADMIN_PASSWORD });
-    await page.goto("/services");
+    await page.goto("/");
     await expect(page.getByRole("heading", { name: "Your apps" })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(`wiki.${DOMAIN}`)).toBeVisible();
     for (const name of ["Site", "Wiki"]) {
       const opened = page.waitForEvent("popup");
-      await page.getByRole("link", { name, exact: true }).click();
+      await page.getByRole("link", { name: `${name} ${name.toLowerCase()}.${DOMAIN}` }).click();
       const tab = await opened;
       await expect(tab.getByRole("heading", { name: /^GET \// })).toBeVisible({ timeout: 15_000 });
       expect(new URL(tab.url()).host).toBe(`${name.toLowerCase()}.${DOMAIN}:${port}`);

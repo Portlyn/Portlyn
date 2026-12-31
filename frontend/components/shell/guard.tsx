@@ -6,9 +6,9 @@ import { type ReactNode, useEffect } from "react";
 import { useAuth } from "@/components/providers";
 import { Shell } from "@/components/shell/shell";
 import { LoadingPage } from "@/components/ui/empty";
-import { normalizePath } from "@/lib/navigation";
+import { homeFor, normalizePath } from "@/lib/navigation";
 
-const VIEWER_PATHS = ["/services", "/security"];
+const VIEWER_PATHS = ["/apps", "/security"];
 
 /** Sends visitors to the login and keeps viewers out of the admin pages. */
 export function DashboardGuard({ children }: { children: ReactNode }) {
@@ -22,7 +22,7 @@ export function DashboardGuard({ children }: { children: ReactNode }) {
     if (!isAuthenticated) {
       router.replace(`/login?next=${encodeURIComponent(`${pathname}${window.location.search}`)}`);
     } else if (!allowed) {
-      router.replace("/services");
+      router.replace(homeFor("viewer"));
     }
   }, [allowed, isAuthenticated, isLoading, pathname, router]);
 

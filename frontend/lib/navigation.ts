@@ -5,13 +5,12 @@ export interface Section {
   icon: "overview" | "services" | "domains" | "network" | "access" | "logs" | "settings";
   /** The first page is where the main navigation leads. */
   pages: Array<{ label: string; href: string }>;
-  roles: UserRole[];
   /** Shown in the bar at the bottom of a phone, the rest is under "More". */
   phone?: boolean;
 }
 
 export const sections: Section[] = [
-  { label: "Overview", icon: "overview", pages: [{ label: "Overview", href: "/overview" }], roles: ["admin"], phone: true },
+  { label: "Overview", icon: "overview", pages: [{ label: "Overview", href: "/overview" }], phone: true },
   {
     label: "Services",
     icon: "services",
@@ -21,7 +20,6 @@ export const sections: Section[] = [
       { label: "Groups", href: "/service-groups" },
       { label: "Exposure", href: "/exposure" }
     ],
-    roles: ["admin", "viewer"],
     phone: true
   },
   {
@@ -32,7 +30,6 @@ export const sections: Section[] = [
       { label: "Certificates", href: "/certificates" },
       { label: "DNS providers", href: "/dns-providers" }
     ],
-    roles: ["admin"],
     phone: true
   },
   {
@@ -41,8 +38,7 @@ export const sections: Section[] = [
     pages: [
       { label: "Nodes", href: "/nodes" },
       { label: "Devices", href: "/clients" }
-    ],
-    roles: ["admin"]
+    ]
   },
   {
     label: "Access",
@@ -51,8 +47,7 @@ export const sections: Section[] = [
       { label: "Users", href: "/users" },
       { label: "Groups", href: "/groups" },
       { label: "Tester", href: "/access-tester" }
-    ],
-    roles: ["admin"]
+    ]
   },
   {
     label: "Logs",
@@ -61,7 +56,6 @@ export const sections: Section[] = [
       { label: "Requests", href: "/access-log" },
       { label: "Audit", href: "/audit-logs" }
     ],
-    roles: ["admin"],
     phone: true
   },
   {
@@ -72,17 +66,12 @@ export const sections: Section[] = [
       { label: "API tokens", href: "/api-tokens" },
       { label: "Alerts", href: "/audit-webhooks" },
       { label: "System", href: "/system" }
-    ],
-    roles: ["admin"]
+    ]
   }
 ];
 
 export function normalizePath(pathname: string) {
   return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-}
-
-export function sectionsFor(role: UserRole) {
-  return sections.filter((section) => section.roles.includes(role));
 }
 
 export function sectionOf(pathname: string) {
@@ -91,5 +80,5 @@ export function sectionOf(pathname: string) {
 }
 
 export function homeFor(role: UserRole) {
-  return role === "admin" ? "/overview" : "/services";
+  return role === "admin" ? "/overview" : "/apps";
 }

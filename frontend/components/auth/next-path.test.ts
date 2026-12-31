@@ -11,7 +11,7 @@ describe("next path after signing in", () => {
   it("falls back to the start page of the role", () => {
     for (const next of [null, undefined, "", " ", "/"]) {
       expect(landingPath(next, "admin")).toBe("/overview");
-      expect(landingPath(next, "viewer")).toBe("/services");
+      expect(landingPath(next, "viewer")).toBe("/apps");
     }
   });
 

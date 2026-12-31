@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { homeFor, sectionOf, sections, sectionsFor } from "@/lib/navigation";
+import { homeFor, sectionOf, sections } from "@/lib/navigation";
 
 describe("navigation", () => {
   it("finds the section of nested and slashed paths", () => {
@@ -15,9 +15,8 @@ describe("navigation", () => {
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 
-  it("limits viewers to services", () => {
-    expect(sectionsFor("viewer").map((section) => section.label)).toEqual(["Services"]);
-    expect(homeFor("viewer")).toBe("/services");
+  it("starts where people work", () => {
+    expect(homeFor("viewer")).toBe("/apps");
     expect(homeFor("admin")).toBe("/overview");
   });
 

@@ -4,6 +4,7 @@ import {
   IconDots,
   IconDownload,
   IconHome,
+  IconLayoutGrid,
   IconList,
   IconLogout,
   IconMoon,
@@ -20,11 +21,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from "react";
 
+import { PlainShell } from "@/components/shell/plain-shell";
 import { Search, useSearchShortcut } from "@/components/shell/search";
 import { UpdateNotice, useUpdateStatus } from "@/components/shell/update-notice";
 import { Button } from "@/components/ui/button";
 import { Menu, type MenuEntry } from "@/components/ui/menu";
-import { homeFor, normalizePath, type Section, sectionOf, sectionsFor } from "@/lib/navigation";
+import { homeFor, normalizePath, type Section, sectionOf, sections } from "@/lib/navigation";
 import { applyTheme, readTheme, type ThemeChoice } from "@/lib/theme";
 import type { User } from "@/lib/types";
 import styles from "./shell.module.css";
@@ -39,11 +41,12 @@ const icons: Record<Section["icon"], ReactElement> = {
   settings: <IconSettings />
 };
 
-function useAccountMenu(logout: () => void): MenuEntry[] {
+function useAccountMenu(logout: () => void, isAdmin: boolean): MenuEntry[] {
   const [theme, setTheme] = useState<ThemeChoice>("dark");
   useEffect(() => setTheme(readTheme()), []);
   const next = theme === "light" ? "dark" : "light";
   return [
+    isAdmin && { label: "Your apps", icon: <IconLayoutGrid />, href: "/apps" },
     { label: "Account and security", icon: <IconShieldLock />, href: "/security" },
     {
       label: next === "light" ? "Light theme" : "Dark theme",
@@ -66,15 +69,14 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
   const pathname = usePathname();
   const path = normalizePath(pathname);
   const current = sectionOf(pathname);
-  const available = sectionsFor(user.role);
-  const account = useAccountMenu(logout);
+  const isAdmin = user.role === "admin";
+  const account = useAccountMenu(logout, isAdmin);
   const update = useUpdateStatus();
   const [updateOpen, setUpdateOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const search = useCallback(() => setSearching(true), []);
-  const isAdmin = user.role === "admin";
   useSearchShortcut(search, isAdmin);
-  const tabs = current && isAdmin && current.pages.some((page) => page.href === path) ? current.pages : [];
+  const tabs = current?.pages.some((page) => page.href === path) ? current.pages : [];
 
   const link = (section: Section) => (
     <Link key={section.label} href={section.pages[0].href} aria-current={section === current ? "page" : undefined} title={section.label}>
@@ -83,14 +85,34 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
     </Link>
   );
   const more: MenuEntry[] = [
-    isAdmin && { label: "Search", icon: <IconSearch />, onSelect: search },
-    ...available
+    { label: "Search", icon: <IconSearch />, onSelect: search },
+    ...sections
       .filter((section) => !section.phone)
       .map((section) => ({ label: section.label, icon: icons[section.icon], href: section.pages[0].href })),
     update && { label: `Update to ${update.latest_version}`, icon: <IconDownload />, onSelect: () => setUpdateOpen(true) },
     "line",
     ...account
   ];
+
+  const accountMenu = (side: "top" | "bottom") => (
+    <Menu
+      side={side}
+      trigger={
+        <button type="button" className={styles.user} aria-label="Account">
+          <span className={styles.avatar}>{initials(user)}</span>
+          <span>
+            <span>{user.display_name || user.email}</span>
+            <small>{isAdmin ? "Admin" : "Viewer"}</small>
+          </span>
+        </button>
+      }
+      entries={account}
+    />
+  );
+
+  if (!isAdmin) {
+    return <PlainShell account={accountMenu("bottom")}>{children}</PlainShell>;
+  }
 
   return (
     <div className={styles.shell}>
@@ -99,15 +121,13 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
           <img src="/logo.svg" alt="" />
           <span>Portlyn</span>
         </Link>
-        {isAdmin ? (
-          <button type="button" className={styles.search} onClick={search} title="Search">
-            <IconSearch />
-            <span>Search</span>
-            <kbd>/</kbd>
-          </button>
-        ) : null}
+        <button type="button" className={styles.search} onClick={search} title="Search">
+          <IconSearch />
+          <span>Search</span>
+          <kbd>/</kbd>
+        </button>
         <nav className={styles.nav} aria-label="Main">
-          {available.map(link)}
+          {sections.map(link)}
         </nav>
         <div className={styles.bottom}>
           {update ? (
@@ -116,19 +136,7 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
               <span>Update</span>
             </Button>
           ) : null}
-          <Menu
-            side="top"
-            trigger={
-              <button type="button" className={styles.user} aria-label="Account">
-                <span className={styles.avatar}>{initials(user)}</span>
-                <span>
-                  <span>{user.display_name || user.email}</span>
-                  <small>{isAdmin ? "Admin" : "Viewer"}</small>
-                </span>
-              </button>
-            }
-            entries={account}
-          />
+          {accountMenu("top")}
         </div>
       </aside>
 
@@ -148,7 +156,7 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
       </main>
 
       <nav className={styles.phone} aria-label="Main">
-        {available.filter((section) => section.phone).map(link)}
+        {sections.filter((section) => section.phone).map(link)}
         <Menu
           side="top"
           trigger={
@@ -161,7 +169,7 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
         />
       </nav>
 
-      {isAdmin ? <Search open={searching} onClose={() => setSearching(false)} /> : null}
+      <Search open={searching} onClose={() => setSearching(false)} />
       {update ? <UpdateNotice status={update} open={updateOpen} onClose={() => setUpdateOpen(false)} /> : null}
     </div>
   );
