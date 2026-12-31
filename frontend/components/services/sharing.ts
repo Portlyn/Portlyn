@@ -119,7 +119,7 @@ export function visitorPlace(visit: Pick<Visit, "user_agent" | "remote_addr" | "
 /** What happens beyond the end of the visit itself. */
 export function endVisitText(visit: Visit, links: SharedLink[]) {
   if (visit.own) return "You are signed out here too.";
-  if (visit.method === "account") return `${visit.email} is signed out in this browser, on all services.`;
+  if (visit.method === "account") return `${visit.email} is signed out in that browser, on all services.`;
   if (visit.method === "pin") return "The PIN still works.";
   if (visit.method === "email_code") return "A new code lets them in again.";
   const link = links.find((item) => item.id === visit.link_id);

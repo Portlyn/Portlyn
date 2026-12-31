@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 
-import { plural } from "@/components/domains/plural";
 import { Button } from "@/components/ui/button";
 import { Dialog, DrawerButtons } from "@/components/ui/dialog";
 import { FieldRow, Form, TextField } from "@/components/ui/field";
@@ -28,7 +27,7 @@ const peopleLabels: Array<{ value: People; label: string }> = [
 ];
 
 function terms(link: SharedLink) {
-  const who = link.max_uses === 0 ? "Anyone with the link" : link.max_uses === 1 ? "One person" : plural(link.max_uses, "visitor");
+  const who = link.max_uses === 0 ? "Anyone with the link" : link.max_uses === 1 ? "One person" : `${link.max_uses} people`;
   return `${who}, ${link.expires_at ? `until ${formatDateTime(link.expires_at)}` : "no end"}`;
 }
 
