@@ -208,7 +208,11 @@ func (u *Updater) fetchPrimary(ctx context.Context, kind Kind, current *file) er
 	if err != nil {
 		return err
 	}
-	if current != nil && current.sha256 == sum || u.skipped[kind] == sum {
+	if u.skipped[kind] == sum {
+		return nil
+	}
+	if current != nil && current.sha256 == sum {
+		u.trust(kind, current)
 		return nil
 	}
 	address := u.opts.sources.primary[kind]
@@ -241,6 +245,16 @@ func (u *Updater) fetchFallback(ctx context.Context, kind Kind, now time.Time) e
 	}
 	defer os.Remove(path)
 	return u.install(ctx, kind, path, sum, SourceFallback)
+}
+
+// trust names the source of a file that somebody uploaded before.
+func (u *Updater) trust(kind Kind, current *file) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if current.automatic() || !u.config.automatic() {
+		return
+	}
+	u.lookup.set(kind, newFile(current.reader, current.sha256, SourcePrimary))
 }
 
 var errNotNewer = errors.New("the file is not newer than the one in use")

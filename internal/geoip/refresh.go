@@ -74,6 +74,7 @@ func (u *Updater) load(ctx context.Context, kind Kind) *Problem {
 		return nil
 	}
 	u.lookup.set(kind, stored)
+	u.opts.Logger.Info("country database: loaded", "file", string(kind), "source", stored.source, "built_at", stored.builtAt)
 	return nil
 }
 

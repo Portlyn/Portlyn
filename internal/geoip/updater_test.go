@@ -436,6 +436,22 @@ func TestUploadReachesEveryHubAndStopsDownloads(t *testing.T) {
 	}
 }
 
+func TestUploadOfTheCurrentFileCountsAsAutomaticLater(t *testing.T) {
+	h := newHub(t)
+	content := build(t, primaryCountries, clock.Add(-day), countries(nil))
+	h.publish(Country, content)
+	h.publish(ASN, build(t, primaryOperators, clock.Add(-day), operators(nil)))
+	h.config.Uploads = map[Kind]string{Country: sumOf(content)}
+	h.uploads[Country] = gz(t, content)
+	h.step()
+	h.wants(StateReady, SourceUpload, "")
+	h.config.Uploads = nil
+	if asked := h.step(); slices.Contains(asked, "country") {
+		t.Fatalf("downloaded the same file again: %v", asked)
+	}
+	h.wants(StateReady, SourcePrimary, "")
+}
+
 func TestReadUploadExplainsWhatIsWrong(t *testing.T) {
 	for want, content := range map[string][]byte{
 		"not an .mmdb file": []byte("hello"),
