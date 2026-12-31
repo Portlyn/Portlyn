@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { appName, type Container, type ContainerList, pagePort, portBehind, serviceStart, templateOf, unpublished, waitingForLabels } from "@/lib/containers";
+import { findAppIcon } from "@/lib/app-icons";
+import { appName, type Container, type ContainerList, iconHints, pagePort, portBehind, serviceStart, templateOf, unpublished, waitingForLabels } from "@/lib/containers";
 import type { Domain } from "@/lib/types";
 
 const port = (container_port: number, published = container_port) => ({ protocol: "tcp" as const, host: "127.0.0.1", port: published, container_port });
@@ -43,6 +44,12 @@ describe("found containers", () => {
     expect(appName(container({ name: "media-jellyfin-1", image: "jellyfin/jellyfin" }))).toBe("Jellyfin");
     expect(appName(container({ name: "my_shop_1" }))).toBe("My shop");
     expect(appName(container({ labels: { name: "Films" }, image: "jellyfin/jellyfin" }))).toBe("Films");
+  });
+
+  it("shows the logo of the app, not of its publisher", () => {
+    expect(findAppIcon(...iconHints(container({ image: "traefik/whoami:v1" })))).toBeNull();
+    expect(findAppIcon(...iconHints(container({ image: "vaultwarden/server" })))?.slug).toBe("vaultwarden");
+    expect(findAppIcon(...iconHints(container({ image: "lscr.io/linuxserver/sonarr" })))?.slug).toBe("sonarr");
   });
 
   it("leaves out what is published, hidden, without a page or handled by labels", () => {

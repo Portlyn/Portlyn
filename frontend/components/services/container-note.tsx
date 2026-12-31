@@ -2,10 +2,11 @@ import { Notice } from "@/components/ui/notice";
 import type { ContainerService } from "@/lib/containers";
 
 export function ContainerNote({ link }: { link: ContainerService | null }) {
-  if (!link?.by_label) return null;
+  if (!link || !(link.by_label || link.problem)) return null;
   return (
     <Notice tone={link.problem ? "warn" : "plain"}>
-      Set by the labels of the container {link.container}.{link.problem ? ` ${sentence(link.problem)}` : ""}
+      {link.by_label ? `Set by the labels of the container ${link.container}.` : `Container ${link.container}:`}
+      {link.problem ? ` ${sentence(link.problem)}` : ""}
     </Notice>
   );
 }

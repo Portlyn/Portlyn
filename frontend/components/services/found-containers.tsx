@@ -9,7 +9,7 @@ import { RowMenu } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
 import { Panel, PanelHead } from "@/components/ui/panel";
 import { type Column, DataTable } from "@/components/ui/table";
-import { appName, type Container, type ContainerServer, containerKey, pagePort, unpublished, waitingForLabels } from "@/lib/containers";
+import { appName, type Container, type ContainerServer, containerKey, iconHints, pagePort, unpublished, waitingForLabels } from "@/lib/containers";
 import { useLayer } from "@/lib/use-layer";
 import { LabelDrawer, type LabelRequest, LabelsConfirm } from "./container-labels";
 import type { useContainers } from "./use-containers";
@@ -27,6 +27,7 @@ export function FoundContainers({
   const { list, busy, hide, allowLabels } = containers;
   const [showHidden, setShowHidden] = useState(false);
   const labels = useLayer<true>();
+  const onServer = (nodeID: number | null) => (nodeID === null ? "this server" : serverName(nodeID));
   const confirm = useLayer<LabelRequest>();
 
   if (list.servers.length === 0) return null;
@@ -72,19 +73,19 @@ export function FoundContainers({
       {list.servers.map((server) =>
         server.error ? (
           <Notice key={`error-${server.node_id}`} tone="warn">
-            Containers cannot be read on {serverName(server.node_id)}: {server.error}.
+            Containers on {onServer(server.node_id)} cannot be read: {server.error}.
           </Notice>
         ) : null
       )}
       {waitingForLabels(list).map(({ server, containers: waiting }) => (
         <Notice key={`labels-${server.node_id}`} tone="plain" action={<Button onClick={() => ask(server, true)}>Allow</Button>}>
-          {waiting.map((item) => item.name).join(", ")} on {serverName(server.node_id)}: published by label once you allow it.
+          Containers on {onServer(server.node_id)} want to be published by label: {waiting.map((item) => item.name).join(", ")}.
         </Notice>
       ))}
       {list.containers.map((item) =>
         item.problem && !item.hidden ? (
           <Notice key={`problem-${containerKey(item)}`} tone="warn">
-            Container {item.name} on {serverName(item.node_id)}: {item.problem}.
+            Container {item.name} on {onServer(item.node_id)}: {item.problem}.
           </Notice>
         ) : null
       )}
@@ -108,7 +109,7 @@ export function FoundContainers({
         <DataTable
           items={shown}
           rowKey={containerKey}
-          main={(item) => ({ title: appName(item), sub: `${item.name}, ${item.image}`, icon: <AppIcon hints={[item.labels?.name, item.image, item.name]} /> })}
+          main={(item) => ({ title: appName(item), sub: `${item.name}, ${item.image}`, icon: <AppIcon hints={iconHints(item)} /> })}
           columns={columns}
           actions={(item) => (
             <RowMenu
@@ -126,7 +127,7 @@ export function FoundContainers({
         />
       </Panel>
       <LabelDrawer open={labels.open} onClose={labels.close} list={list} serverName={serverName} onChange={ask} />
-      <LabelsConfirm request={confirm.item} open={confirm.open} busy={busy} list={list} serverName={serverName} onClose={confirm.close} onConfirm={() => void apply()} />
+      <LabelsConfirm request={confirm.item} open={confirm.open} busy={busy} list={list} serverName={onServer} onClose={confirm.close} onConfirm={() => void apply()} />
     </>
   );
 }

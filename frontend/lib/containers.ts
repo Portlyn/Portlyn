@@ -82,6 +82,12 @@ export function appName(container: Container) {
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
+/** The publisher of an image is no hint, traefik/whoami is not Traefik. */
+export function iconHints(container: Container) {
+  const app = container.image.split("@")[0].split("/").pop()?.split(":")[0];
+  return [container.labels?.name, templateOf(container.image)?.name, app, container.name];
+}
+
 /** Containers with a page that no service leads to yet. */
 export function unpublished(list: ContainerList, hidden = false) {
   const byLabel = new Set(list.servers.filter((server) => server.labels_allowed).map((server) => server.node_id));
