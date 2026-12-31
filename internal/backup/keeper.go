@@ -51,6 +51,9 @@ type Keeper struct {
 }
 
 func NewKeeper(options KeeperOptions) *Keeper {
+	if absolute, err := filepath.Abs(options.Dir); err == nil {
+		options.Dir = absolute
+	}
 	return &Keeper{options: options}
 }
 

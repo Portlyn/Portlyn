@@ -105,7 +105,8 @@ func runRestore(args []string) error {
 			return fmt.Errorf("keep a copy of the current data: %w", err)
 		}
 		sameOwnerAsDirectory(cfg.BackupDir, before)
-		fmt.Println("The current data was kept in", before)
+		kept, _ := filepath.Abs(before)
+		fmt.Println("The current data was kept in", kept)
 	}
 	records, err := reader.Restore(ctx, db)
 	if err != nil {
