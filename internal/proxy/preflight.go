@@ -21,7 +21,7 @@ func isMarkedPreflight(r *http.Request) bool {
 
 func openToEverybody(route Route) bool {
 	mode := route.EffectivePolicy.AccessMode
-	return (mode == "" || mode == domain.AccessModePublic) && normalizedAccessMethod(route.EffectiveMethod) == domain.AccessMethodSession
+	return (mode == "" || mode == domain.AccessModePublic) && normalizedAccessMethod(route.EffectiveMethod) == domain.AccessMethodSession && route.clientCertDemand() == ""
 }
 
 // isCORSPreflight only accepts what a browser sends by itself: a preflight has

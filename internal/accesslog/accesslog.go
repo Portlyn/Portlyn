@@ -34,6 +34,7 @@ type Entry struct {
 	Country     string    `json:"country,omitempty"`
 	ASN         uint32    `json:"asn,omitempty"`
 	Operator    string    `json:"operator,omitempty"`
+	ClientCert  string    `json:"client_cert,omitempty"`
 }
 
 type Filter struct {

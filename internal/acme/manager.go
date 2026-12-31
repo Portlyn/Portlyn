@@ -45,6 +45,8 @@ type Manager struct {
 	https    httpsState
 	redirect redirectState
 
+	clientCerts clientCertificates
+
 	mu         sync.RWMutex
 	staticCert *tls.Certificate
 	staticLeaf *x509.Certificate

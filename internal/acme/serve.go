@@ -16,12 +16,15 @@ func (m *Manager) TLSConfig() *tls.Config {
 	if m.cfg.RequestClientCert {
 		clientAuth = tls.RequestClientCert
 	}
-	return &tls.Config{
+	base := &tls.Config{
 		MinVersion:     tls.VersionTLS12,
 		ClientAuth:     clientAuth,
 		GetCertificate: m.GetCertificate,
 		NextProtos:     []string{"h2", "http/1.1"},
 	}
+	config := base.Clone()
+	config.GetConfigForClient = m.configForClient(base)
+	return config
 }
 
 func (m *Manager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
