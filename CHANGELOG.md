@@ -4,6 +4,199 @@ All notable changes to this project should be documented in this file.
 
 The format is based on Keep a Changelog and the project uses Semantic Versioning for tagged releases.
 
+## [1.8.0] - 2027-01-02
+
+### Upgrade notes
+
+Before the update:
+
+- With SQLite the hub copies the database to `portlyn.db.before-<time>` at the
+  first start. With PostgreSQL make a dump yourself, for example with
+  `pg_dump`. The first start changes the schema.
+- There is no way back without that copy. 1.7 does start with the database of
+  1.8, but it ignores the new limits and may let in people whom they keep out.
+  Links, invitations, devices of people and everything else made with 1.8 are
+  lost when you go back.
+- Update the hub first, then the node agents. Agents of 1.7 keep working, but
+  they cannot wake machines, list containers or report their networks, and they
+  hear about changes up to a minute later.
+- Update all hubs that share a database before you use new features. A hub on
+  1.7 cannot open shared links any more and ignores the new limits.
+- Hubs that share a database need the same keys. The log now says when the
+  audit log was signed with another `AUDIT_HMAC_SECRET`.
+
+What changes by itself:
+
+- The request log is on. It stores complete addresses of visitors for 7 days,
+  up to 1 GB, on the disk of the hub. Shorten the addresses or turn it off under
+  Settings, Requests and traffic, and mention it in your privacy notice.
+- Certificates are requested without being asked. The names then appear in
+  public certificate logs. `ACME_ENABLED=false` turns it off. The old
+  `.env.docker` has this line, remove it if you want them.
+- `REDIRECT_HTTP_TO_HTTPS` and `ACME_EMAIL` are settings in the dashboard now. A
+  value in the environment still fixes them.
+- When a service already limits countries or a country file was set, the hub
+  downloads a country database from GitHub or DB-IP and keeps it current. Turn
+  it off under Settings, Network protection.
+- Lists of allowed countries refuse public addresses without a known country.
+  Local addresses always pass country rules.
+- Devices and nodes reach services with their tunnel address, by default
+  `10.42.x.x`. A rule or an allowed network such as `10.0.0.0/8` now matches them
+  too.
+- The hub writes an encrypted backup every night and keeps seven.
+  `BACKUP_KEEP=0` turns that off.
+- A hub or node agent that can read a Docker or Podman socket lists the
+  containers. Nothing is published until you allow it.
+  `PORTLYN_DOCKER_HOST=off` turns it off.
+- Paused services answer with a page and status 503 instead of 404.
+- `docker-compose.yml` follows the image tag `1` instead of one version. Pin it
+  with `PORTLYN_IMAGE_TAG`.
+
+What you may have to do:
+
+- Hetzner turned off its old DNS API. Create a token in the Hetzner Console and
+  enter it at the DNS provider.
+- People who opened a service with a PIN enter it once more.
+- Scripts and apps without a session get 401 with JSON from services that ask
+  for a sign-in. Until now they were redirected to the sign-in page. Give them a
+  key of the service or an API token.
+- A proxy in front of Portlyn has to be in `TRUSTED_PROXY_CIDRS` and has to send
+  `X-Forwarded-For` and `X-Forwarded-Proto`, for the dashboard as well.
+- UDP port 51820 has to be open on the hub for nodes and devices. Set
+  `TUNNEL_PUBLIC_PORT` if Docker publishes it under another number, the Compose
+  file does it by itself.
+- Accounts that were deactivated before the update keep their API tokens. Revoke
+  them under Settings, API tokens.
+
+Single sign-on:
+
+- The provider from the settings becomes the first of several. Its environment
+  variables only count for a new database.
+- Services that only accept single sign-on look at how somebody signed in this
+  time. A connected account that signed in with a password is not enough, and
+  API tokens are refused.
+- The list of email domains decides who gets a new account and still applies to
+  accounts that came through the provider. Accounts that were connected later
+  are not affected. Turn such an account off under Users if it should not get in.
+- Admin rights are only taken away when a value of the provider is set for
+  admins. Admins who already lost their rights do not get them back.
+
+API:
+
+- The `oidc_` fields are gone from `/settings/auth`, see `/sign-in-providers`.
+  Sending them is answered with 400.
+- The field of a Hetzner token is `api_token`. Renewing and retrying a
+  certificate answer 202 and do not wait.
+- `PUT` on a service resets everything it does not name, also the new fields for
+  targets, network operators and people.
+
+### Added
+
+Dashboard:
+
+- A new dashboard with an overview, a search for everything, light and dark, and
+  every page on a phone.
+- A start page for everybody with an account, with their own apps.
+- Setup in the browser. A new hub needs one container and no variables, it
+  prints a link to its log.
+- `portlyn rescue` prints a link that lets a locked out admin back in.
+- Pages and emails for visitors in eight languages.
+
+Services:
+
+- Forward raw TCP and UDP ports, directly or through a node.
+- Game servers: ports of 36 games, friends join by a link, several Minecraft
+  servers on one port, players online.
+- SSH and VNC in the browser.
+- Several targets per service with failover, or all at once.
+- Wake on LAN for machines that sleep, with a waiting page.
+- Containers of Docker and Podman are found and published with one click or by
+  label.
+- Maintenance pages, redirects, own headers, limits, compression, HTTP/2 and
+  gRPC per service, and a redirect between a domain and its www name.
+
+Who gets in:
+
+- Invitations by link, QR code or email, with a password or a passkey.
+- Single people per service. People who are not let in can ask for access.
+- Shared links with an end and a number of people, and a list of who is in.
+- Several single sign-on providers with presets, a test sign-in, groups and
+  approval of new accounts.
+- Keys per service for apps and scripts, and ready rules for the mobile apps of
+  Jellyfin, Immich, Nextcloud, Home Assistant and others.
+- Device certificates, made by the hub or by your own authority.
+- Devices sign their person in and open services by name in the tunnel. People
+  can add their own.
+- Named networks that can follow a node, rules for groups of services, and rules
+  by country, network operator and method.
+- Lockdown closes everything public at once.
+
+Domains and nodes:
+
+- Certificates come by themselves, show each step and offer the fix when one
+  fails.
+- Twelve DNS providers. The hub lists their domains and creates missing records.
+- Node agent as a service on Windows and macOS, in Docker and on NAS systems.
+- Nodes report their networks, one click shares a LAN with your devices.
+
+Running it:
+
+- Alerts by email and webhook for outages, and uptime per service.
+- Request log with search, live view, filters and export, and traffic per
+  service, port and country with a monthly limit.
+- Encrypted backups as one file, also from SQLite to PostgreSQL and back.
+- The whole setup as a YAML file, with import from Pangolin and Nginx Proxy
+  Manager.
+- `portlyn update` returns to the old version when the new one does not start.
+
+### Changed
+
+- People stay signed in while they use Portlyn, on the dashboard and on
+  services, for up to 30 days without a visit.
+- Tunnel settings apply without a restart.
+- The packet size in the tunnel is 1380 instead of 1420.
+- The hub tells nodes about changes at once.
+- The country database needs no account and no file from you.
+- Refused requests in the log name the limit and offer the change that lets the
+  visitor in.
+
+### Fixed
+
+- The audit log on PostgreSQL failed its check after a restart. Entries of
+  earlier versions are accepted again. If the check still names a broken chain
+  because several hubs wrote at the same time, `portlyn audit compact` repairs
+  it.
+- Long or odd values that visitors send no longer keep entries out of the audit
+  log on PostgreSQL.
+- Every service on a node has its own port. Two services with the same port on
+  different machines no longer get in each other's way.
+- Connections through the tunnel survive changes to other nodes and devices, and
+  nodes find a hub that was restarted.
+- The hub keeps running when the tunnel port is taken, and says so.
+- A PIN opens services on hubs without HTTPS.
+- Several tabs no longer sign each other out.
+- Shared links open with every kind of access.
+- The access tester decides the way the proxy does.
+- Imported certificates stay when another certificate is deleted.
+- Letters outside ASCII are right in email subjects.
+
+### Security
+
+- Entries of the audit log are written one after the other, also by several
+  hubs.
+- Single sign-on is bound to the browser that started it, and an address that
+  nobody confirmed does not take over an account.
+- Deactivating or deleting somebody, or giving a new password, ends their
+  sessions. Deactivating and deleting also end their API tokens and open
+  connections.
+- Wrong passwords are limited per address and account, so strangers cannot lock
+  an account as easily. An IPv6 address counts as its /64.
+- The answer to a request for an email code does not tell whether an account
+  exists.
+- Tokens and cookies of Portlyn never reach the apps, and secrets of shared
+  links stay out of the logs.
+- Go 1.27.5 and current versions of all dependencies.
+
 ## [1.7.2] - 2026-12-31
 
 ### Upgrade notes
