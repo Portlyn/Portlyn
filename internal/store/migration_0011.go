@@ -6,7 +6,7 @@ import (
 	"portlyn/internal/domain"
 )
 
-var certificatesByThemselves = Migration{
+var migrationCertificates = Migration{
 	ID: "0011_certificates_by_themselves",
 	Up: func(db *gorm.DB) error {
 		for _, column := range certificateColumns {

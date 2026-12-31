@@ -614,7 +614,12 @@ func (m *Manager) handleSessionBridge(w http.ResponseWriter, r *http.Request) bo
 		writeProxyError(w, http.StatusUnauthorized, "invalid_token", "session bridge token already used")
 		return true
 	}
-	m.auth.SetSessionCookieForHost(w, claims.HostToken, normalizeHost(r.Host), m.forwardedProto(r) == "https")
+	hostToken, err := m.auth.IssueHostSessionToken(claims)
+	if err != nil {
+		writeProxyError(w, http.StatusInternalServerError, "cookie_error", "could not establish the session")
+		return true
+	}
+	m.auth.SetSessionCookieForHost(w, hostToken, normalizeHost(r.Host), m.forwardedProto(r) == "https")
 	redirectToReturnPath(w, r, r.URL.Query().Get("returnTo"))
 	return true
 }

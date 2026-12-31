@@ -55,7 +55,7 @@ DATABASE_PATH=/var/lib/portlyn/portlyn.db
 - `REFRESH_TOKEN_TTL` is how long people stay signed in without using Portlyn, on the dashboard and on services. Default `720h` (30 days), every use starts it again.
 - `TOKEN_TTL` is the life of the access token the dashboard renews in the background. Default `30m`.
 - `ROUTE_AUTH_TTL` is how long a PIN or an email code opens a service. Default `12h`.
-- `AUTH_RATE_LIMIT_ATTEMPTS` is the number of wrong passwords per address and account within `AUTH_RATE_LIMIT_WINDOW`. Default `10` in `10m`. One account over all addresses and one address over all accounts get ten times as many.
+- `AUTH_RATE_LIMIT_ATTEMPTS` is the number of wrong passwords per address and account within `AUTH_RATE_LIMIT_WINDOW`. Default `10` in `10m`. One account over all addresses and one address over all accounts get ten times as many. PINs and email codes are limited to the same number per address and service. An IPv6 address counts as its /64.
 - `OIDC_MANAGE_ROLES` lets the provider give and take admin rights at each sign-in. It only applies once an admin value is set for the role claim, and the last admin always stays one. Default `true`.
 
 ## Certificates

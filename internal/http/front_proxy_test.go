@@ -141,3 +141,13 @@ func TestEmergencySignInStaysOnItsNetworks(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIReadsEveryLineOfForwardedAddresses(t *testing.T) {
+	server := newServerBehindProxies(t, "10.10.11.14/32")
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+	req.RemoteAddr = "10.10.11.14:4000"
+	req.Header["X-Forwarded-For"] = []string{"192.168.1.7", "198.51.100.7"}
+	if got := server.clientIPForRequest(req); got != "198.51.100.7" {
+		t.Fatalf("the visitor picked the address %s", got)
+	}
+}

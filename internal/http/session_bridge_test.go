@@ -62,25 +62,29 @@ func TestSessionBridgeIsScopedToServiceHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse bridge: %v", err)
 	}
-	if claims.Host != "app.example.com" || claims.HostToken == "" || claims.HostToken == token {
+	if claims.Host != "app.example.com" || claims.UserID == 0 || claims.SessionID == 0 {
 		t.Fatalf("unexpected bridge claims: %+v", claims)
+	}
+	hostToken, err := server.auth.IssueHostSessionToken(claims)
+	if err != nil {
+		t.Fatalf("issue host token: %v", err)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
-	req.Header.Set("Authorization", "Bearer "+claims.HostToken)
+	req.Header.Set("Authorization", "Bearer "+hostToken)
 	meRec := httptest.NewRecorder()
 	server.Router().ServeHTTP(meRec, req)
 	if meRec.Code != http.StatusUnauthorized {
 		t.Fatalf("admin api must reject host token, got %d", meRec.Code)
 	}
 
-	if _, _, _, err := server.auth.AuthenticateHostSessionToken(ctx, claims.HostToken, "app.example.com"); err != nil {
+	if _, _, _, err := server.auth.AuthenticateHostSessionToken(ctx, hostToken, "app.example.com"); err != nil {
 		t.Fatalf("host token should work on its host: %v", err)
 	}
-	if _, _, _, err := server.auth.AuthenticateHostSessionToken(ctx, claims.HostToken, "open.example.com"); err == nil {
+	if _, _, _, err := server.auth.AuthenticateHostSessionToken(ctx, hostToken, "open.example.com"); err == nil {
 		t.Fatal("host token must not work on another host")
 	}
-	if !server.auth.IsPortlynCredential(claims.HostToken) || !server.auth.IsPortlynCredential(token) {
+	if !server.auth.IsPortlynCredential(hostToken) || !server.auth.IsPortlynCredential(token) {
 		t.Fatal("expected portlyn tokens to be recognised")
 	}
 	if server.auth.IsPortlynCredential("upstream-own-token") {
@@ -94,7 +98,7 @@ func TestSessionBridgeIsScopedToServiceHost(t *testing.T) {
 	if err := server.auth.RevokeSession(ctx, session.UserID, session.ID); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
-	if _, _, _, err := server.auth.AuthenticateHostSessionToken(ctx, claims.HostToken, "app.example.com"); err == nil {
+	if _, _, _, err := server.auth.AuthenticateHostSessionToken(ctx, hostToken, "app.example.com"); err == nil {
 		t.Fatal("host token must stop working once its session is revoked")
 	}
 }

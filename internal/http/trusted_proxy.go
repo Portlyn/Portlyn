@@ -32,7 +32,9 @@ func (s *Server) forwardedClientIP(r *stdhttp.Request) (netip.Addr, bool) {
 	if !s.requestFromTrustedProxy(r) {
 		return netip.Addr{}, false
 	}
-	if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), s.cfg.TrustedProxyCIDRs); ok {
+	// HAProxy adds a line of its own after the one the visitor sent.
+	chain := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	if addr, ok := clientIPFromForwardedChain(chain, s.cfg.TrustedProxyCIDRs); ok {
 		return addr, true
 	}
 	addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-Ip")))

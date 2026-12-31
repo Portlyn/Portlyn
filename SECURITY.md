@@ -31,7 +31,7 @@ What Portlyn protects against and what it does not, so you can decide whether it
 ### In scope
 
 - **Origin exposure.** Inbound traffic terminates at the hub. Nodes never listen for inbound from the public internet.
-- **Route authentication.** Per route access mode (`public`, `authenticated`, `restricted`) plus access method (session, OIDC, PIN, email code). Brute force protection on PIN and email code. Changing a PIN ends access that was given with the old one. CORS preflights reach the app without a sign-in, after network, country, rule and schedule checks.
+- **Route authentication.** Per route access mode (`public`, `authenticated`, `restricted`) plus access method (session, OIDC, PIN, email code). Brute force protection on PIN and email code. Changing a PIN ends access that was given with the old one. CORS preflights reach the app without a sign-in, after network, country, rule and schedule checks, and only the status and the CORS headers of the answer come back.
 - **Admin authentication.** Passkeys, TOTP, OIDC SSO, bcrypt for local password. Failed passwords are limited per address and account, with a higher limit per account and per address. Optional mandatory MFA for admins.
 - **Session integrity.** HttpOnly cookies, `Secure` outside dev mode, `SameSite=Lax` for sessions, `SameSite=Strict` for refresh tokens. Every request to a service checks the stored session, so signing out, revoking and turning an account off work at once. OIDC sign-ins are bound to the browser that started them. CSRF double submit with HMAC. JWT with explicit `alg` allow list.
 - **Audit integrity.** Hash chained audit log with previous hash verification. Webhook payloads carry an HMAC-SHA256 signature.

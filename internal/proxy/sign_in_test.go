@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -178,6 +180,34 @@ func TestHostCookieLastsAsLongAsTheSession(t *testing.T) {
 	}
 	if rec := gate.serve(http.MethodGet, "https://wiki.other.test/", asBrowser, cookie); rec.Code != http.StatusFound {
 		t.Fatalf("an expired session still opens the service: %d", rec.Code)
+	}
+}
+
+func TestHandoverAddressIsWorthlessOnceUsed(t *testing.T) {
+	gate := newGate(t, ManagerOptions{}, protectedRoute(echo(t)))
+	login, _ := gate.signIn(t, "lena@example.com", "wiki.other.test", "")
+	token, err := gate.auth.IssueSessionBridgeToken(login.User, login.Session, "wiki.other.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(token, ".")[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := map[string]any{}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		t.Fatal(err)
+	}
+	claims["itself"] = token
+	for name, value := range claims {
+		text, ok := value.(string)
+		if !ok {
+			continue
+		}
+		cookie := &http.Cookie{Name: auth.SessionCookieName, Value: text}
+		if rec := gate.serve(http.MethodGet, "https://wiki.other.test/", nil, cookie); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s from the address opens the service, status %d", name, rec.Code)
+		}
 	}
 }
 
@@ -408,5 +438,25 @@ func TestDashboardHSTSLeavesOtherSubdomainsAlone(t *testing.T) {
 	rec := gate.serve(http.MethodGet, "https://portlyn.example.com/", nil)
 	if got := rec.Header().Get("Strict-Transport-Security"); got != "max-age=63072000" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestVisitorsCannotPickTheirAddress(t *testing.T) {
+	route := protectedRoute(echo(t))
+	route.EffectivePolicy.AccessMode = domain.AccessModePublic
+	route.AllowCIDRs = []string{"192.168.0.0/16"}
+	gate := newGate(t, ManagerOptions{TrustedProxyCIDRs: []string{"203.0.113.5/32"}}, route)
+	for name, tt := range map[string]struct {
+		chain []string
+		want  int
+	}{
+		"at home":                       {[]string{"192.168.1.7"}, http.StatusOK},
+		"elsewhere":                     {[]string{"198.51.100.7"}, http.StatusForbidden},
+		"faked in front of the address": {[]string{"192.168.1.7, 198.51.100.7"}, http.StatusForbidden},
+		"faked in a line of its own":    {[]string{"192.168.1.7", "198.51.100.7"}, http.StatusForbidden},
+	} {
+		if rec := gate.serve(http.MethodGet, "https://wiki.other.test/", http.Header{"X-Forwarded-For": tt.chain}); rec.Code != tt.want {
+			t.Errorf("%s: %d", name, rec.Code)
+		}
 	}
 }
