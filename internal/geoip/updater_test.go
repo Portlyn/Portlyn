@@ -397,6 +397,19 @@ func TestSwitchingOffStopsADownload(t *testing.T) {
 	}
 }
 
+func TestSwitchingOffJustBeforeADownload(t *testing.T) {
+	h := newHub(t)
+	h.publish(Country, build(t, primaryCountries, clock, countries(nil)))
+	h.refresh()
+	h.config = Config{}
+	h.refresh()
+	h.update(context.Background())
+	if len(h.asked) != 0 || h.lookup.Available() {
+		t.Fatalf("requested %v", h.asked)
+	}
+	h.wants(StateOff, "", "")
+}
+
 func TestOutdated(t *testing.T) {
 	h := newHub(t)
 	h.publish(Country, build(t, primaryCountries, clock, countries(nil)))

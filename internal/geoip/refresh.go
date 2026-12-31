@@ -139,16 +139,16 @@ func (u *Updater) loadUpload(ctx context.Context, kind Kind, sum string) *Proble
 		u.lookup.set(kind, stored)
 		return nil
 	}
+	// Until the new file is there the old one stays in use, a busy database must
+	// not close services.
 	path, err := u.fetchUpload(ctx, kind, sum)
 	if err != nil {
-		u.lookup.set(kind, nil)
 		u.opts.Logger.Warn("country database: upload cannot be used", "file", string(kind), "error", err)
 		return asProblem(err, ProblemInvalid)
 	}
 	defer os.Remove(path)
 	reader, err := maxminddb.Open(path)
 	if err != nil {
-		u.lookup.set(kind, nil)
 		return &Problem{Code: ProblemInvalid, err: err}
 	}
 	if err := u.replace(kind, path, newFile(reader, sum, SourceUpload)); err != nil {

@@ -145,6 +145,10 @@ func (u *Updater) update(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	u.mu.Lock()
+	if !u.config.automatic() {
+		u.mu.Unlock()
+		return
+	}
 	forced := u.forced
 	u.forced, u.running, u.cancel = false, true, cancel
 	u.mu.Unlock()
