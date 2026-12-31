@@ -270,7 +270,7 @@ func Load() (Config, error) {
 	// An explicit "true" also means that the hub must not start without HTTPS.
 	acme := getEnvOptionalBool("ACME_ENABLED")
 	cfg.ACMERequired = acme != nil && *acme
-	cfg.ACMEEnabled = cfg.ACMERequired || (acme == nil && cfg.ProxyHTTPSAddr != "" && !allowInsecureDevMode)
+	cfg.ACMEEnabled = cfg.ACMERequired || (acme == nil && cfg.ProxyHTTPSAddr != "" && cfg.TLSCertFile == "" && !allowInsecureDevMode)
 
 	return cfg, cfg.Validate()
 }

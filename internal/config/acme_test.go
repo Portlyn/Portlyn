@@ -13,6 +13,7 @@ func TestCertificatesAreOnWithoutBeingAsked(t *testing.T) {
 		{"turned off", map[string]string{"ACME_ENABLED": "false"}, false, false},
 		{"turned on", map[string]string{"ACME_ENABLED": "true"}, true, true},
 		{"no https listener", map[string]string{"PROXY_HTTPS_ADDR": ""}, false, false},
+		{"own certificate file", map[string]string{"TLS_CERT_FILE": "/tls/cert.pem", "TLS_KEY_FILE": "/tls/key.pem"}, false, false},
 		{"development on localhost", map[string]string{"ALLOW_INSECURE_DEV_MODE": "true"}, false, false},
 	}
 	for _, tc := range cases {
