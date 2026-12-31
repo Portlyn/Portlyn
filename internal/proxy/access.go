@@ -167,7 +167,7 @@ func (m *Manager) enforceLimits(w http.ResponseWriter, r *http.Request, route Ro
 		writeProxyError(w, http.StatusForbidden, "forbidden", "unable to determine client ip")
 		return "client_address_unknown"
 	}
-	reason := m.limits.Check(route.limits(), clientIP)
+	reason := m.limits.Check(route.Limits, clientIP)
 	switch reason {
 	case "":
 		return ""
@@ -182,16 +182,6 @@ func (m *Manager) enforceLimits(w http.ResponseWriter, r *http.Request, route Ro
 		refuse(w, r, http.StatusForbidden, "forbidden", "client address is refused: "+string(reason), notFromHere(route, clientIP.String()))
 	}
 	return reason
-}
-
-func (r Route) limits() limits.Rules {
-	return limits.Rules{
-		Allow:            r.AllowPrefixes,
-		Block:            r.BlockPrefixes,
-		AllowedCountries: r.AllowedCountries,
-		BlockedCountries: r.BlockedCountries,
-		BlockedASNs:      r.BlockedASNs,
-	}
 }
 
 func (m *Manager) enforceAccessWindows(w http.ResponseWriter, r *http.Request, route Route) bool {
@@ -332,10 +322,8 @@ func AccessWindowsOpen(windows []domain.AccessWindow, at time.Time) (bool, error
 
 // ValidateService finds settings that the proxy could not work with.
 func ValidateService(service domain.Service) error {
-	for name, networks := range map[string][]string{"allowed networks": service.IPAllowlist, "blocked networks": service.IPBlocklist} {
-		if _, err := compileCIDRs(networks); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
+	if err := checkAddressLists(service.IPAllowlist, service.IPBlocklist); err != nil {
+		return err
 	}
 	if _, err := compileAccessWindows(service.AccessWindows); err != nil {
 		return fmt.Errorf("hours: %w", err)

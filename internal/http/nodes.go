@@ -233,6 +233,7 @@ func (s *Server) handleHeartbeatNode(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		s.handleStoreError(w, err)
 		return
 	}
+	s.recordNodeAddress(r, node.ID)
 	if !wasHealthy || previousVersion != node.HeartbeatVersion {
 		_ = s.audit.LogRequest(r.Context(), r, nil, "node_heartbeat_accepted", "node", &node.ID, map[string]any{
 			"node_id":      node.ID,

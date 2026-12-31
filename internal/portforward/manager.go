@@ -28,6 +28,7 @@ const (
 	StatePending   = "pending"
 	StateError     = "error"
 	StateDisabled  = "disabled"
+	StateLockdown  = "lockdown"
 )
 
 type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)

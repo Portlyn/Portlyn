@@ -27,7 +27,7 @@ func TestCheck(t *testing.T) {
 		"203.0.113.5": {Country: "FR", ASN: 64500, Operator: "Example Net"},
 		"2001:db8::5": {Country: "DE", ASN: 3320},
 	}
-	networks := func(values ...string) []netip.Prefix { return ParsePrefixes(values) }
+	networks := func(values ...string) []netip.Prefix { return ParseLists(values, nil).Allow }
 	onlyDE := Rules{AllowedCountries: []string{"DE"}}
 	noFR := Rules{BlockedCountries: []string{"FR"}}
 	noExample := Rules{BlockedASNs: []uint{64500}}

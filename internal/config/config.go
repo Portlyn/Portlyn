@@ -418,11 +418,11 @@ func (cfg *Config) ValidationIssues() []ValidationIssue {
 			add("error", "BREAK_GLASS_TTL", "invalid_break_glass_ttl", "BREAK_GLASS_TTL must be greater than zero")
 		}
 		for _, raw := range cfg.BreakGlassAllowCIDRs {
-			if strings.TrimSpace(raw) == "" {
+			if strings.TrimSpace(raw) == "" || strings.HasPrefix(strings.TrimSpace(raw), "network:") {
 				continue
 			}
 			if _, err := netip.ParsePrefix(strings.TrimSpace(raw)); err != nil {
-				add("error", "BREAK_GLASS_ALLOW_CIDRS", "invalid_break_glass_allow_cidr", "BREAK_GLASS_ALLOW_CIDRS entries must be CIDR prefixes")
+				add("error", "BREAK_GLASS_ALLOW_CIDRS", "invalid_break_glass_allow_cidr", "BREAK_GLASS_ALLOW_CIDRS entries must be CIDR prefixes or named networks like network:Home")
 				break
 			}
 		}

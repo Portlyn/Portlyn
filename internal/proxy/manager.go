@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
 	"portlyn/internal/limits"
+	"portlyn/internal/lockdown"
 	"portlyn/internal/observability"
 )
 
@@ -52,6 +54,7 @@ type Manager struct {
 	tunnelTransport           *http.Transport
 	tunnelDialer              TunnelDialer
 	limits                    limits.Checker
+	lockdown                  *lockdown.Switch
 	clientCertHeaderSecret    string
 	accessLog                 *accesslog.Recorder
 	deniedAudit               *denialThrottle
@@ -89,11 +92,7 @@ type Route struct {
 	EffectiveMethod       string
 	EffectiveMethodConfig domain.JSONObject
 	InheritedFromGroup    *domain.ServiceGroup
-	AllowPrefixes         []netip.Prefix
-	BlockPrefixes         []netip.Prefix
-	AllowedCountries      []string
-	BlockedCountries      []string
-	BlockedASNs           []uint
+	Limits                limits.Rules
 	CompiledWindows       []compiledAccessWindow
 	AccessRules           []compiledAccessRule
 	DeploymentRevision    uint64
@@ -121,6 +120,7 @@ type ManagerOptions struct {
 	EmbeddedAdminUIScriptHashes []string
 	TunnelDialer                TunnelDialer
 	Limits                      limits.Checker
+	Lockdown                    *lockdown.Switch
 	ServiceDeploymentStore      ServiceDeploymentStore
 	BlockPrivateUpstreams       bool
 	ClientCertHeaderSecret      string
@@ -217,6 +217,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		tunnelTransport:           tunnelTransport,
 		tunnelDialer:              options.TunnelDialer,
 		limits:                    options.Limits,
+		lockdown:                  options.Lockdown,
 		clientCertHeaderSecret:    options.ClientCertHeaderSecret,
 		accessLog:                 options.AccessLog,
 		deniedAudit:               newDenialThrottle(time.Minute, 60),
@@ -418,6 +419,7 @@ func (m *Manager) Handler() http.Handler {
 
 		if m.allowAdminHost(host, r) {
 			sanitizePortlynIdentityHeaders(r.Header)
+			m.markUnknownClient(r)
 			if fingerprint := clientCertSHA256(r); fingerprint != "" {
 				r.Header.Set(clientcert.FingerprintHeader, fingerprint)
 				if m.clientCertHeaderSecret != "" {
@@ -463,6 +465,11 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 
+		closed := m.lockdown.Closes(route.Service.StaysOpen)
+		if closed {
+			route.EffectivePolicy, route.EffectiveMethod = AccessDuringLockdown(route.EffectivePolicy, route.EffectiveMethod)
+		}
+
 		if refused := m.enforceLimits(writer, r, route); refused != "" {
 			outcome = "denied"
 			reason = string(refused)
@@ -471,7 +478,13 @@ func (m *Manager) Handler() http.Handler {
 
 		if len(route.AccessRules) > 0 {
 			if clientIP, err := m.realClientIP(r); err == nil {
-				matchedRule = matchAccessRule(route.AccessRules, clientIP, path)
+				var undecided bool
+				if matchedRule, undecided = matchAccessRule(m.limits, route.AccessRules, ruleRequestOf(r, clientIP, path)); undecided {
+					outcome = "denied"
+					reason = string(limits.NoDatabase)
+					refuse(writer, r, http.StatusServiceUnavailable, "geoip_unavailable", "access rule cannot be evaluated", notAvailable(route))
+					return
+				}
 			}
 		}
 		if matchedRule != nil {
@@ -487,11 +500,11 @@ func (m *Manager) Handler() http.Handler {
 				}
 			}
 		}
-		allowedByRule := matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
-		preflight := !allowedByRule && isCORSPreflight(r)
+		allowedByRule := !closed && matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
+		preflight := !closed && !allowedByRule && isCORSPreflight(r)
 
 		var groupIDs []uint
-		sharedLink := !allowedByRule && !preflight && m.openedBySharedLink(r, route)
+		sharedLink := !closed && !allowedByRule && !preflight && m.openedBySharedLink(r, route)
 		if allowedByRule || preflight {
 			ok = true
 		} else if sharedLink {
@@ -543,6 +556,11 @@ func (m *Manager) Handler() http.Handler {
 			reason = degradedReason
 			refuse(writer, r, http.StatusServiceUnavailable, "target_degraded", "target temporarily degraded after repeated upstream failures", notAnswering(route))
 			return
+		}
+		if user == nil && !route.Service.StaysOpen {
+			ctx, done := m.lockdown.WhileOpen(r.Context())
+			defer done()
+			r = r.WithContext(ctx)
 		}
 		m.stripPortlynCredentials(r)
 		if strings.HasPrefix(r.URL.Path, "/") && canonicalPath != r.URL.Path {
@@ -701,6 +719,9 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		details["access_rule"] = rule.Index
 		details["access_rule_name"] = rule.Name
 		details["access_rule_action"] = rule.Action
+		if rule.Group != "" {
+			details["access_rule_group"] = rule.Group
+		}
 	}
 	if user != nil {
 		userID = &user.ID
@@ -740,6 +761,9 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		}
 		if rule != nil {
 			entry.AccessRule = "#" + strconv.Itoa(rule.Index)
+			if rule.Group != "" {
+				entry.AccessRule += " (" + rule.Group + ")"
+			}
 			if rule.Name != "" {
 				entry.AccessRule += " " + rule.Name
 			}
@@ -1018,28 +1042,13 @@ func isCORSPreflight(r *http.Request) bool {
 	return true
 }
 
-func compileCIDRs(values []string) ([]netip.Prefix, error) {
-	prefixes := make([]netip.Prefix, 0, len(values))
-	for _, value := range values {
-		trimmed := strings.TrimSpace(value)
-		if trimmed == "" {
-			continue
+func checkAddressLists(lists ...[]string) error {
+	for _, value := range slices.Concat(lists...) {
+		if strings.TrimSpace(value) != "" && !limits.ValidEntry(value) {
+			return fmt.Errorf("%q is not an address or network", value)
 		}
-		if strings.Contains(trimmed, "/") {
-			prefix, err := netip.ParsePrefix(trimmed)
-			if err != nil {
-				return nil, err
-			}
-			prefixes = append(prefixes, prefix.Masked())
-			continue
-		}
-		addr, err := netip.ParseAddr(trimmed)
-		if err != nil {
-			return nil, err
-		}
-		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
 	}
-	return prefixes, nil
+	return nil
 }
 
 func compileAccessWindows(values []domain.AccessWindow) ([]compiledAccessWindow, error) {

@@ -5,12 +5,10 @@ import (
 	"fmt"
 	stdhttp "net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
-	"portlyn/internal/proxy"
 )
 
 type routeAuthServiceResponse struct {
@@ -39,7 +37,7 @@ func (s *Server) handleGetRouteAuthService(w stdhttp.ResponseWriter, r *stdhttp.
 	if !ok {
 		return
 	}
-	writeJSON(w, stdhttp.StatusOK, buildRouteAuthServiceResponse(*service))
+	writeJSON(w, stdhttp.StatusOK, s.buildRouteAuthServiceResponse(*service))
 }
 
 const routeAuthServiceLookupRateLimit = 60
@@ -114,7 +112,7 @@ func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User,
 		if !domain.LoginAllowedOnHost(item, host) {
 			continue
 		}
-		policy, method, _, _ := proxy.EffectiveAccessForService(item)
+		policy, method, _, _ := s.effectiveAccess(item)
 		if method != domain.AccessMethodSession && method != domain.AccessMethodOIDCOnly {
 			continue
 		}
@@ -129,9 +127,7 @@ func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User,
 }
 
 func asksToSignIn(item domain.Service) bool {
-	return slices.ContainsFunc(item.AccessRules, func(rule domain.AccessRule) bool {
-		return strings.EqualFold(strings.TrimSpace(rule.Action), domain.AccessRuleAuthenticate)
-	})
+	return hasRule(item, domain.AccessRuleAuthenticate)
 }
 
 func (s *Server) handleRoutePIN(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -145,7 +141,7 @@ func (s *Server) handleRoutePIN(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		s.handleStoreError(w, err)
 		return
 	}
-	_, method, config, _ := proxy.EffectiveAccessForService(*service)
+	_, method, config, _ := s.effectiveAccess(*service)
 	if method != domain.AccessMethodPIN {
 		writeError(w, stdhttp.StatusBadRequest, "invalid_access_method", "service is not protected by a route pin")
 		return
@@ -188,7 +184,7 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 		s.handleStoreError(w, err)
 		return
 	}
-	_, method, config, _ := proxy.EffectiveAccessForService(*service)
+	_, method, config, _ := s.effectiveAccess(*service)
 	if method != domain.AccessMethodEmailCode {
 		writeError(w, stdhttp.StatusBadRequest, "invalid_access_method", "service is not protected by an email code")
 		return
@@ -234,7 +230,7 @@ func (s *Server) handleRouteVerifyEmailCode(w stdhttp.ResponseWriter, r *stdhttp
 		s.handleStoreError(w, err)
 		return
 	}
-	_, method, config, _ := proxy.EffectiveAccessForService(*service)
+	_, method, config, _ := s.effectiveAccess(*service)
 	if method != domain.AccessMethodEmailCode {
 		writeError(w, stdhttp.StatusBadRequest, "invalid_access_method", "service is not protected by an email code")
 		return
@@ -323,8 +319,8 @@ func (s *Server) sharedPort(address string) string {
 	return ":" + visited.Port()
 }
 
-func buildRouteAuthServiceResponse(service domain.Service) routeAuthServiceResponse {
-	policy, method, config, inheritedFrom := proxy.EffectiveAccessForService(service)
+func (s *Server) buildRouteAuthServiceResponse(service domain.Service) routeAuthServiceResponse {
+	policy, method, config, inheritedFrom := s.effectiveAccess(service)
 	response := routeAuthServiceResponse{
 		ID:                    service.ID,
 		Name:                  service.Name,

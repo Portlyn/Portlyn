@@ -9,13 +9,11 @@ import (
 )
 
 func rulesOf(item domain.PortForward) limits.Rules {
-	return limits.Rules{
-		Allow:            limits.ParsePrefixes(item.IPAllowlist),
-		Block:            limits.ParsePrefixes(item.IPBlocklist),
-		AllowedCountries: item.AllowedCountries,
-		BlockedCountries: item.BlockedCountries,
-		BlockedASNs:      item.BlockedASNs,
-	}
+	rules := limits.ParseLists(item.IPAllowlist, item.IPBlocklist)
+	rules.AllowedCountries = item.AllowedCountries
+	rules.BlockedCountries = item.BlockedCountries
+	rules.BlockedASNs = item.BlockedASNs
+	return rules
 }
 
 func (m *Manager) denial(reason limits.Reason, addr netip.Addr) *Denial {

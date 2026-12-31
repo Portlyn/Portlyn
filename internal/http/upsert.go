@@ -135,6 +135,9 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
+	if !s.resolveNetworks(w, r, serviceAddressLists(*item)...) {
+		return
+	}
 	if err := validateServiceSettings(*item); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return

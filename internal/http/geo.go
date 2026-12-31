@@ -10,6 +10,7 @@ import (
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
 	"portlyn/internal/limits"
+	"portlyn/internal/proxy"
 )
 
 type placeResponse struct {
@@ -101,20 +102,18 @@ func (s *Server) handleGeoCheck(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		response.placeResponse = s.placeResponse(addr)
 		// Behind an SSH tunnel the address says nothing about the person.
 		if !addr.Unmap().IsLoopback() {
-			response.Refused = s.limits().CheckRules(limits.Rules{
-				Allow:            limits.ParsePrefixes(req.IPAllowlist),
-				Block:            limits.ParsePrefixes(req.IPBlocklist),
-				AllowedCountries: geoip.NormalizeCountryList(req.AllowedCountries),
-				BlockedCountries: geoip.NormalizeCountryList(req.BlockedCountries),
-				BlockedASNs:      req.BlockedASNs,
-			}, addr)
+			rules := limits.ParseLists(req.IPAllowlist, req.IPBlocklist)
+			rules.AllowedCountries = geoip.NormalizeCountryList(req.AllowedCountries)
+			rules.BlockedCountries = geoip.NormalizeCountryList(req.BlockedCountries)
+			rules.BlockedASNs = req.BlockedASNs
+			response.Refused = s.limits().CheckRules(rules, addr)
 		}
 	}
 	writeJSON(w, stdhttp.StatusOK, response)
 }
 
 func (s *Server) limits() limits.Checker {
-	checker := limits.Checker{Places: s.geoip, GeoIPFailOpen: s.cfg.GeoIPFailOpen, CrowdSecFailOpen: s.cfg.CrowdSecFailOpen}
+	checker := limits.Checker{Places: s.geoip, Networks: s.networks, GeoIPFailOpen: s.cfg.GeoIPFailOpen, CrowdSecFailOpen: s.cfg.CrowdSecFailOpen}
 	if s.crowdsec != nil {
 		checker.Reputation = s.crowdsec
 	}
@@ -128,7 +127,13 @@ type placeRules struct {
 }
 
 func placeRulesOf(item domain.Service) placeRules {
-	return placeRules{slices.Concat(item.AllowedCountries, item.BlockedCountries), item.BlockedASNs}
+	inRules := rulePlaces(item.AccessRules)
+	return placeRules{slices.Concat(item.AllowedCountries, item.BlockedCountries, inRules.countries), slices.Concat(item.BlockedASNs, inRules.asns)}
+}
+
+func rulePlaces(rules domain.AccessRuleList) placeRules {
+	countries, asns := proxy.RulePlaces(rules)
+	return placeRules{countries, asns}
 }
 
 func portPlaceRules(item domain.PortForward) placeRules {

@@ -31,6 +31,11 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 		writeProxyError(w, http.StatusNotFound, "route_not_found", "no service matches this host")
 		return true
 	}
+	if m.lockdown.Closes(route.Service.StaysOpen) {
+		refuse(w, r, http.StatusForbidden, "lockdown", "shared links do not work during a lockdown",
+			visitorPage{Title: "This link does not work right now", Text: "Try again later.", Retry: true})
+		return true
+	}
 	remoteAddr := r.RemoteAddr
 	if ip, err := m.realClientIP(r); err == nil {
 		remoteAddr = ip.String()

@@ -82,8 +82,17 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 	}
 	e.check("service_deployed", "deny_not_deployed", item.LastDeployedAt != nil, deployed, deployed)
 
+	closed := s.lockdown.Closes(item.StaysOpen)
+	if closed {
+		e.add("lockdown", "info", "A lockdown is on, only people with an account get in.")
+	}
+	s.explainNames(r.Context(), e, client)
 	s.explainNetwork(e, item, client)
-	rule := explainRules(e, item, client, req.Path)
+	rule := s.explainRules(e, item, client, req.Method, req.Path)
+	if closed && rule == domain.AccessRuleAllow {
+		e.add("access_rules_lockdown", "info", "Rules that let people in without login do not count during a lockdown.")
+		rule = ""
+	}
 	if rule != domain.AccessRuleAllow && rule != domain.AccessRuleDeny {
 		s.explainLogin(r.Context(), e, item, rule, strings.TrimSpace(req.UserEmail))
 	}
@@ -102,19 +111,14 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 
 func (s *Server) explainNetwork(e *explanation, item *domain.Service, client netip.Addr) {
 	checker := s.limits()
-	rules := limits.Rules{
-		Block:            limits.ParsePrefixes(slices.Concat(item.Domain.IPBlocklist, item.IPBlocklist)),
-		Allow:            limits.ParsePrefixes(slices.Concat(item.Domain.IPAllowlist, item.IPAllowlist)),
-		AllowedCountries: item.AllowedCountries,
-		BlockedCountries: item.BlockedCountries,
-		BlockedASNs:      item.BlockedASNs,
-	}
+	rules := limits.ParseLists(slices.Concat(item.Domain.IPAllowlist, item.IPAllowlist), slices.Concat(item.Domain.IPBlocklist, item.IPBlocklist))
+	rules.AllowedCountries, rules.BlockedCountries, rules.BlockedASNs = item.AllowedCountries, item.BlockedCountries, item.BlockedASNs
 	network := checker.CheckNetworks(rules, client)
-	if len(rules.Block) > 0 {
+	if len(rules.Block)+len(rules.BlockNamed) > 0 {
 		e.check("ip_blocklist", "deny_blocklist", network != limits.BlockedNetwork,
 			"Client IP is not on blocklist.", "Client IP is on blocklist.")
 	}
-	if len(rules.Allow) > 0 && network != limits.BlockedNetwork {
+	if len(rules.Allow)+len(rules.AllowNamed) > 0 && network != limits.BlockedNetwork {
 		e.check("ip_allowlist", "deny_allowlist", network == "",
 			"Client IP matches allowlist.", "Client IP does not match allowlist.")
 	}
@@ -159,32 +163,52 @@ func (s *Server) explainPlace(e *explanation, checker limits.Checker, rules limi
 	explain("operator", limits.Rules{BlockedASNs: rules.BlockedASNs}, "Operator", operator)
 }
 
+// explainNames tells which named networks the address belongs to.
+func (s *Server) explainNames(ctx context.Context, e *explanation, client netip.Addr) {
+	items, err := s.namedNetworks.List(ctx)
+	if err != nil || !client.IsValid() {
+		return
+	}
+	var names []string
+	for _, item := range items {
+		if s.networks.Contains(item.ID, client) {
+			names = append(names, item.Name)
+		}
+	}
+	if len(names) > 0 {
+		e.add("named_network", "info", "Client IP belongs to "+strings.Join(names, ", ")+".")
+	}
+}
+
 // explainRules returns the action of the rule that matches, or nothing.
-func explainRules(e *explanation, item *domain.Service, client netip.Addr, path string) string {
-	if len(item.AccessRules) == 0 {
+func (s *Server) explainRules(e *explanation, item *domain.Service, client netip.Addr, method, path string) string {
+	if len(proxy.EffectiveRulesForService(*item)) == 0 {
 		return ""
 	}
 	if !client.IsValid() {
 		e.add("access_rules", "info", "Enter a client IP to evaluate the access rules.")
 		return ""
 	}
-	if path = strings.TrimSpace(path); path == "" {
-		path = "/"
-	}
-	index, ok := proxy.FirstMatchingAccessRule(item.AccessRules, client, path)
+	path = firstNonEmpty(path, "/")
+	rule, ok := proxy.MatchServiceRule(s.limits(), *item, client, firstNonEmpty(method, stdhttp.MethodGet), path)
 	if !ok {
 		e.add("access_rules", "info", "No access rule matches, the access mode decides.")
 		return ""
 	}
-	rule := item.AccessRules[index-1]
-	label := "Rule #" + strconv.Itoa(index)
+	label := "Rule #" + strconv.Itoa(rule.Index)
 	if rule.Name != "" {
 		label += " (" + rule.Name + ")"
 	}
-	switch rule.Action {
-	case domain.AccessRuleDeny:
+	if rule.Group != "" {
+		label += " of the service group " + rule.Group
+	}
+	switch {
+	case rule.Undecided:
+		e.check("access_rules", "deny_country_unavailable", false, "", label+" needs the country database, which is not loaded. Requests are refused.")
+		return domain.AccessRuleDeny
+	case rule.Action == domain.AccessRuleDeny:
 		e.check("access_rules", "deny_access_rule", false, "", label+" denies the request.")
-	case domain.AccessRuleAllow:
+	case rule.Action == domain.AccessRuleAllow:
 		e.add("access_rules", "ok", label+" allows the request without login.")
 	default:
 		e.add("access_rules", "info", label+" requires login.")
@@ -193,7 +217,7 @@ func explainRules(e *explanation, item *domain.Service, client netip.Addr, path 
 }
 
 func (s *Server) explainLogin(ctx context.Context, e *explanation, item *domain.Service, rule, email string) {
-	policy, method, _, group := proxy.EffectiveAccessForService(*item)
+	policy, method, _, group := s.effectiveAccess(*item)
 	if group != nil {
 		e.add("service_group", "info", "Access is set in the service group "+group.Name+".")
 	}

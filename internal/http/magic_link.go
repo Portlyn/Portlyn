@@ -33,6 +33,10 @@ func (s *Server) handleIssueMagicLink(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		writeError(w, stdhttp.StatusBadRequest, "wildcard_service", "magic links need a service with a fixed hostname")
 		return
 	}
+	if s.lockdown.Closes(service.StaysOpen) {
+		writeError(w, stdhttp.StatusConflict, "lockdown", "shared links do not work during a lockdown")
+		return
+	}
 	var req issueMagicLinkRequest
 	_ = decodeStrictJSON(r, &req)
 	ttl := 2 * time.Hour
