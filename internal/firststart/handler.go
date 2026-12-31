@@ -1,4 +1,4 @@
-package setup
+package firststart
 
 import (
 	"encoding/json"

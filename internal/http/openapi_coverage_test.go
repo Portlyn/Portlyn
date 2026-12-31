@@ -11,7 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	yaml "go.yaml.in/yaml/v3"
 
-	"portlyn/internal/setup"
+	"portlyn/internal/firststart"
 )
 
 const (
@@ -81,7 +81,7 @@ func registeredRoutes(t *testing.T, server *Server) map[string]bool {
 		found[key] = true
 		return nil
 	}
-	firstStart, _ := setup.New(setup.Options{})
+	firstStart, _ := firststart.New(firststart.Options{})
 	for _, part := range []chi.Routes{routes, firstStart.Routes()} {
 		if err := chi.Walk(part, add); err != nil {
 			t.Fatalf("walk routes: %v", err)

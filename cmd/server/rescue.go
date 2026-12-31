@@ -15,7 +15,7 @@ import (
 	"portlyn/internal/auth"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
-	"portlyn/internal/setup"
+	"portlyn/internal/firststart"
 	"portlyn/internal/store"
 )
 
@@ -49,7 +49,7 @@ func rescue(ctx context.Context, out io.Writer, cfg config.Config, db *gorm.DB, 
 	useStoredAddress(ctx, &cfg, settings)
 	addresses := []string{cfg.FrontendBaseURL}
 	if stored, err := settings.Get(ctx); err == nil && stored.DashboardTemporaryHost != "" {
-		addresses = append(addresses, setup.HTTPAddress(stored.DashboardTemporaryHost, cfg.ProxyHTTPAddr))
+		addresses = append(addresses, firststart.HTTPAddress(stored.DashboardTemporaryHost, cfg.ProxyHTTPAddr))
 	}
 
 	token, err := auth.NewRescueToken(ctx, store.NewLoginTokenStore(db), admin)

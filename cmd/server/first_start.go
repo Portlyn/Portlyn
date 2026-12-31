@@ -13,8 +13,8 @@ import (
 	"gorm.io/gorm"
 
 	"portlyn/internal/config"
+	"portlyn/internal/firststart"
 	"portlyn/internal/proxy"
-	"portlyn/internal/setup"
 )
 
 // firstStart waits for the first account when the hub has none. It returns the
@@ -22,7 +22,7 @@ import (
 func firstStart(cfg config.Config, db *gorm.DB, logger *slog.Logger) config.Config {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	needed, err := setup.Needed(ctx, cfg, db)
+	needed, err := firststart.Needed(ctx, cfg, db)
 	if err != nil {
 		logger.Error("failed to look for accounts", "error", err)
 		os.Exit(1)
@@ -30,8 +30,8 @@ func firstStart(cfg config.Config, db *gorm.DB, logger *slog.Logger) config.Conf
 	if !needed {
 		return cfg
 	}
-	server, code := setup.New(setup.Options{Config: cfg, DB: db, Pages: dashboardPages(), Logger: logger})
-	setup.PrintLink(os.Stdout, cfg.ProxyHTTPAddr, code)
+	server, code := firststart.New(firststart.Options{Config: cfg, DB: db, Pages: dashboardPages(), Logger: logger})
+	firststart.PrintLink(os.Stdout, cfg.ProxyHTTPAddr, code)
 	cfg, err = server.Run(ctx)
 	if errors.Is(err, context.Canceled) {
 		os.Exit(0)

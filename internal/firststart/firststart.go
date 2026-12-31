@@ -1,5 +1,5 @@
-// Package setup answers in place of the hub until the first account exists.
-package setup
+// Package firststart answers in place of the hub until the first account exists.
+package firststart
 
 import (
 	"context"
