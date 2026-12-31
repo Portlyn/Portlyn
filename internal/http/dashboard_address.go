@@ -103,6 +103,17 @@ func (s *Server) closeTemporaryHost(r *stdhttp.Request, user *domain.User) {
 	s.ApplyDashboardAddress(ctx)
 }
 
+// passkeysHere is false where the browser refuses the passkeys of this hub. With
+// a fixed address the host can also differ because a proxy in front replaces it.
+func (s *Server) passkeysHere(r *stdhttp.Request) bool {
+	host := s.visitedHost(r)
+	if host == normalizeBridgeHost(s.dashboardURL()) {
+		return true
+	}
+	temporary := s.dashboard.temporary.Load()
+	return !s.addressInSettings() && (temporary == nil || host != *temporary)
+}
+
 // visitedHost is the name in the address bar of the browser.
 func (s *Server) visitedHost(r *stdhttp.Request) string {
 	if forwarded := r.Header.Get("X-Forwarded-Host"); forwarded != "" && s.requestFromTrustedProxy(r) {

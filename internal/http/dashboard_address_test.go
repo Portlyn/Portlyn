@@ -62,15 +62,25 @@ func TestTemporaryHostClosesAtTheRealAddress(t *testing.T) {
 }
 
 func TestPasskeysOnlyAtTheRealAddress(t *testing.T) {
-	server, _ := newAddressServer(t, false)
-	for host, want := range map[string]string{"203.0.113.9": `"passkeys_here":false`, "portlyn.example.com": `"passkeys_here":true`} {
+	for _, item := range []struct {
+		fixed bool
+		host  string
+		want  string
+	}{
+		{false, "203.0.113.9", `"passkeys_here":false`},
+		{false, "127.0.0.1", `"passkeys_here":false`},
+		{false, "portlyn.example.com", `"passkeys_here":true`},
+		{true, "203.0.113.9", `"passkeys_here":false`},
+		{true, "127.0.0.1", `"passkeys_here":true`},
+	} {
+		server, _ := newAddressServer(t, item.fixed)
 		request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/config", nil)
-		request.Header.Set("X-Forwarded-Host", host)
+		request.Header.Set("X-Forwarded-Host", item.host)
 		request.RemoteAddr = "127.0.0.1:4000"
 		answer := httptest.NewRecorder()
 		server.Router().ServeHTTP(answer, request)
-		if !strings.Contains(answer.Body.String(), want) {
-			t.Errorf("%s: %s", host, answer.Body)
+		if !strings.Contains(answer.Body.String(), item.want) {
+			t.Errorf("%s, fixed %t: %s", item.host, item.fixed, answer.Body)
 		}
 	}
 }

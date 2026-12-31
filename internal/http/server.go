@@ -595,7 +595,7 @@ func (s *Server) loadNode(w stdhttp.ResponseWriter, r *stdhttp.Request) (*domain
 
 func (s *Server) handleAuthConfig(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	config := s.auth.CurrentAuthConfig(r.Context())
-	config["passkeys_here"] = s.visitedHost(r) == normalizeBridgeHost(s.dashboardURL())
+	config["passkeys_here"] = s.passkeysHere(r)
 	writeJSON(w, stdhttp.StatusOK, config)
 }
 
