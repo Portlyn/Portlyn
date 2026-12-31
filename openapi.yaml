@@ -1312,6 +1312,7 @@ paths:
                 ttl_seconds: { type: integer, minimum: 60, maximum: 2592000 }
                 label: { type: string }
       responses:
+        "409": { description: Shared links do not work during a lockdown }
         "201":
           description: Magic link
           content: { application/json: { schema: { $ref: "#/components/schemas/MagicLinkResponse" } } }
@@ -1406,6 +1407,7 @@ paths:
                 expires_at: { type: string, format: date-time, nullable: true, description: Access ends at this time. Without it the link has no end. }
                 max_uses: { type: integer, minimum: 0, maximum: 1000, default: 1, description: Number of people, 0 for no limit }
       responses:
+        "409": { description: Shared links do not work during a lockdown }
         "201":
           description: The link. Its address is only shown here.
           content:
@@ -2649,6 +2651,7 @@ paths:
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/JoinLink" } } } }
         "400": { description: Invalid request }
+        "409": { description: A lockdown closes all of the ports }
 
   /join-links/{id}:
     parameters:
@@ -2722,7 +2725,7 @@ paths:
                 key: { type: string, maxLength: 128 }
       responses:
         "200": { description: State of the link for this visitor, content: { application/json: { schema: { $ref: "#/components/schemas/JoinView" } } } }
-        "403": { description: The owner removed this guest }
+        "403": { description: The owner removed this guest, or a lockdown closes all ports of the link }
         "404": { description: The link does not exist or has ended }
         "409": { description: Too many people joined }
         "429": { description: Too many requests }
