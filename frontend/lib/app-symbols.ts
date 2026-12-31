@@ -51,7 +51,7 @@ import {
   type TablerIcon
 } from "@tabler/icons-react";
 
-import { knownName } from "@/lib/app-icons";
+import { knownName } from "@/lib/known-name";
 
 export interface AppSymbol {
   icon: TablerIcon;
