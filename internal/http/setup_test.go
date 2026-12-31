@@ -2,8 +2,10 @@ package http
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +27,16 @@ settings:
   smtp_password: { env: TEST_SETUP_SMTP }
   alert_emails: [ops@example.com]
   tunnel_server_endpoint: vpn.example.com
+  tunnel_dns_enabled: true
+  tunnel_dns_resolver: 192.168.1.53
+  devices_per_person: 3
+  request_log_enabled: false
+  request_log_days: 30
+  request_log_addresses: short
+  traffic_limit_gb: 500
+  redirect_http_to_https: true
+  acme_email: certs@example.com
+  public_addresses: [203.0.113.5]
 nodes:
   - name: nas
     description: In the basement
@@ -44,6 +56,7 @@ dns_providers:
 domains:
   - name: example.com
     type: root
+    dns_provider: cf
 service_groups:
   - name: all
     default_access_policy:
@@ -62,6 +75,8 @@ services:
     service_groups: [media]
     use_group_policy: true
     ip_allowlist: [10.0.0.0/8]
+    devices_only: true
+    device_sign_in_disabled: true
   - name: Notes
     domain: example.com
     subdomain: notes
@@ -88,6 +103,7 @@ func newSetupTestServer(t *testing.T, mutate ...func(*config.Config)) *Server {
 	server.proxy = proxy.NewManager(store.NewRoutingStore(server.db), proxy.NewInMemoryConfigCache(), proxy.NewInMemoryConfigBus(),
 		server.auth, server.audit, server.logger, nil, proxy.ManagerOptions{ServiceDeploymentStore: server.services})
 	server.exposureReports = store.NewExposureReportStore(server.db)
+	server.lookupHost = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no such host") }
 	t.Setenv("TEST_SETUP_SMTP", "mail-secret")
 	t.Setenv("TEST_SETUP_TOKEN", "dns-secret")
 	t.Setenv("TEST_SETUP_PIN", "2468")
@@ -185,7 +201,10 @@ func TestSetupRoundTrip(t *testing.T) {
 			t.Fatalf("the export has the secret %q:\n%s", secret, exported)
 		}
 	}
-	for _, want := range []string{"api_token: {env: CF_API_TOKEN}", "pin: {env: NOTES_PIN}", "smtp_password: {env: SMTP_PASSWORD}", "allowed_groups:", "- family", "enabled: false"} {
+	for _, want := range []string{"api_token: {env: CF_API_TOKEN}", "pin: {env: NOTES_PIN}", "smtp_password: {env: SMTP_PASSWORD}", "allowed_groups:", "- family", "enabled: false",
+		"dns_provider: cf", "devices_only: true", "device_sign_in_disabled: true", "devices_per_person: 3", "tunnel_dns_enabled: true",
+		"tunnel_dns_resolver: 192.168.1.53", "request_log_enabled: false", "request_log_days: 30", "request_log_addresses: short", "traffic_limit_gb: 500",
+		"redirect_http_to_https: true", "acme_email: certs@example.com", "- 203.0.113.5"} {
 		if !strings.Contains(string(exported), want) {
 			t.Fatalf("the export misses %q:\n%s", want, exported)
 		}
@@ -354,6 +373,15 @@ func TestSetupFileLocksItsEntries(t *testing.T) {
 		{"PATCH", "/settings/alerts", `{}`, 409},
 		{"PATCH", "/users/" + user, `{"password":"another-password","Role":"viewer"}`, 409},
 		{"PATCH", "/tunnel/settings", `{"server_endpoint":"x.example.com"}`, 409},
+		{"PATCH", "/tunnel/settings", `{"devices_per_person":0}`, 409},
+		{"PATCH", "/tunnel/settings", `{"dns_enabled":false}`, 409},
+		{"PATCH", "/settings/request-log", `{"enabled":true}`, 409},
+		{"PATCH", "/settings/request-log", `{"addresses":"full"}`, 409},
+		{"PATCH", "/settings/request-log", `{"traffic_limit_gb":0}`, 409},
+		{"PATCH", "/settings/request-log", `{"enabled":false,"days":30}`, 200},
+		{"PATCH", "/settings/https", `{"redirect_http_to_https":false}`, 409},
+		{"PATCH", "/services/" + service, `{"devices_only":false}`, 409},
+		{"POST", "/blocked-addresses", `{"address":"198.51.100.7"}`, 409},
 		{"POST", "/setup/apply", "services:\n  - {name: Films, domain: example.com, subdomain: films, target_url: 'http://10.0.0.1'}\n", 400},
 	} {
 		if status, body := setupCall(t, server, token, call.method, call.path, call.body); status != call.status || (status >= 400 && !strings.Contains(body, "from home.yaml")) {
