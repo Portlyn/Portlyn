@@ -57,3 +57,11 @@ it("stays on the sign-in page of a service when the session is over", async () =
   expect(router.replace).not.toHaveBeenCalled();
   expect(router.push).not.toHaveBeenCalled();
 });
+
+it("opens a rescue link also while the account setup is not finished", async () => {
+  globalThis.fetch = vi
+    .fn()
+    .mockImplementation(async () => new Response(JSON.stringify({ email: "lena@example.com", role: "admin", must_change_password: true })));
+  open("/rescue#token");
+  expect(await screen.findByText("lena@example.com")).toBeInTheDocument();
+});

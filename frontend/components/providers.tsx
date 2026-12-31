@@ -135,7 +135,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const showSetup = Boolean(
-    user && (user.bootstrap_required || user.must_change_password) && !user.bootstrap_dismissed
+    normalizedPath !== "/rescue" && user && (user.bootstrap_required || user.must_change_password) && !user.bootstrap_dismissed
   );
 
   const handleSetupComplete = useCallback(
