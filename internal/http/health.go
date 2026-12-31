@@ -178,6 +178,9 @@ func probeHTTPHealthTarget(ctx context.Context, client *http.Client, target HTTP
 func ServiceTargetsFromDomain(services []domain.Service) []HTTPHealthTarget {
 	targets := make([]HTTPHealthTarget, 0, len(services))
 	for _, service := range services {
+		if service.IsTerminal() {
+			continue
+		}
 		name := strings.TrimSpace(service.Name)
 		if domainName := strings.TrimSpace(domain.ServiceHost(service)); domainName != "" {
 			name = fmt.Sprintf("%s (%s%s)", name, domainName, strings.TrimSpace(service.Path))

@@ -1,0 +1,200 @@
+package proxy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"portlyn/internal/auth"
+	"portlyn/internal/domain"
+	"portlyn/internal/routing"
+	"portlyn/internal/webterm"
+)
+
+const boxHost = "box.other.test"
+
+func terminalRoute(change func(*routing.RouteConfig)) routing.RouteConfig {
+	route := routing.RouteConfig{
+		ID: "3", ServiceID: 3, ServiceName: "Box", Host: boxHost, Path: "/", TargetURL: "ssh://192.168.1.20:22",
+		Service:         domain.Service{ID: 3, Name: "Box", Path: "/", TargetURL: "ssh://192.168.1.20:22"},
+		EffectivePolicy: domain.AccessPolicy{AccessMode: domain.AccessModeAuthenticated},
+	}
+	if change != nil {
+		change(&route)
+	}
+	return route
+}
+
+func terminalGate(t *testing.T, change func(*routing.RouteConfig)) *gate {
+	t.Helper()
+	pages := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, "page %s cookie=%q", r.URL.Path, r.Header.Get("Cookie"))
+	})
+	return newGate(t, ManagerOptions{EmbeddedAdminUI: pages}, terminalRoute(change))
+}
+
+func TestTerminalPageIsServedOnTheHostOfTheService(t *testing.T) {
+	gate := terminalGate(t, nil)
+	_, handover := gate.signIn(t, "lena@example.com", boxHost, "/")
+	cookie := hostCookie(t, handover)
+	get := func(path string) *httptest.ResponseRecorder {
+		return gate.serve(http.MethodGet, "https://"+boxHost+path, asBrowser, cookie)
+	}
+	if rec := get("/"); rec.Header().Get("Location") != "/terminal/" {
+		t.Fatalf("status %d, location %q", rec.Code, rec.Header().Get("Location"))
+	}
+	for _, path := range []string{"/terminal/", "/_next/static/chunks/a.js"} {
+		if rec := get(path); rec.Body.String() != "page "+path+` cookie=""` {
+			t.Errorf("%s answered %d %q", path, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := get("/_portlyn/terminal/info"); !strings.Contains(rec.Body.String(), `"kind":"ssh"`) || strings.Contains(rec.Body.String(), "192.168") {
+		t.Errorf("info answered %q", rec.Body.String())
+	}
+	for _, path := range []string{"/users/", "/api/v1/me", "/_portlyn/terminal/connect"} {
+		if rec := get(path); rec.Code != http.StatusNotFound {
+			t.Errorf("%s answered %d", path, rec.Code)
+		}
+	}
+}
+
+func TestTerminalAlwaysNeedsAnAccount(t *testing.T) {
+	settings := map[string]func(*routing.RouteConfig){
+		"public": func(r *routing.RouteConfig) { r.EffectivePolicy.AccessMode = domain.AccessModePublic },
+		"PIN": func(r *routing.RouteConfig) {
+			r.EffectiveMethod = domain.AccessMethodPIN
+			r.EffectivePolicy.AccessMode = domain.AccessModePublic
+		},
+		"rule that skips the sign-in": func(r *routing.RouteConfig) {
+			r.AccessRules = []domain.AccessRule{{Action: domain.AccessRuleAllow}}
+		},
+	}
+	for name, change := range settings {
+		t.Run(name, func(t *testing.T) {
+			gate := terminalGate(t, change)
+			for _, path := range []string{"/terminal/", "/_portlyn/terminal/info", "/_portlyn/terminal/connect"} {
+				if rec := gate.serve(http.MethodGet, "https://"+boxHost+path, nil); rec.Code != http.StatusUnauthorized {
+					t.Errorf("%s answered %d", path, rec.Code)
+				}
+			}
+			preflight := http.Header{"Origin": {"https://a.test"}, "Access-Control-Request-Method": {"GET"}}
+			if rec := gate.serve(http.MethodOptions, "https://"+boxHost+"/", preflight); rec.Code != http.StatusUnauthorized {
+				t.Errorf("preflight answered %d", rec.Code)
+			}
+			_, handover := gate.signIn(t, "lena@example.com", boxHost, "/")
+			if rec := gate.serve(http.MethodGet, "https://"+boxHost+"/terminal/", nil, hostCookie(t, handover)); rec.Code != http.StatusOK {
+				t.Errorf("signed in answered %d", rec.Code)
+			}
+		})
+	}
+}
+
+func TestSharedLinkDoesNotOpenATerminal(t *testing.T) {
+	gate := terminalGate(t, nil)
+	rec := httptest.NewRecorder()
+	if err := gate.auth.SetRouteAccessCookie(rec, auth.RouteGrant{ServiceID: 3, Method: sharedLinkMethod}); err != nil {
+		t.Fatal(err)
+	}
+	if got := gate.serve(http.MethodGet, "https://"+boxHost+"/terminal/", nil, rec.Result().Cookies()...); got.Code != http.StatusUnauthorized {
+		t.Fatalf("answered %d", got.Code)
+	}
+}
+
+func TestTerminalAccessIsCheckedAgain(t *testing.T) {
+	ctx := context.Background()
+	changes := map[string]func(gate *gate, user *domain.User, session *domain.Session, route *routing.RouteConfig){
+		"nothing": func(*gate, *domain.User, *domain.Session, *routing.RouteConfig) {},
+		"signed out": func(gate *gate, user *domain.User, session *domain.Session, _ *routing.RouteConfig) {
+			_ = gate.auth.RevokeSession(ctx, user.ID, session.ID)
+		},
+		"turned off": func(gate *gate, user *domain.User, _ *domain.Session, _ *routing.RouteConfig) {
+			_ = gate.users.UpdateColumns(ctx, user.ID, map[string]any{"active": false})
+			gate.auth.InvalidateUser(user.ID)
+		},
+		"only for admins now": func(_ *gate, _ *domain.User, _ *domain.Session, route *routing.RouteConfig) {
+			route.EffectivePolicy = domain.AccessPolicy{AccessMode: domain.AccessModeRestricted, AllowedRoles: domain.JSONStringSlice{domain.RoleAdmin}}
+		},
+		"network blocked": func(_ *gate, _ *domain.User, _ *domain.Session, route *routing.RouteConfig) {
+			route.BlockCIDRs = []string{"203.0.113.0/24"}
+		},
+		"refused by a rule": func(_ *gate, _ *domain.User, _ *domain.Session, route *routing.RouteConfig) {
+			route.AccessRules = []domain.AccessRule{{Action: domain.AccessRuleDeny, Sources: []string{"203.0.113.5"}}}
+		},
+		"another machine": func(_ *gate, _ *domain.User, _ *domain.Session, route *routing.RouteConfig) {
+			route.Service.TargetURL = "ssh://192.168.1.21:22"
+		},
+		"service gone": func(_ *gate, _ *domain.User, _ *domain.Session, route *routing.RouteConfig) {
+			route.Host = "elsewhere.other.test"
+		},
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			gate := terminalGate(t, nil)
+			login, handover := gate.signIn(t, "lena@example.com", boxHost, "/")
+			r := httptest.NewRequest(http.MethodGet, "https://"+boxHost+terminalConnPath, nil)
+			r.RemoteAddr = "203.0.113.5:12345"
+			r.AddCookie(hostCookie(t, handover))
+			opened, ok := gate.manager.matchRoute(ctx, boxHost, "/")
+			if !ok {
+				t.Fatal("no route")
+			}
+			allowed := gate.manager.terminalStillAllowed(r, opened, login.User.ID)
+			if !allowed(ctx) {
+				t.Fatal("not allowed before")
+			}
+			route := terminalRoute(nil)
+			change(gate, login.User, login.Session, &route)
+			gate.manager.routes = newFakeRoutingStore(route)
+			gate.manager.cache = NewInMemoryConfigCache()
+			gate.manager.localCache.Purge()
+			if got := allowed(ctx); got != (name == "nothing") {
+				t.Fatalf("allowed is %v", got)
+			}
+		})
+	}
+}
+
+func TestTerminalTargetsRespectTheLimitsOfTheProxy(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	service := domain.Service{ID: 3, TargetURL: "ssh://" + listener.Addr().String()}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	node := uint(7)
+	tunnel := fakeNodeTunnel{netip.AddrPortFrom(netip.MustParseAddr("10.42.0.3"), uint16(domain.ServiceTunnelPort(3))).String(): listener.Addr().String()}
+	manager := NewManager(newFakeRoutingStore(), nil, nil, nil, nil, nil, nil, ManagerOptions{TunnelDialer: tunnel})
+	open, closed := manager.TerminalDialer(false), manager.TerminalDialer(true)
+
+	if conn, err := open(ctx, service); err != nil {
+		t.Fatal(err)
+	} else {
+		_ = conn.Close()
+	}
+	if _, err := closed(ctx, service); !errors.Is(err, webterm.Blocked) {
+		t.Fatalf("private target: %v", err)
+	}
+	if _, err := open(ctx, domain.Service{TargetURL: "ssh://169.254.169.254"}); !errors.Is(err, webterm.Blocked) {
+		t.Fatalf("metadata address: %v", err)
+	}
+	service.NodeID = &node
+	if _, err := open(ctx, service); !errors.Is(err, webterm.NodeOffline) {
+		t.Fatalf("a node without a tunnel must not lead to the hub's own network: %v", err)
+	}
+	service.Node = &domain.Node{ID: node, WGTunnelIP: "10.42.0.3"}
+	if conn, err := closed(ctx, service); err != nil {
+		t.Fatal(err)
+	} else {
+		_ = conn.Close()
+	}
+}

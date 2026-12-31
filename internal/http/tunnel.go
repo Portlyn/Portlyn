@@ -263,14 +263,7 @@ func (s *Server) handleNodeTunnelTargets(w stdhttp.ResponseWriter, r *stdhttp.Re
 		if err != nil {
 			continue
 		}
-		portStr := parsed.Port()
-		if portStr == "" {
-			if strings.EqualFold(parsed.Scheme, "https") {
-				portStr = "443"
-			} else {
-				portStr = "80"
-			}
-		}
+		portStr := domain.TargetPort(parsed)
 		port, err := strconv.Atoi(portStr)
 		if err != nil || port <= 0 || port > 65535 {
 			continue

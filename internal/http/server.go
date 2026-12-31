@@ -80,6 +80,7 @@ type Server struct {
 	bootWarnings     []StatusCondition
 	breakGlass       breakGlassState
 	portForwards     *store.PortForwardStore
+	terminals        *store.TerminalStore
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
 	monitoring       *store.MonitorStore
@@ -159,6 +160,7 @@ func NewServer(
 		users:            userStore,
 		apiTokens:        store.NewAPITokenStore(db),
 		portForwards:     store.NewPortForwardStore(db),
+		terminals:        store.NewTerminalStore(db),
 		countryUploads:   store.NewCountryDatabaseStore(db),
 		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
@@ -393,6 +395,10 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/clients/{id}/rotate", s.handleRotateClient)
 				r.Delete("/clients/{id}", s.handleDeleteClient)
 
+				r.Get("/terminal-sessions", s.handleListTerminalSessions)
+				r.Delete("/terminal-sessions/{id}", s.handleEndTerminalSession)
+				r.Get("/services/{id}/host-key", s.handleGetHostKey)
+				r.Delete("/services/{id}/host-key", s.handleForgetHostKey)
 				r.Get("/port-forwards", s.handleListPortForwards)
 				r.Post("/port-forwards", s.handleCreatePortForward)
 				r.Get("/port-forwards/{id}", s.handleGetPortForward)

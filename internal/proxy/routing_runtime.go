@@ -102,7 +102,7 @@ func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Rout
 			}
 			route = Route{Broken: true, ServiceID: config.ServiceID, ServiceName: config.ServiceName, Host: normalizeHost(config.Host), Path: normalizePath(config.Path), Service: config.Service}
 		}
-		compiled = append(compiled, route)
+		compiled = append(compiled, withSignIn(route))
 	}
 
 	sort.Slice(compiled, func(i, j int) bool {

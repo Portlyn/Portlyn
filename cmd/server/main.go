@@ -38,6 +38,7 @@ import (
 	"portlyn/internal/store"
 	"portlyn/internal/tunnel"
 	"portlyn/internal/updatecheck"
+	"portlyn/internal/webterm"
 )
 
 var version = "dev"
@@ -524,6 +525,9 @@ func main() {
 	})
 	server.SetPortForwards(portForwards)
 	portForwards.Start(rootCtx)
+	terminals := webterm.New(webterm.Options{Store: store.NewTerminalStore(db), Audit: auditLogger, Logger: logger, Dial: proxyManager.TerminalDialer(!cfg.AllowPrivateUpstreams)})
+	terminals.Start(rootCtx)
+	proxyManager.SetTerminals(terminals)
 	proxyManager.Start(rootCtx)
 	updateChecker := updatecheck.New(updatecheck.Options{
 		Repo:           updateRepo,
@@ -657,6 +661,7 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	acmeManager.StopWorker()
+	terminals.Shutdown()
 	auditSink.Close()
 	accessLog.Close()
 	if redisClient != nil {

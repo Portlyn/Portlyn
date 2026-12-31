@@ -76,7 +76,7 @@ components:
         target_url:
           type: string
           format: uri
-          description: Upstream target. The scheme (http/https) determines the upstream leg; tls_mode only controls the edge.
+          description: Upstream target. The scheme (http/https) determines the upstream leg; tls_mode only controls the edge. ssh://host:22 and vnc://host:5900 make a service that opens in the browser, it always needs a sign-in with an account and a host name without a path.
         tls_mode:
           type: string
           enum: [offload, passthrough, none]
@@ -108,6 +108,7 @@ components:
       properties:
         id: { type: integer }
         name: { type: string }
+        kind: { type: string, enum: [web, ssh, vnc] }
         domain_id: { type: integer }
         subdomain: { type: string }
         hostname: { type: string, description: Fully-qualified host the service is served on }
@@ -397,6 +398,28 @@ components:
         error: { type: string, enum: [unreachable, missing, checksum, invalid, disk, file], description: Why the last attempt failed }
         error_host: { type: string }
         used_by: { type: integer, description: Active services and ports with country or operator rules }
+    TerminalSession:
+      type: object
+      properties:
+        id: { type: integer }
+        service_id: { type: integer }
+        service_name: { type: string }
+        kind: { type: string, enum: [ssh, vnc] }
+        target: { type: string }
+        user_id: { type: integer }
+        user_email: { type: string }
+        login: { type: string, description: Account on the target, empty until it was accepted there }
+        remote_addr: { type: string }
+        started_at: { type: string, format: date-time }
+    ServiceHostKey:
+      type: object
+      properties:
+        service_id: { type: integer }
+        target: { type: string }
+        algorithm: { type: string }
+        fingerprint: { type: string }
+        confirmed_by: { type: string }
+        confirmed_at: { type: string, format: date-time }
     PortForward:
       type: object
       properties:
@@ -1767,6 +1790,58 @@ paths:
           schema: { type: integer }
       responses:
         "200": { description: Rotated, content: { application/json: { schema: { $ref: "#/components/schemas/ClientConfig" } } } }
+        "404": { description: Not found }
+
+  /terminal-sessions:
+    get:
+      summary: List open SSH and VNC sessions
+      parameters:
+        - in: query
+          name: service_id
+          schema: { type: integer }
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TerminalSession" } } } }
+
+  /terminal-sessions/{id}:
+    delete:
+      summary: End an SSH or VNC session
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Ended }
+        "404": { description: Not found }
+
+  /services/{id}/host-key:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    get:
+      summary: Get the confirmed SSH host key of a service
+      responses:
+        "200":
+          description: Host key, null until an admin has confirmed one
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  confirmed: { type: boolean }
+                  host_key:
+                    nullable: true
+                    allOf: [{ $ref: "#/components/schemas/ServiceHostKey" }]
+        "404": { description: Not found }
+    delete:
+      summary: Forget the SSH host key of a service
+      description: The next admin who connects has to confirm the key again.
+      responses:
+        "204": { description: Forgotten }
         "404": { description: Not found }
 
   /port-forwards:
