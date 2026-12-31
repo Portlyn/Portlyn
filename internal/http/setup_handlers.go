@@ -37,6 +37,10 @@ func (s *Server) handleExportSetup(w stdhttp.ResponseWriter, r *stdhttp.Request)
 		name = "service.yaml"
 	}
 	data, err := s.ExportSetup(r.Context(), uint(service))
+	if errors.Is(err, errSetByLabels) {
+		writeError(w, stdhttp.StatusConflict, "set_by_label", err.Error())
+		return
+	}
 	if err != nil {
 		s.handleStoreError(w, err)
 		return
@@ -197,6 +201,10 @@ func (s *Server) refuseLockedSettings(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		return true
 	}
 	current := settingsFields(settings)
+	if current[dockerLabels], err = s.containers.store.LabelsAllowed(r.Context(), 0); err != nil {
+		s.internalError(w, err)
+		return true
+	}
 	for _, mark := range marks {
 		if value, given := wanted[mark.Key]; mark.Section == setup.Settings && given && !sameValue(current[mark.Key], value) {
 			writeSetupLock(w, mark.Key+" comes", mark.File)

@@ -74,6 +74,7 @@ var setupKinds = []setupKind{
 	{
 		section: setup.Nodes, word: "node", api: "nodes", key: "name", request: createNodeRequest{},
 		skip:   []string{"last_seen_at", "version", "status"},
+		later:  []setupField{{name: dockerLabels, typ: reflect.TypeFor[bool]()}},
 		create: func(s *Server) stdhttp.HandlerFunc { return s.handleCreateNode },
 		update: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateNode },
 		remove: func(s *Server) stdhttp.HandlerFunc { return s.handleDeleteNode },
@@ -229,6 +230,13 @@ func SetupFieldOrder(section string) []string {
 	return names
 }
 
+// dockerLabels is the name of a setting and of a field of nodes.
+const dockerLabels = "docker_labels"
+
+type setupDockerSettings struct {
+	Labels *bool `json:"docker_labels"`
+}
+
 type setupSettingGroup struct {
 	path    string
 	request any
@@ -256,6 +264,7 @@ var setupSettings = []setupSettingGroup{
 	{path: "/api/v1/tunnel/settings", request: updateTunnelSettingsRequest{}, prefix: "tunnel_", plain: []string{"devices_per_person"}, live: switchTunnel, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateTunnelSettings }},
 	{path: "/api/v1/settings/https", request: updateHTTPSSettingsRequest{}, live: applyHTTPSSetup, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateHTTPSSettings }},
 	{path: "/api/v1/settings/request-log", request: updateRequestLogSettingsRequest{}, prefix: "request_log_", plain: []string{"traffic_limit_gb"}, live: replaySettings((*Server).handleUpdateRequestLogSettings), handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateRequestLogSettings }},
+	{request: setupDockerSettings{}, live: applyHubLabels, handler: storeHubLabels},
 }
 
 func setupSettingFields() []setupField {

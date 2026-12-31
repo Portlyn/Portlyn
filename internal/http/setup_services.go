@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	stdhttp "net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -16,6 +17,8 @@ import (
 	"portlyn/internal/limits"
 	"portlyn/internal/store"
 )
+
+var errSetByLabels = errors.New("the labels of its container decide this")
 
 func tidyPort(fields map[string]any) error {
 	if fields["target_port"] == nil {
@@ -264,6 +267,26 @@ func openHeaders(value, stored any) any {
 		out = append(out, rule)
 	}
 	return out
+}
+
+// storeHubLabels leaves the services to applyHubLabels, only the running hub
+// knows the containers.
+func storeHubLabels(s *Server) stdhttp.HandlerFunc {
+	return func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		var req setupDockerSettings
+		if !s.decodeAndValidate(w, r, &req) {
+			return
+		}
+		if err := s.containers.store.AllowLabels(r.Context(), 0, req.Labels != nil && *req.Labels); err != nil {
+			s.internalError(w, err)
+			return
+		}
+		writeJSON(w, stdhttp.StatusOK, req)
+	}
+}
+
+func applyHubLabels(ctx context.Context, s *Server, _ *setupRun, body map[string]any) error {
+	return s.useLabels(ctx, 0, body[dockerLabels] == true)
 }
 
 func (s *Server) containerLinks(ctx context.Context) (map[uint]*domain.ServiceContainer, error) {

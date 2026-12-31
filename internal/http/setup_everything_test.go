@@ -12,10 +12,12 @@ import (
 
 const setupWithEverything = `
 settings:
+  docker_labels: true
   auth_texts:
     de: { login_title: Hallo }
 nodes:
   - name: nas
+    docker_labels: true
   - name: attic
 networks:
   - name: Home
@@ -163,7 +165,7 @@ func TestSetupHoldsEverything(t *testing.T) {
 			t.Errorf("the export has the secret %q", secret)
 		}
 	}
-	for _, want := range []string{"network:Home", "'!network:Phones'", "X_API_KEY", "client_cert: required", "navidrome", "www_redirect: to_bare",
+	for _, want := range []string{"docker_labels: true", "network:Home", "'!network:Phones'", "X_API_KEY", "client_cert: required", "navidrome", "www_redirect: to_bare",
 		"hostname: survival.example.com", "join_required: true", "proxy_protocol_version: 1", "spread_targets: true", "name: Company", "BEGIN CERTIFICATE",
 		"00:11:22:33:44:55", "node: attic", "until: \"2031-01-02T03:04:05Z\"", "newcomers: domains", "login_title: Hallo", "{env: CHAT_URL}", "{env: OWN_SECRET}"} {
 		if !strings.Contains(exported, want) {

@@ -12,6 +12,7 @@ import (
 
 	"portlyn/internal/dockerscan"
 	"portlyn/internal/domain"
+	"portlyn/internal/setup"
 	"portlyn/internal/store"
 )
 
@@ -278,31 +279,49 @@ func (s *Server) handleAllowContainerLabels(w stdhttp.ResponseWriter, r *stdhttp
 	if !ok {
 		return
 	}
+	if nodeID != 0 && s.refuseLocked(w, r, setup.Nodes, nodeID) {
+		return
+	}
+	if nodeID == 0 {
+		settings, err := s.appSettings.Get(r.Context())
+		if err != nil {
+			s.internalError(w, err)
+			return
+		}
+		if s.refuseLockedSettings(w, r, settings, map[string]any{dockerLabels: req.Allowed}) {
+			return
+		}
+	}
 	if err := s.containers.store.AllowLabels(r.Context(), nodeID, req.Allowed); err != nil {
 		s.internalError(w, err)
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "container_labels", "node", req.NodeID, map[string]any{"allowed": req.Allowed})
+	if err := s.useLabels(r.Context(), nodeID, req.Allowed); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	s.handleListContainers(w, r)
+}
+
+// useLabels applies the decision at once, when the containers are known.
+func (s *Server) useLabels(ctx context.Context, nodeID uint, allowed bool) error {
 	server, known := s.containers.get(nodeID)
 	if !known {
 		server = containerServer{}
 	}
-	apply := !req.Allowed || (known && server.failure == "")
-	if apply && nodeID == 0 && req.Allowed {
-		leads, err := s.leadsContainers(r.Context())
+	apply := !allowed || (known && server.failure == "")
+	if apply && nodeID == 0 && allowed {
+		leads, err := s.leadsContainers(ctx)
 		if err != nil {
-			s.internalError(w, err)
-			return
+			return err
 		}
 		apply = leads
 	}
-	if apply {
-		if err := s.applyContainers(r.Context(), nodeID, server); err != nil {
-			s.internalError(w, err)
-			return
-		}
+	if !apply {
+		return nil
 	}
-	s.handleListContainers(w, r)
+	return s.applyContainers(ctx, nodeID, server)
 }
 
 func (s *Server) containerServerID(w stdhttp.ResponseWriter, r *stdhttp.Request, nodeID *uint) (uint, bool) {

@@ -198,8 +198,7 @@
           }
         },
         "required": [
-          "name",
-          "node"
+          "name"
         ],
         "type": "object"
       },
@@ -214,6 +213,9 @@
           },
           "description": {
             "$ref": "#/$defs/text"
+          },
+          "docker_labels": {
+            "type": "boolean"
           },
           "heartbeat_auth_mode": {
             "default": "token",
@@ -676,9 +678,6 @@
                 "type": "integer"
               }
             },
-            "required": [
-              "name"
-            ],
             "type": "object"
           },
           "delivery": {
@@ -904,8 +903,7 @@
         },
         "required": [
           "name",
-          "domain",
-          "target_url"
+          "domain"
         ],
         "type": "object"
       },
@@ -1025,6 +1023,9 @@
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
+        },
+        "docker_labels": {
+          "type": "boolean"
         },
         "frontend_base_url": {
           "$ref": "#/$defs/text"

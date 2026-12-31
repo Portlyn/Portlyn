@@ -136,6 +136,9 @@ func (r *setupRun) applyEntry(kind *setupKind, entry setup.Entry) error {
 			return errors.New("is in the file twice")
 		}
 		if current.foreign && kind.section != setup.Users {
+			if kind.section == setup.Services {
+				return errSetByLabels
+			}
 			return errors.New("cannot be changed by a file")
 		}
 	}
@@ -214,7 +217,9 @@ func (r *setupRun) mayCreateUser(wanted map[string]any) bool {
 
 func (r *setupRun) send(kind *setupKind, name string, current *setupItem, wanted, body map[string]any) error {
 	members, changesMembers := body["members"]
+	labels, changesLabels := body[dockerLabels]
 	delete(body, "members")
+	delete(body, dockerLabels)
 	var id uint
 	if current != nil {
 		id = current.id
@@ -257,6 +262,13 @@ func (r *setupRun) send(kind *setupKind, name string, current *setupItem, wanted
 	r.seen[kind.section][id] = true
 	if current != nil {
 		r.secrets[setupEntryKey(kind.section, id)] = changedSecrets(wanted, current.fields, "")
+	}
+	if changesLabels {
+		allowed, ok := labels.(bool)
+		if !ok {
+			return errors.New(dockerLabels + " must be true or false")
+		}
+		return r.s.containers.store.AllowLabels(r.ctx, id, allowed)
 	}
 	if changesMembers {
 		return r.setMembers(name, id, current, members)

@@ -31,6 +31,9 @@ func (s *Server) ExportSetup(ctx context.Context, service uint) ([]byte, error) 
 			return left < right || (left == right && setupAddress(kind.section, items[a].fields) < setupAddress(kind.section, items[b].fields))
 		})
 		for _, item := range items {
+			if item.foreign && item.id == service && kind.section == setup.Services {
+				return nil, errSetByLabels
+			}
 			if item.foreign || (service != 0 && (kind.section != setup.Services || item.id != service)) {
 				continue
 			}

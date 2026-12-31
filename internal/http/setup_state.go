@@ -51,6 +51,16 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 	}
 	state.stored, state.settings = settings, settingsFields(settings)
 
+	hosts, err := s.containers.store.Hosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	labels := map[uint]bool{}
+	for _, item := range hosts {
+		labels[item.NodeID] = item.LabelsAllowed
+	}
+	state.settings[dockerLabels] = labels[0]
+
 	nodes, err := s.nodes.List(ctx)
 	if err != nil {
 		return nil, err
@@ -59,7 +69,9 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 	nodeNames := map[uint]string{}
 	for _, item := range nodes {
 		nodeNames[item.ID] = item.Name
-		state.add(setup.Nodes, item.ID, jsonMap(item), false)
+		fields := jsonMap(item)
+		fields[dockerLabels] = labels[item.ID]
+		state.add(setup.Nodes, item.ID, fields, false)
 	}
 	named, err := s.namedNetworks.List(ctx)
 	if err != nil {

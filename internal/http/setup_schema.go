@@ -22,7 +22,7 @@ func SetupSchema() ([]byte, error) {
 		kind := &setupKinds[i]
 		required := []string{}
 		for _, field := range kind.fields() {
-			if strings.HasPrefix(field.tag, "required") && kind.defaults[field.name] == nil && field.name != "password" {
+			if isRequired(field) && kind.defaults[field.name] == nil && field.name != "password" {
 				required = append(required, field.name)
 			}
 		}
@@ -54,6 +54,11 @@ func SetupSchema() ([]byte, error) {
 	return append(data, '\n'), err
 }
 
+func isRequired(field setupField) bool {
+	rule, _, _ := strings.Cut(field.tag, ",")
+	return rule == "required"
+}
+
 func schemaReference(kind string) map[string]any {
 	return map[string]any{
 		"type": "object", "additionalProperties": false, "required": []string{kind},
@@ -72,6 +77,10 @@ func schemaFields(fields []setupField, defaults map[string]any) map[string]any {
 			item = map[string]any{"type": "string"}
 		default:
 			item = schemaType(field.typ, field.tag)
+		}
+		if field.name == "container" {
+			// An empty one ends following.
+			delete(item, "required")
 		}
 		if value, ok := defaults[field.name]; ok {
 			item["default"] = value
@@ -127,7 +136,7 @@ func schemaType(typ reflect.Type, tag string) map[string]any {
 					properties[name] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 				}
 			}
-			if strings.HasPrefix(field.tag, "required") {
+			if isRequired(field) {
 				required = append(required, name)
 			}
 		}
