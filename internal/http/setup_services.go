@@ -132,7 +132,7 @@ func (r *setupRun) followContainer(name string, wanted, have map[string]any) {
 	if err != nil || atErr != nil || address == "" || node != sameNode {
 		return
 	}
-	if to.Host != at.Host {
+	if !given && to.Host != at.Host {
 		r.note(fmt.Sprintf("service %s: the address follows the container %s", name, container["name"]))
 	}
 	to.Host = at.Host

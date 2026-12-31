@@ -155,7 +155,9 @@ func exportSetup(t *testing.T, server *Server) string {
 func TestSetupHoldsEverything(t *testing.T) {
 	text := everything(t)
 	server := newSetupTestServer(t)
-	applySetup(t, server, text, SetupOptions{})
+	if words := setupWords(applySetup(t, server, text, SetupOptions{})); !strings.Contains(words, "certificate_pem: a certificate\n") {
+		t.Errorf("a certificate is not for reading:\n%s", words)
+	}
 	if again := applySetup(t, server, text, SetupOptions{}); len(again.Changes) != 0 {
 		t.Fatalf("the same file changed something:\n%s", setupWords(again))
 	}

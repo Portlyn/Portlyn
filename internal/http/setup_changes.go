@@ -121,10 +121,18 @@ func compareFields(before, after map[string]any, secrets []string) []SetupFieldC
 		case slices.Contains(secrets, name) || (old[name] != now[name] && now[name] == secretText):
 			out = append(out, SetupFieldChange{Name: name, Secret: true})
 		case old[name] != now[name]:
-			out = append(out, SetupFieldChange{Name: name, From: old[name], To: now[name]})
+			out = append(out, SetupFieldChange{Name: name, From: shortText(old[name]), To: shortText(now[name])})
 		}
 	}
 	return out
+}
+
+// shortText fits a value into the line that people read.
+func shortText(text string) string {
+	if strings.HasPrefix(text, "-----BEGIN ") {
+		return "a certificate"
+	}
+	return strings.ReplaceAll(text, "\n", " ")
 }
 
 func flatten(fields map[string]any, path string, out map[string]string) {
