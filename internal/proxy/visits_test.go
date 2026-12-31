@@ -119,7 +119,7 @@ func TestAccessEndsWithTheLink(t *testing.T) {
 
 func TestVisitsWithAPINEndOneByOne(t *testing.T) {
 	ctx := context.Background()
-	hash, err := auth.HashPassword("4711")
+	hash, err := cheapHash("4711")
 	if err != nil {
 		t.Fatal(err)
 	}

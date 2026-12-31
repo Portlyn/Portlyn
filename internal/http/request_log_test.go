@@ -310,7 +310,7 @@ func TestTheMonthlyLimitWarnsTwice(t *testing.T) {
 
 func TestViewersSeeNoRequests(t *testing.T) {
 	g := newGeoServer(t)
-	hash, err := auth.HashPassword("StrongPass123!")
+	hash, err := cheapHash("StrongPass123!")
 	if err != nil {
 		t.Fatal(err)
 	}

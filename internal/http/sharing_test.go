@@ -19,7 +19,7 @@ func TestSharedLinksAndVisitsOfAService(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 	token := loginAsAdmin(t, server, "admin@example.com", "StrongPass123!")
-	hash, err := auth.HashPassword("4711")
+	hash, err := cheapHash("4711")
 	if err != nil {
 		t.Fatal(err)
 	}
