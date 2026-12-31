@@ -1,10 +1,12 @@
 package proxy
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"portlyn/internal/domain"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -353,17 +355,42 @@ func isAllowedByRestrictedPolicy(user *domain.User, groupIDs []uint, policy doma
 
 func accessWindowMatches(window compiledAccessWindow, now time.Time) bool {
 	local := now.In(window.Location)
-	if len(window.Weekdays) > 0 {
-		if _, ok := window.Weekdays[local.Weekday()]; !ok {
-			return false
+	minutes := local.Hour()*60 + local.Minute()
+	opensOn := func(day time.Weekday) bool {
+		_, ok := window.Weekdays[day]
+		return ok || len(window.Weekdays) == 0
+	}
+	if window.EndMinutes > window.StartMinutes {
+		return opensOn(local.Weekday()) && minutes >= window.StartMinutes && minutes <= window.EndMinutes
+	}
+	// Past midnight the evening before counts. The same start and end is a full day.
+	return opensOn(local.Weekday()) && minutes >= window.StartMinutes ||
+		opensOn(local.AddDate(0, 0, -1).Weekday()) && minutes <= window.EndMinutes
+}
+
+// AccessWindowsOpen tells whether a service with these hours is open.
+func AccessWindowsOpen(windows []domain.AccessWindow, at time.Time) (bool, error) {
+	compiled, err := compileAccessWindows(windows)
+	if err != nil || len(compiled) == 0 {
+		return err == nil, err
+	}
+	return slices.ContainsFunc(compiled, func(window compiledAccessWindow) bool { return accessWindowMatches(window, at) }), nil
+}
+
+// ValidateService finds settings that the proxy could not work with.
+func ValidateService(service domain.Service) error {
+	for name, networks := range map[string][]string{"allowed networks": service.IPAllowlist, "blocked networks": service.IPBlocklist} {
+		if _, err := compileCIDRs(networks); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
-
-	currentMinutes := local.Hour()*60 + local.Minute()
-	if window.EndMinutes >= window.StartMinutes {
-		return currentMinutes >= window.StartMinutes && currentMinutes <= window.EndMinutes
+	if _, err := compileAccessWindows(service.AccessWindows); err != nil {
+		return fmt.Errorf("hours: %w", err)
 	}
-	return currentMinutes >= window.StartMinutes || currentMinutes <= window.EndMinutes
+	if _, err := compileAccessRules(service.AccessRules); err != nil {
+		return fmt.Errorf("access rules: %w", err)
+	}
+	return nil
 }
 
 func matchesAnyPrefix(ip netip.Addr, prefixes []netip.Prefix) bool {

@@ -80,15 +80,6 @@ func TestProxyPassThroughAndFailureModes(t *testing.T) {
 			t.Fatalf("expected bad gateway during upstream failures, got %d", rec.Code)
 		}
 	}
-
-	req = httptest.NewRequest(http.MethodGet, "http://down.example.com/", nil)
-	req.Host = "down.example.com"
-	req.RemoteAddr = "127.0.0.1:12345"
-	rec = httptest.NewRecorder()
-	downManager.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected degraded 503 after repeated upstream failures, got %d: %s", rec.Code, rec.Body.String())
-	}
 }
 
 func TestManagerInvalidateHostPublishesConfigUpdate(t *testing.T) {

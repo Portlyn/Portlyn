@@ -38,6 +38,8 @@ type Manager struct {
 	startOnce                 sync.Once
 	metrics                   *observability.Metrics
 	breakersMu                sync.Mutex
+	transportsMu              sync.Mutex
+	transports                map[string]*http.Transport
 	breakers                  map[string]*targetCircuitState
 	adminHost                 string
 	trustedProxyCIDRs         []string
@@ -74,6 +76,9 @@ type RuntimeRoute struct {
 }
 
 type Route struct {
+	// Broken services answer with an error, so that a service with a shorter path
+	// on the same host does not take over their requests.
+	Broken                bool
 	ServiceID             uint
 	ServiceName           string
 	Host                  string
@@ -152,6 +157,10 @@ type ServiceDeploymentStore interface {
 	Update(ctx context.Context, item *domain.Service) error
 }
 
+// responseTimeout is how long an app may think before it sends anything.
+// Exports, transcoding and long polling need minutes.
+const responseTimeout = 5 * time.Minute
+
 // ownAPITransport reaches the API of this process. The limits for services do
 // not fit it: it is always local, and a certificate request takes a while.
 func ownAPITransport() *http.Transport {
@@ -167,7 +176,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
-			Timeout:   30 * time.Second,
+			Timeout:   10 * time.Second,
 			KeepAlive: 30 * time.Second,
 			Control:   makeDialControl(options.BlockPrivateUpstreams),
 		}).DialContext,
@@ -177,7 +186,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
-		ResponseHeaderTimeout: 15 * time.Second,
+		ResponseHeaderTimeout: responseTimeout,
 		ForceAttemptHTTP2:     true,
 	}
 	if options.LocalCacheTTL <= 0 {
@@ -213,7 +222,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 			IdleConnTimeout:       90 * time.Second,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ExpectContinueTimeout: 1 * time.Second,
-			ResponseHeaderTimeout: 30 * time.Second,
+			ResponseHeaderTimeout: responseTimeout,
 		}
 	}
 
@@ -230,6 +239,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		localCache:                newTTLLRU[string, []Route](options.LocalCacheCapacity, options.LocalCacheTTL),
 		metrics:                   metrics,
 		breakers:                  make(map[string]*targetCircuitState),
+		transports:                map[string]*http.Transport{},
 		adminHost:                 normalizeHost(options.AdminHost),
 		trustedProxyCIDRs:         append([]string(nil), options.TrustedProxyCIDRs...),
 		bootstrapAdminEnabled:     options.BootstrapAdminEnabled,
@@ -466,6 +476,12 @@ func (m *Manager) Handler() http.Handler {
 		}
 		matchedRoute = &route
 		sanitizePortlynIdentityHeaders(r.Header)
+		if route.Broken {
+			outcome = "denied"
+			reason = "invalid_configuration"
+			refuse(writer, r, http.StatusServiceUnavailable, "invalid_configuration", "the settings of this service are not valid", notAvailable(route))
+			return
+		}
 
 		if ok := m.enforceNetworkRules(writer, r, route); !ok {
 			outcome = "denied"
@@ -549,8 +565,7 @@ func (m *Manager) Handler() http.Handler {
 		}
 		m.stripPortlynCredentials(r)
 		if strings.HasPrefix(r.URL.Path, "/") && canonicalPath != r.URL.Path {
-			r.URL.Path = canonicalPath
-			r.URL.RawPath = ""
+			setCanonicalPath(r.URL, canonicalPath)
 		}
 		route.ReverseProxyHandler.ServeHTTP(writer, r)
 	})
@@ -895,6 +910,21 @@ func canonicalRequestPath(value string) (string, bool) {
 	return canonical, true
 }
 
+// setCanonicalPath merges double slashes but keeps encoded ones, apps use them
+// to carry an address inside the path.
+func setCanonicalPath(target *url.URL, canonical string) {
+	raw := target.RawPath
+	target.Path, target.RawPath = canonical, ""
+	if raw == "" {
+		return
+	}
+	if cleaned, ok := canonicalRequestPath(raw); ok {
+		if decoded, err := url.PathUnescape(cleaned); err == nil {
+			target.Path, target.RawPath = decoded, cleaned
+		}
+	}
+}
+
 func stripPathParams(value string) string {
 	segments := strings.Split(value, "/")
 	for i, segment := range segments {
@@ -1008,25 +1038,27 @@ func compileAccessWindows(values []domain.AccessWindow) ([]compiledAccessWindow,
 	for _, value := range values {
 		start, err := time.Parse("15:04", value.StartTime)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%q is not a time like 09:00", value.StartTime)
 		}
 		end, err := time.Parse("15:04", value.EndTime)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%q is not a time like 18:00", value.EndTime)
 		}
 		location := time.UTC
 		if strings.TrimSpace(value.Timezone) != "" {
-			loaded, err := time.LoadLocation(value.Timezone)
+			loaded, err := time.LoadLocation(strings.TrimSpace(value.Timezone))
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("%q is not a time zone like Europe/Berlin", value.Timezone)
 			}
 			location = loaded
 		}
 		weekdays := make(map[time.Weekday]struct{}, len(value.DaysOfWeek))
 		for _, day := range value.DaysOfWeek {
-			if weekday, ok := parseWeekday(day); ok {
-				weekdays[weekday] = struct{}{}
+			weekday, ok := parseWeekday(day)
+			if !ok {
+				return nil, fmt.Errorf("%q is not a day of the week", day)
 			}
+			weekdays[weekday] = struct{}{}
 		}
 		compiled = append(compiled, compiledAccessWindow{
 			Name:         value.Name,
@@ -1040,22 +1072,12 @@ func compileAccessWindows(values []domain.AccessWindow) ([]compiledAccessWindow,
 }
 
 func parseWeekday(value string) (time.Weekday, bool) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "sunday":
-		return time.Sunday, true
-	case "monday":
-		return time.Monday, true
-	case "tuesday":
-		return time.Tuesday, true
-	case "wednesday":
-		return time.Wednesday, true
-	case "thursday":
-		return time.Thursday, true
-	case "friday":
-		return time.Friday, true
-	case "saturday":
-		return time.Saturday, true
-	default:
-		return time.Sunday, false
+	name := strings.ToLower(strings.TrimSpace(value))
+	for day := time.Sunday; day <= time.Saturday; day++ {
+		full := strings.ToLower(day.String())
+		if name == full || name == full[:3] {
+			return day, true
+		}
 	}
+	return time.Sunday, false
 }

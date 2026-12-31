@@ -1,8 +1,11 @@
 package proxy
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -36,6 +39,30 @@ func makeDialControl(blockPrivate bool) func(network, address string, _ syscall.
 		}
 		return nil
 	}
+}
+
+// sharedTransport keeps one transport per kind of target. Routes are rebuilt
+// every few seconds, and new connection pools each time would pile up.
+func (m *Manager) sharedTransport(base *http.Transport, kind string, build func(*http.Transport) *http.Transport) *http.Transport {
+	sum := sha256.Sum256([]byte(kind))
+	key := fmt.Sprintf("%p-%s", base, hex.EncodeToString(sum[:]))
+	m.transportsMu.Lock()
+	defer m.transportsMu.Unlock()
+	if transport, ok := m.transports[key]; ok {
+		return transport
+	}
+	transport := build(base)
+	if transport == nil {
+		return nil
+	}
+	if len(m.transports) >= 512 {
+		for old, unused := range m.transports {
+			unused.CloseIdleConnections()
+			delete(m.transports, old)
+		}
+	}
+	m.transports[key] = transport
+	return transport
 }
 
 func insecureUpstreamTransport(base *http.Transport) *http.Transport {
@@ -219,8 +246,18 @@ func (m *Manager) recordTargetFailure(target string, err error) {
 		state.lastError = err.Error()
 	}
 	if state.consecutiveFailures >= 3 {
-		state.degradedUntil = time.Now().UTC().Add(30 * time.Second)
+		state.degradedUntil = time.Now().UTC().Add(breakerPause)
 	}
+}
+
+const breakerPause = 10 * time.Second
+
+// hangs is true when no connection came about in time. Only then does the
+// breaker save anybody a wait. A refused connection fails at once, and an app
+// that is starting should be back with the next click.
+func hangs(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial" && op.Timeout()
 }
 
 func (m *Manager) recordTargetSuccess(target string) {
@@ -242,10 +279,15 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return resp, nil
 		}
 		lastErr = err
-		if !isIdempotentMethod(req.Method) || attempt+1 >= attempts {
+		var op *net.OpError
+		if !isIdempotentMethod(req.Method) || attempt+1 >= attempts || !errors.As(err, &op) || op.Op != "dial" || op.Timeout() {
 			break
 		}
-		time.Sleep(t.backoff)
+		select {
+		case <-req.Context().Done():
+			return nil, lastErr
+		case <-time.After(t.backoff):
+		}
 	}
 	return nil, lastErr
 }
