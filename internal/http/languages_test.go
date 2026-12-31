@@ -101,6 +101,9 @@ func TestCodesArriveInTheLanguageOfTheAccount(t *testing.T) {
 	if fresh, err := server.users.GetByID(t.Context(), user.ID); err != nil || fresh.Language != "de" {
 		t.Fatalf("%+v %v", fresh, err)
 	}
+	if rec := callAPI(t, server, http.MethodGet, "/api/v1/me", "", login.Token); !strings.Contains(rec.Body.String(), `"language":"de"`) {
+		t.Fatalf("the old account is still in the cache: %s", rec.Body)
+	}
 	if mail := ask(); !strings.Contains(mail, "Dein Anmeldecode") || !strings.Contains(mail, `<html lang="de">`) {
 		t.Fatalf("not in the language of the account: %s", mail)
 	}

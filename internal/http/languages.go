@@ -31,6 +31,7 @@ func (s *Server) handleSetMyLanguage(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		s.internalError(w, err)
 		return
 	}
+	s.auth.InvalidateUser(user.ID)
 	w.WriteHeader(stdhttp.StatusNoContent)
 }
 

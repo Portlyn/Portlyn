@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"portlyn/internal/locale"
 )
 
 func TestRefuseAnswersBrowsersWithAPage(t *testing.T) {
@@ -68,5 +70,17 @@ func TestPagesSpeakTheLanguageOfTheVisitor(t *testing.T) {
 		if got := opensOn(monday.AddDate(0, 0, day)).in("pl"); !strings.HasPrefix(got, "Otwarcie w") {
 			t.Errorf("no text for this day: %s", got)
 		}
+	}
+}
+
+func TestChosenLanguageIsNoCredential(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Accept-Language", "de")
+	req.AddCookie(&http.Cookie{Name: locale.CookieName, Value: "it"})
+	stripPortlynCookies(req.Header)
+	rec := httptest.NewRecorder()
+	writeVisitorPage(rec, req, http.StatusBadGateway, notAnswering(Route{ServiceName: "Foto"}))
+	if !strings.Contains(rec.Body.String(), "Foto non risponde") {
+		t.Fatal(rec.Body.String())
 	}
 }
