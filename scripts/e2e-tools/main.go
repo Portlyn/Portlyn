@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -33,16 +34,32 @@ func main() {
 }
 
 func writeCountries(path string) error {
-	tree, err := mmdbwriter.New(mmdbwriter.Options{DatabaseType: "GeoLite2-Country", IncludeReservedNetworks: true})
+	tree, err := mmdbwriter.New(mmdbwriter.Options{
+		DatabaseType: "GeoLite2-Country", Description: map[string]string{"en": "A few networks for tests"}, IncludeReservedNetworks: true,
+	})
 	if err != nil {
 		return err
 	}
-	for network, code := range map[string]string{"203.0.113.0/24": "FR", "198.51.100.0/24": "DE", "8.8.8.0/24": "US"} {
+	insert := func(network *net.IPNet, code string) error {
+		return tree.Insert(network, mmdbtype.Map{"country": mmdbtype.Map{"iso_code": mmdbtype.String(code)}})
+	}
+	for network, code := range map[string]string{
+		"203.0.113.0/24": "FR", "198.51.100.0/24": "DE", "8.8.8.0/24": "US", "193.0.6.0/24": "NL", "133.11.0.0/24": "JP", "2001:67c:2e8::/48": "NL",
+	} {
 		_, block, err := net.ParseCIDR(network)
 		if err != nil {
 			return err
 		}
-		if err := tree.Insert(block, mmdbtype.Map{"country": mmdbtype.Map{"iso_code": mmdbtype.String(code)}}); err != nil {
+		if err := insert(block, code); err != nil {
+			return err
+		}
+	}
+	// The hub refuses files that are too small to know every country.
+	for i := range 1 << 18 {
+		block := &net.IPNet{IP: make(net.IP, net.IPv6len), Mask: net.CIDRMask(34, 128)}
+		binary.BigEndian.PutUint32(block.IP, 0x24000000|uint32(i>>2))
+		block.IP[4] = byte(i&3) << 6
+		if err := insert(block, []string{"JP", "KR"}[i&1]); err != nil {
 			return err
 		}
 	}
