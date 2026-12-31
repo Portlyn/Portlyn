@@ -3,11 +3,15 @@ package http
 import (
 	"encoding/json"
 	"fmt"
+	stdhttp "net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/proxy"
 	"portlyn/internal/store"
 	"portlyn/internal/webterm"
 )
@@ -50,6 +54,9 @@ func TestATerminalTakesNoOtherWayIn(t *testing.T) {
 	}
 	if status := api.call("POST", "/services", `{`+boxService+`,"access_method_config":{"client_cert":"required"},"use_group_policy":true,"service_group_ids":[1]}`, nil); status != 201 {
 		t.Fatal(status)
+	}
+	if status := api.call("PATCH", "/services/1", `{"access_method_config":{"client_cert":"accepted"},"access_method":"session","use_group_policy":false}`, nil); status != 400 {
+		t.Errorf("a certificate instead of the sign-in: %d", status)
 	}
 	for path, body := range map[string]string{"/links": `{}`, "/magic-link": `{}`, "/keys": `{"name":"Phone"}`} {
 		if status := api.call("POST", "/services/1"+path, body, &problem); status != 400 || problem.Error.Code != "sign_in_required" {
@@ -184,5 +191,40 @@ func TestALabelReplacesTheCertificateOfAService(t *testing.T) {
 	h.report(labelled("whoami", "172.17.0.2", "host", "who.example.com", "access", "account"))
 	if opensWithoutAccount(h.all()[0]) {
 		t.Fatal("the label asks for an account, a certificate still replaces it")
+	}
+}
+
+func TestTheWWWNameLeadsOnDuringALockdown(t *testing.T) {
+	api := newRulesServer(t)
+	api.server.proxy = proxy.NewManager(store.NewRoutingStore(api.server.db), nil, nil, api.server.auth, nil, nil, nil, proxy.ManagerOptions{
+		Limits: api.server.limits(), Lockdown: api.server.lockdown, ServiceDeploymentStore: api.server.services, LocalCacheTTL: time.Nanosecond,
+	})
+	if status := api.call("POST", "/services", `{`+publicService+`}`, nil); status != 201 {
+		t.Fatal(status)
+	}
+	if status := api.call("PATCH", "/domains/1", `{"www_redirect":"to_bare"}`, nil); status != 200 {
+		t.Fatal(status)
+	}
+	if _, _, err := api.server.lockdown.Set(t.Context(), true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	visit := func(address string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(stdhttp.MethodGet, address, nil)
+		req.RemoteAddr = "203.0.113.7:4711"
+		rec := httptest.NewRecorder()
+		api.server.ProxyHandler().ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := visit("http://www.example.com/a"); rec.Code != stdhttp.StatusPermanentRedirect || rec.Header().Get("Location") != "http://example.com/a" {
+		t.Errorf("www: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := visit("http://example.com/a"); rec.Code != stdhttp.StatusUnauthorized {
+		t.Errorf("the service itself: %d", rec.Code)
+	}
+	if status := api.call("PATCH", "/domains/1", `{"ip_blocklist":["203.0.113.7"]}`, nil); status != 200 {
+		t.Fatal(status)
+	}
+	if rec := visit("http://www.example.com/a"); rec.Code != stdhttp.StatusForbidden {
+		t.Errorf("a blocked visitor: %d", rec.Code)
 	}
 }

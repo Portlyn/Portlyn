@@ -28,13 +28,15 @@ func (s *SQLRoutingStore) withHostRedirect(ctx context.Context, host string, rou
 	if item.WWWRedirect == domain.WWWToWWW {
 		to = "www." + name
 	}
+	// The redirect opens nothing, so it goes on during a lockdown. The service it
+	// leads to has its own checks.
 	return []routing.RouteConfig{{
 		ServiceName:     name,
 		DomainID:        item.ID,
 		Host:            host,
 		Path:            "/",
 		TargetURL:       "//" + to,
-		Service:         domain.Service{Name: name, DomainID: item.ID, Domain: item, Enabled: true},
+		Service:         domain.Service{Name: name, DomainID: item.ID, Domain: item, Enabled: true, StaysOpen: true},
 		EffectivePolicy: domain.AccessPolicy{AccessMode: domain.AccessModePublic},
 		AllowCIDRs:      item.IPAllowlist,
 		BlockCIDRs:      item.IPBlocklist,
