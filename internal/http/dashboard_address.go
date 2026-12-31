@@ -82,6 +82,13 @@ func (s *Server) moveDashboard(r *stdhttp.Request, item *domain.AppSettings, add
 	if !s.addressInSettings() || after == before {
 		return
 	}
+	if s.setup.rehearsal {
+		// A file says nothing about the address somebody uses right now.
+		if item.DashboardTemporaryHost == "" {
+			item.DashboardTemporaryHost = before
+		}
+		return
+	}
 	item.DashboardTemporaryHost = ""
 	if host := s.visitedHost(r); host != after {
 		item.DashboardTemporaryHost = host
