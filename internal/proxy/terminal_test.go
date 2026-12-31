@@ -15,6 +15,7 @@ import (
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
 	"portlyn/internal/routing"
+	"portlyn/internal/store"
 	"portlyn/internal/webterm"
 )
 
@@ -93,6 +94,32 @@ func TestTerminalAlwaysNeedsAnAccount(t *testing.T) {
 				t.Errorf("signed in answered %d", rec.Code)
 			}
 		})
+	}
+}
+
+func TestAPITokenDoesNotOpenATerminal(t *testing.T) {
+	gate := terminalGate(t, nil)
+	tokens := store.NewAPITokenStore(gate.db)
+	gate.auth.SetAPITokenStore(tokens)
+	prefix, token, hash, err := auth.GenerateAPIToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tokens.Create(context.Background(), &domain.APIToken{Name: "ci", Prefix: prefix, TokenHash: hash, Role: domain.RoleAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "https://"+boxHost+"/", nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	if _, _, _, ok := gate.manager.authenticateProxyRequest(r); !ok {
+		t.Fatal("the token itself does not work")
+	}
+	_, handover := gate.signIn(t, "lena@example.com", boxHost, "/")
+	for name, cookies := range map[string][]*http.Cookie{"alone": nil, "with a session": {hostCookie(t, handover)}} {
+		for _, path := range []string{terminalPage, terminalInfoPath, terminalConnPath} {
+			if rec := gate.serve(http.MethodGet, "https://"+boxHost+path, r.Header, cookies...); rec.Code != http.StatusUnauthorized {
+				t.Errorf("%s: %s answered %d", name, path, rec.Code)
+			}
+		}
 	}
 }
 
