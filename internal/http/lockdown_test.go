@@ -119,8 +119,8 @@ func TestRestrictedServiceStaysRestrictedDuringALockdown(t *testing.T) {
 	if _, _, err := api.server.lockdown.Set(context.Background(), true, "test"); err != nil {
 		t.Fatal(err)
 	}
-	policy, _, _, _ := api.server.effectiveAccess(domain.Service{AccessMode: domain.AccessModeRestricted, AllowedGroups: domain.JSONUintSlice{4}})
-	if policy.AccessMode != domain.AccessModeRestricted || len(policy.AllowedGroups) != 1 {
-		t.Fatalf("got %+v", policy)
+	terms, _ := api.server.termsNow(domain.Service{AccessMode: domain.AccessModeRestricted, AllowedGroups: domain.JSONUintSlice{4}})
+	if terms.Policy.AccessMode != domain.AccessModeRestricted || len(terms.Policy.AllowedGroups) != 1 {
+		t.Fatalf("got %+v", terms.Policy)
 	}
 }

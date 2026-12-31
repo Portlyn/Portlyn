@@ -31,7 +31,8 @@ func (s *Server) handleMyApps(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		s.internalError(w, err)
 		return
 	}
-	services = slices.DeleteFunc(services, func(item domain.Service) bool { return !openableApp(user, groupIDs, item) })
+	providers := s.auth.ConnectedProviders(r.Context(), user.ID)
+	services = slices.DeleteFunc(services, func(item domain.Service) bool { return !s.openableApp(user, groupIDs, providers, item) })
 	shortcuts, err := s.appShortcuts.ByService(r.Context(), user.ID)
 	if err != nil {
 		s.internalError(w, err)
@@ -50,8 +51,8 @@ func (s *Server) handleMyApps(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"apps": apps})
 }
 
-func openableApp(user *domain.User, groupIDs []uint, item domain.Service) bool {
-	return item.Enabled && !strings.HasPrefix(domain.ServiceHost(item), "*") && viewerCanAccessService(user, groupIDs, item)
+func (s *Server) openableApp(user *domain.User, groupIDs, providers []uint, item domain.Service) bool {
+	return item.Enabled && !strings.HasPrefix(domain.ServiceHost(item), "*") && s.canOpenNow(user, groupIDs, providers, item)
 }
 
 func sectionName(item domain.Service) string {
@@ -73,7 +74,7 @@ func (s *Server) myAppFromRequest(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	}
 	user, _ := auth.UserFromContext(r.Context())
 	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
-	if !openableApp(user, groupIDs, *item) {
+	if !s.openableApp(user, groupIDs, s.auth.ConnectedProviders(r.Context(), user.ID), *item) {
 		writeError(w, stdhttp.StatusNotFound, "not_found", "not found")
 		return 0, 0, false
 	}

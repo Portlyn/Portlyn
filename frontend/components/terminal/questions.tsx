@@ -6,28 +6,30 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Form, PasswordField, TextField } from "@/components/ui/field";
 import { CopyLine } from "@/components/ui/notice";
+import { useT } from "@/lib/language";
 import type { Prompt } from "./ssh-session";
 import styles from "./terminal.module.css";
 
 export function TrustDialog({ name, fingerprint, onAnswer }: { name: string; fingerprint: string; onAnswer: (yes: boolean) => void }) {
+  const t = useT();
   return (
     <Dialog
       open
       sticky
       onClose={() => onAnswer(false)}
-      title={`Is this ${name}?`}
+      title={t("terminal.trustTitle", { name })}
       footer={
         <>
-          <Button onClick={() => onAnswer(false)}>Cancel</Button>
+          <Button onClick={() => onAnswer(false)}>{t("action.cancel")}</Button>
           <Button variant="primary" onClick={() => onAnswer(true)}>
-            Trust and connect
+            {t("terminal.trust")}
           </Button>
         </>
       }
     >
       <div className={styles.compare}>
-        <p>Compare the fingerprint with the one on the machine.</p>
-        <CopyLine value={fingerprint} label="Copy fingerprint" />
+        <p>{t("terminal.trustText")}</p>
+        <CopyLine value={fingerprint} label={t("terminal.copyFingerprint")} />
       </div>
     </Dialog>
   );
@@ -36,18 +38,19 @@ export function TrustDialog({ name, fingerprint, onAnswer }: { name: string; fin
 const FORM = "terminal-prompt";
 
 export function PromptDialog({ prompt, onAnswer, onCancel }: { prompt: Prompt; onAnswer: (answers: string[]) => void; onCancel: () => void }) {
+  const t = useT();
   const [answers, setAnswers] = useState(() => prompt.questions.map(() => ""));
   return (
     <Dialog
       open
       sticky
       onClose={onCancel}
-      title="Sign in"
+      title={t("signIn.button")}
       footer={
         <>
-          <Button onClick={onCancel}>Cancel</Button>
+          <Button onClick={onCancel}>{t("action.cancel")}</Button>
           <Button variant="primary" type="submit" form={FORM}>
-            Continue
+            {t("action.continue")}
           </Button>
         </>
       }

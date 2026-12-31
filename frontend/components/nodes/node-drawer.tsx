@@ -121,6 +121,7 @@ export function NodeDrawer({
       open={open && node !== undefined}
       onClose={onClose}
       title={node?.name}
+      source={editing && node ? { section: "nodes", id: node.id } : undefined}
       footer={
         editing ? (
           <DrawerButtons form={FORM} busy={busy} onCancel={onClose} />

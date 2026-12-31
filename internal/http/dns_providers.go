@@ -197,6 +197,9 @@ func openDNSProvider(name string, config map[string]string) (dnsClient, error) {
 // checkDNSProvider signs in at the provider and remembers the result. When it
 // works, the domains it manages get what they still lack.
 func (s *Server) checkDNSProvider(ctx context.Context, item *domain.DNSProvider) error {
+	if s.setup.rehearsal {
+		return nil
+	}
 	domains, err := s.domains.List(ctx)
 	if err != nil {
 		return err

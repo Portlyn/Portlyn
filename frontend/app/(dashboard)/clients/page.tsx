@@ -1,11 +1,11 @@
 "use client";
 
-import { IconDeviceMobile, IconPencil, IconQrcode, IconTrash } from "@tabler/icons-react";
+import { IconDeviceMobile, IconPencil, IconRefresh, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 
-import { ConfigDialog } from "@/components/devices/config-dialog";
+import { ConfigDialog, type DeviceConfig } from "@/components/devices/config-dialog";
 import { deviceState, toAccess } from "@/components/devices/device-access";
-import { DeviceDrawer, reachOf } from "@/components/devices/device-drawer";
+import { DeviceDrawer, ownerOf, reachOf } from "@/components/devices/device-drawer";
 import { type DeviceDraft, DeviceForm } from "@/components/devices/device-form";
 import { TunnelNotice } from "@/components/nodes/tunnel-notice";
 import { useTunnelSetup } from "@/components/nodes/tunnel-setup";
@@ -19,7 +19,7 @@ import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import { DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
-import type { MeshClient, MeshClientConfigResponse, Node, TunnelSettings } from "@/lib/types";
+import type { MeshClient, MeshClientConfigResponse, Node, TunnelSettings, User } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useResource } from "@/lib/use-resource";
 
@@ -29,7 +29,8 @@ function loadDevices() {
   return Promise.all([
     apiFetch<MeshClient[]>("/api/v1/clients"),
     apiFetch<Node[]>("/api/v1/nodes"),
-    apiFetch<TunnelSettings>("/api/v1/tunnel/settings")
+    apiFetch<TunnelSettings>("/api/v1/tunnel/settings"),
+    apiFetch<User[]>("/api/v1/users")
   ]);
 }
 
@@ -37,29 +38,28 @@ export default function DevicesPage() {
   const { data, error, reload } = useResource(loadDevices, "Devices could not be loaded.", 10_000);
   const [adding, setAdding] = useState(false);
   const [drawer, setDrawer] = useState({ open: false, id: 0, editing: false });
-  const [config, setConfig] = useState<{ open: boolean; value: MeshClientConfigResponse | null }>({ open: false, value: null });
+  const [config, setConfig] = useState<{ open: boolean; value: DeviceConfig | null }>({ open: false, value: null });
   const [confirm, setConfirm] = useState<{ open: boolean; action: "delete" | "rotate"; device?: MeshClient }>({
     open: false,
     action: "delete"
   });
   const { busy, run } = useAction();
   const setup = useTunnelSetup();
-  const [devices, nodes, tunnel] = data ?? [null, [], null];
+  const [devices, nodes, tunnel, users] = data ?? [null, [], null, []];
   const selected = devices?.find((device) => device.id === drawer.id);
 
-  const showConfig = async (path: string, payload?: object) =>
-    setConfig({
-      open: true,
-      value: await apiFetch<MeshClientConfigResponse>(path, { method: "POST", body: payload && JSON.stringify(payload) })
-    });
+  const showConfig = async (path: string, payload?: object) => {
+    const value = await apiFetch<MeshClientConfigResponse>(path, { method: "POST", body: payload && JSON.stringify(payload) });
+    setConfig({ open: true, value: { name: value.client.name, config_text: value.config_text } });
+  };
 
   /** Shares the local networks that were picked and returns the rest of the request. */
-  const prepare = async ({ name, description, selected: picked }: DeviceDraft) => {
+  const prepare = async ({ selected: picked, ...rest }: DeviceDraft) => {
     const { access, share } = toAccess(picked, nodes);
     for (const { id, networks } of share) {
       await apiFetch(`/api/v1/nodes/${id}`, { method: "PATCH", body: JSON.stringify({ advertised_subnets: networks.join(",") }) });
     }
-    return { name, description, ...access };
+    return { ...rest, ...access };
   };
 
   const create = (draft: DeviceDraft) =>
@@ -84,7 +84,7 @@ export default function DevicesPage() {
     const path = `/api/v1/clients/${device.id}`;
     const done =
       action === "rotate"
-        ? await run(() => showConfig(`${path}/rotate`), "The code could not be created.")
+        ? await run(() => showConfig(`${path}/rotate`), "The config could not be created.")
         : await run(() => apiFetch(path, { method: "DELETE" }), "The device could not be deleted.");
     if (done) {
       setConfirm({ ...confirm, open: false });
@@ -119,6 +119,14 @@ export default function DevicesPage() {
             })}
             columns={[
               {
+                key: "person",
+                label: "Belongs to",
+                width: "minmax(0, 1.2fr)",
+                show: "tablet",
+                render: (device) =>
+                  ownerOf(device, users) ?? <span className="muted">Nobody</span>
+              },
+              {
                 key: "reach",
                 label: "Can reach",
                 width: "minmax(0, 1.4fr)",
@@ -126,7 +134,7 @@ export default function DevicesPage() {
                 render: (device) =>
                   reachOf(device, nodes)
                     .map(({ node, network }) => `${node}, ${network}`)
-                    .join("; ") || "Nothing"
+                    .join("; ") || <span className="muted">Services only</span>
               },
               {
                 key: "status",
@@ -134,7 +142,7 @@ export default function DevicesPage() {
                 width: "minmax(140px, 0.8fr)",
                 wrap: true,
                 render: (device) => {
-                  const state = deviceState(device);
+                  const state = deviceState(device.outdated, device.wg_last_handshake);
                   return <Status tone={state.tone}>{state.label}</Status>;
                 }
               }
@@ -145,8 +153,8 @@ export default function DevicesPage() {
                 entries={[
                   { label: "Edit", icon: <IconPencil />, onSelect: () => setDrawer({ open: true, id: device.id, editing: true }) },
                   {
-                    label: "New code",
-                    icon: <IconQrcode />,
+                    label: "New config",
+                    icon: <IconRefresh />,
                     onSelect: () => setConfirm({ open: true, action: "rotate", device })
                   },
                   "line",
@@ -159,7 +167,7 @@ export default function DevicesPage() {
                 ]}
               />
             )}
-            empty="Phones and laptops that reach your networks through WireGuard."
+            empty="Phones and laptops that reach your services and networks through WireGuard."
           />
         ) : error ? null : (
           <LoadingRows />
@@ -172,7 +180,7 @@ export default function DevicesPage() {
         title="New device"
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={() => setAdding(false)} submitLabel="Create" />}
       >
-        <DeviceForm id={FORM} nodes={nodes} onSubmit={create}>
+        <DeviceForm id={FORM} nodes={nodes} users={users} onSubmit={create}>
           {setup.field}
         </DeviceForm>
       </Drawer>
@@ -180,6 +188,7 @@ export default function DevicesPage() {
         open={drawer.open}
         device={selected}
         nodes={nodes}
+        users={users}
         editing={drawer.editing}
         busy={busy}
         onEdit={() => setDrawer({ ...drawer, editing: true })}
@@ -192,7 +201,7 @@ export default function DevicesPage() {
         open={confirm.open}
         onClose={() => setConfirm({ ...confirm, open: false })}
         onConfirm={() => void confirmed()}
-        title={confirm.action === "rotate" ? `New code for ${confirm.device?.name}?` : `Delete ${confirm.device?.name}?`}
+        title={confirm.action === "rotate" ? `New config for ${confirm.device?.name}?` : `Delete ${confirm.device?.name}?`}
         confirmLabel={confirm.action === "rotate" ? "Create" : "Delete"}
         busy={busy}
       >

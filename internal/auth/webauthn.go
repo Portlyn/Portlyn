@@ -42,6 +42,7 @@ type WebAuthnService struct {
 	sessions    map[string]webauthnSessionEntry
 	store       WebAuthnSessionStore
 
+	configMu      sync.RWMutex
 	rpDisplayName string
 	frontendBase  string
 	decoySecret   []byte
@@ -70,6 +71,8 @@ func NewWebAuthnService(credentials CredentialStore, users UserStoreReader) *Web
 }
 
 func (w *WebAuthnService) Configure(rpDisplayName, frontendBase string) {
+	w.configMu.Lock()
+	defer w.configMu.Unlock()
 	w.rpDisplayName = strings.TrimSpace(rpDisplayName)
 	w.frontendBase = strings.TrimRight(strings.TrimSpace(frontendBase), "/")
 }
@@ -79,6 +82,8 @@ func (w *WebAuthnService) SetSessionStore(store WebAuthnSessionStore) {
 }
 
 func (w *WebAuthnService) instance() (*webauthn.WebAuthn, error) {
+	w.configMu.RLock()
+	defer w.configMu.RUnlock()
 	if w.frontendBase == "" {
 		return nil, errors.New("webauthn: frontend base url not configured")
 	}
@@ -104,6 +109,9 @@ type webauthnUser struct {
 }
 
 func (u *webauthnUser) WebAuthnID() []byte {
+	if u.user.WebAuthnHandle != "" {
+		return []byte(u.user.WebAuthnHandle)
+	}
 	return []byte(fmt.Sprintf("user-%d", u.user.ID))
 }
 func (u *webauthnUser) WebAuthnName() string { return u.user.Email }
@@ -141,10 +149,6 @@ type BeginRegistrationResult struct {
 }
 
 func (w *WebAuthnService) BeginRegistration(ctx context.Context, userID uint) (*BeginRegistrationResult, error) {
-	instance, err := w.instance()
-	if err != nil {
-		return nil, err
-	}
 	user, err := w.users.GetByID(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -153,19 +157,7 @@ func (w *WebAuthnService) BeginRegistration(ctx context.Context, userID uint) (*
 	if err != nil {
 		return nil, err
 	}
-	wu := &webauthnUser{user: user, credentials: creds}
-	options, session, err := instance.BeginRegistration(wu, webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
-		UserVerification: protocol.VerificationRequired,
-	}))
-	if err != nil {
-		return nil, err
-	}
-	id, err := randomSessionID()
-	if err != nil {
-		return nil, err
-	}
-	w.storeSession(id, webauthnSessionEntry{UserID: userID, Session: *session, Purpose: "register"})
-	return &BeginRegistrationResult{Options: options, SessionID: id, ExpiresAt: time.Now().Add(5 * time.Minute)}, nil
+	return w.beginRegistration(&webauthnUser{user: user, credentials: creds}, "register")
 }
 
 func (w *WebAuthnService) FinishRegistration(ctx context.Context, sessionID, label string, response *http.Request) (*domain.UserCredential, error) {
@@ -190,18 +182,9 @@ func (w *WebAuthnService) FinishRegistration(ctx context.Context, sessionID, lab
 	if err != nil {
 		return nil, err
 	}
-	item := &domain.UserCredential{
-		UserID:          entry.UserID,
-		CredentialID:    base64.RawURLEncoding.EncodeToString(credential.ID),
-		PublicKey:       base64.StdEncoding.EncodeToString(credential.PublicKey),
-		AttestationType: credential.AttestationType,
-		AAGUID:          base64.RawURLEncoding.EncodeToString(credential.Authenticator.AAGUID),
-		SignCount:       credential.Authenticator.SignCount,
-		Label:           strings.TrimSpace(label),
-		UserVerified:    credential.Flags.UserVerified,
-		BackupEligible:  credential.Flags.BackupEligible,
-		BackupState:     credential.Flags.BackupState,
-	}
+	item := userCredential(credential)
+	item.UserID = entry.UserID
+	item.Label = strings.TrimSpace(label)
 	if err := w.credentials.Create(ctx, item); err != nil {
 		return nil, err
 	}

@@ -27,7 +27,11 @@ docker compose --env-file .env.docker exec portlyn /app/server backup /data/hub.
 docker compose --env-file .env.docker cp portlyn:/data/hub.backup .
 ```
 
+The request log is not in the backup. Copy the folder `requests` of the data directory if you want to keep it.
+
 ## Restore
+
+A new hub without an account can restore on its [setup page](INSTALL.md#first-start) and needs none of this. Sign-in providers come with the backup, but they lead to the address of the dashboard. If that address does not reach the new hub yet and passwords are turned off, sign in with [`portlyn rescue`](RECOVERY-BREAKGLASS.md).
 
 Stop the hub, restore, start it again. The data that was there before is kept as `before-restore-<time>.backup`.
 

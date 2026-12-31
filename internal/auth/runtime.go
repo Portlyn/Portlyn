@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -20,22 +19,11 @@ func (s *Service) runtimeSettings(ctx context.Context) *domain.AppSettings {
 		}
 	}
 	return &domain.AppSettings{
-		FrontendBaseURL:          s.fallbackFrontendBaseURL,
-		OIDCEnabled:              s.fallbackOIDC.Enabled,
-		OIDCIssuerURL:            s.fallbackOIDC.IssuerURL,
-		OIDCClientID:             s.fallbackOIDC.ClientID,
-		OIDCClientSecret:         s.fallbackOIDC.ClientSecret,
-		OIDCRedirectURL:          s.fallbackOIDC.RedirectURL,
-		OIDCAllowedEmailDomains:  domain.JSONStringSlice(s.fallbackOIDC.AllowedEmailDomains),
-		OIDCAdminRoleClaimPath:   s.fallbackOIDC.AdminRoleClaimPath,
-		OIDCAdminRoleValue:       s.fallbackOIDC.AdminRoleValue,
-		OIDCProviderLabel:        s.fallbackOIDC.DefaultProviderLabel,
-		OIDCAllowEmailLinking:    s.fallbackOIDC.AllowEmailLinking,
-		OIDCRequireVerifiedEmail: s.fallbackOIDC.RequireVerifiedEmail,
-		OTPEnabled:               s.fallbackOTP.Enabled,
-		OTPTokenTTLSeconds:       int(s.fallbackOTP.TokenTTL.Seconds()),
-		OTPRequestLimit:          s.fallbackOTP.RequestLimit,
-		OTPRequestWindowSeconds:  int(s.fallbackOTP.RequestWindow.Seconds()),
+		FrontendBaseURL:         s.fallbackFrontendBaseURL,
+		OTPEnabled:              s.fallbackOTP.Enabled,
+		OTPTokenTTLSeconds:      int(s.fallbackOTP.TokenTTL.Seconds()),
+		OTPRequestLimit:         s.fallbackOTP.RequestLimit,
+		OTPRequestWindowSeconds: int(s.fallbackOTP.RequestWindow.Seconds()),
 	}
 }
 
@@ -70,65 +58,14 @@ func (s *Service) currentOTPConfig(ctx context.Context) config.OTPConfig {
 	}
 }
 
-func (s *Service) currentOIDCConfig(ctx context.Context) config.OIDCConfig {
-	settings := s.runtimeSettings(ctx)
-	return config.OIDCConfig{
-		Enabled:              settings.OIDCEnabled,
-		IssuerURL:            strings.TrimSpace(settings.OIDCIssuerURL),
-		ClientID:             strings.TrimSpace(settings.OIDCClientID),
-		ClientSecret:         settings.OIDCClientSecret,
-		RedirectURL:          strings.TrimSpace(settings.OIDCRedirectURL),
-		AllowedEmailDomains:  []string(settings.OIDCAllowedEmailDomains),
-		AdminRoleClaimPath:   strings.TrimSpace(settings.OIDCAdminRoleClaimPath),
-		AdminRoleValue:       strings.TrimSpace(settings.OIDCAdminRoleValue),
-		DefaultProviderLabel: firstNonEmpty(strings.TrimSpace(settings.OIDCProviderLabel), "SSO"),
-		AllowEmailLinking:    settings.OIDCAllowEmailLinking,
-		RequireVerifiedEmail: settings.OIDCRequireVerifiedEmail,
-		ManageRoles:          s.fallbackOIDC.ManageRoles,
-		AllowPrivateIssuer:   s.fallbackOIDC.AllowPrivateIssuer,
-	}
-}
-
-func (s *Service) getOIDCAuthenticator(ctx context.Context) (*OIDCAuthenticator, error) {
-	cfg := s.currentOIDCConfig(ctx)
-	if !cfg.Enabled {
-		return nil, ErrOIDCDisabled
-	}
-	payload, err := json.Marshal(cfg)
-	if err != nil {
-		return nil, err
-	}
-	key := string(payload)
-
-	s.oidcMu.RLock()
-	if s.oidcCache != nil && s.oidcCacheKey == key {
-		authenticator := s.oidcCache
-		s.oidcMu.RUnlock()
-		return authenticator, nil
-	}
-	s.oidcMu.RUnlock()
-
-	authenticator, err := NewOIDCAuthenticator(cfg, s.oidcStateSecret)
-	if err != nil {
-		return nil, err
-	}
-
-	s.oidcMu.Lock()
-	s.oidcCache = authenticator
-	s.oidcCacheKey = key
-	s.oidcMu.Unlock()
-	return authenticator, nil
-}
-
 func (s *Service) CurrentAuthConfig(ctx context.Context) map[string]any {
-	oidcCfg := s.currentOIDCConfig(ctx)
 	otpCfg := s.currentOTPConfig(ctx)
 	return map[string]any{
-		"oidc_enabled":         oidcCfg.Enabled,
-		"oidc_label":           oidcCfg.DefaultProviderLabel,
+		"providers":            s.OfferedProviders(ctx, nil),
 		"otp_enabled":          otpCfg.Enabled && s.canSendCodes(ctx),
 		"local_login_disabled": s.localLoginDisabled(ctx),
 		"ui":                   s.currentAuthUI(ctx),
+		"texts":                s.runtimeSettings(ctx).AuthTexts,
 	}
 }
 

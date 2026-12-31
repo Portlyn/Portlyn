@@ -12,6 +12,9 @@ import (
 )
 
 const (
+	closedPaused      = "paused"
+	closedMaintenance = "maintenance"
+
 	pausedRetry      = 10 * time.Minute
 	maintenanceRetry = 5 * time.Minute
 )
@@ -41,34 +44,31 @@ func PassesMaintenance(checker limits.Checker, maintenance domain.Maintenance, c
 
 // closedFor says why a visitor does not reach a service that is paused or under
 // maintenance. It is empty when the service is open.
-func (m *Manager) closedFor(r *http.Request, route Route) string {
+func (m *Manager) closedFor(route Route, client netip.Addr) string {
 	if route.Standby.Paused {
-		return "paused"
+		return closedPaused
 	}
-	if !route.Standby.On {
+	if !route.Standby.On || m.limits.CheckNetworks(route.Standby.Exempt, client) == "" {
 		return ""
 	}
-	if client, err := m.realClientIP(r); err == nil && m.limits.CheckNetworks(route.Standby.Exempt, client) == "" {
-		return ""
-	}
-	return "maintenance"
+	return closedMaintenance
 }
 
 // refusalOutcome is for the request log, a closed service refuses nobody in particular.
 func refusalOutcome(reason string) string {
-	if reason == "paused" || reason == "maintenance" {
+	if reason == closedPaused || reason == closedMaintenance {
 		return "closed"
 	}
 	return "denied"
 }
 
 func refuseClosed(w http.ResponseWriter, r *http.Request, route Route, reason string) {
-	if reason == "maintenance" {
+	if reason == closedMaintenance {
 		refuseForMaintenance(w, r, route)
 		return
 	}
 	w.Header().Set("Retry-After", retryAfter(pausedRetry))
-	refuse(w, r, http.StatusServiceUnavailable, "paused", "the service is paused", visitorPage{Title: route.ServiceName + " is paused", Text: "Try again later.", Retry: true})
+	refuse(w, r, http.StatusServiceUnavailable, "paused", "the service is paused", visitorPage{Title: say("page.paused", "service", route.ServiceName), Text: say("page.tryLater"), Retry: true})
 }
 
 func refuseForMaintenance(w http.ResponseWriter, r *http.Request, route Route) {
@@ -86,7 +86,7 @@ func retryAfter(wait time.Duration) string {
 }
 
 func maintenancePage(route Route, now time.Time) visitorPage {
-	page := visitorPage{Title: route.ServiceName + " is under maintenance", Text: route.Standby.Text, Retry: true, Reload: 60}
+	page := visitorPage{Title: say("page.maintenance", "service", route.ServiceName), Text: verbatim(route.Standby.Text), Retry: true, Reload: 60}
 	until := route.Standby.Until
 	if until == nil || !until.After(now) {
 		return page
@@ -96,13 +96,14 @@ func maintenancePage(route Route, now time.Time) visitorPage {
 		location = time.UTC
 	}
 	end := until.In(location)
+	clock := end.Format("15:04 MST")
 	switch today := now.In(location); {
 	case end.YearDay() == today.YearDay() && end.Year() == today.Year():
-		page.Note = end.Format("Expected back at 15:04 MST")
+		page.Note = say("page.backAt", "time", clock)
 	case end.Sub(today) < 6*24*time.Hour:
-		page.Note = end.Format("Expected back Monday at 15:04 MST")
+		page.Note = onDay("page.backOnDay", end)
 	default:
-		page.Note = end.Format("Expected back on 2 January at 15:04 MST")
+		page.Note = say("page.backOnDate", "date", end.Format(time.DateOnly), "time", clock)
 	}
 	return page
 }

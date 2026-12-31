@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"portlyn/internal/access"
 	"portlyn/internal/acme"
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
@@ -45,9 +46,13 @@ func (s *Server) handleListServices(w stdhttp.ResponseWriter, r *stdhttp.Request
 	user, _ := auth.UserFromContext(r.Context())
 	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
 	isViewer := user != nil && user.Role == domain.RoleViewer
+	var providers []uint
+	if isViewer {
+		providers = s.auth.ConnectedProviders(r.Context(), user.ID)
+	}
 	visible := make([]domain.Service, 0, len(items))
 	for _, item := range items {
-		if isViewer && (!item.Enabled || !viewerCanAccessService(user, groupIDs, item)) {
+		if isViewer && (!item.Enabled || !s.canOpenNow(user, groupIDs, providers, item)) {
 			continue
 		}
 		visible = append(visible, item)
@@ -102,6 +107,9 @@ func (s *Server) certInfoForService(ctx context.Context, item domain.Service) ac
 
 func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service) serviceHealthInfo {
 	checkedAt := time.Now().UTC()
+	if s.setup.rehearsal {
+		return serviceHealthInfo{Status: "pending", Reason: "not_deployed", CheckedAt: checkedAt}
+	}
 	if status := item.Resting(); status != "" {
 		return serviceHealthInfo{Status: status, Reason: status, CheckedAt: checkedAt}
 	}
@@ -133,7 +141,11 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	client := &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: probeTransport(transport, item)}
 	if item.NodeID != nil && item.Node != nil && s.tunnel != nil {
 		nodeTarget, viaNode := domain.ResolveNodeTarget(item, item.TargetURL)
-		if srv := s.tunnel.Server(); viaNode && srv != nil && srv.Started() {
+		srv := s.tunnel.Server()
+		if srv != nil && srv.Started() && domain.WaitsForNode(item) {
+			return serviceHealthInfo{Status: "unhealthy", Error: "the node has not connected yet", Reason: "target_probe_failed", CheckedAt: checkedAt}
+		}
+		if viaNode && srv != nil && srv.Started() {
 			probeURL, probeHost = nodeTarget.URL, nodeTarget.Host
 			tunnelTransport := &stdhttp.Transport{DialContext: srv.DialContext, DisableKeepAlives: true}
 			defer tunnelTransport.CloseIdleConnections()
@@ -169,30 +181,9 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	return serviceHealthInfo{Status: "healthy", Reason: "target_reachable", CheckedAt: checkedAt, Latency: time.Since(started)}
 }
 
-func viewerCanAccessService(user *domain.User, groupIDs []uint, item domain.Service) bool {
-	if user == nil {
-		return false
-	}
-	policy, method, _, _ := proxy.EffectiveAccessForService(item)
-	switch method {
-	case domain.AccessMethodOIDCOnly:
-		if user.AuthProvider != domain.AuthProviderOIDC || !user.Active {
-			return false
-		}
-	}
-	switch policy.AccessMode {
-	case "", domain.AccessModePublic, domain.AccessModeAuthenticated:
-		return true
-	case domain.AccessModeRestricted:
-		return proxy.AllowedByRestrictedPolicy(user, groupIDs, policy)
-	default:
-		return false
-	}
-}
-
 func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert acme.CertInfo) map[string]any {
-	policy, method, effectiveConfig, inheritedFrom := proxy.EffectiveAccessForService(item)
-	riskScore, riskReasons := serviceRiskAssessment(item, policy.AccessMode, method, effectiveConfig, nil)
+	terms, inheritedFrom := access.Of(item)
+	riskScore, riskReasons := serviceRiskAssessment(item, terms.Policy.AccessMode, terms.Method, terms.Config, nil)
 	riskScore, riskReasons = applyCertRisk(riskScore, riskReasons, cert)
 	return map[string]any{
 		"id":                     item.ID,
@@ -207,22 +198,24 @@ func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert a
 		"target_url":             "",
 		"tls_mode":               "",
 		"auth_policy":            item.AuthPolicy,
-		"access_mode":            policy.AccessMode,
+		"access_mode":            terms.Policy.AccessMode,
 		"allowed_roles":          []string{},
 		"allowed_groups":         []uint{},
 		"allowed_service_groups": []uint{},
+		"allowed_users":          []uint{},
 		"access_policy": map[string]any{
-			"access_mode":            policy.AccessMode,
+			"access_mode":            terms.Policy.AccessMode,
 			"allowed_roles":          []string{},
 			"allowed_groups":         []uint{},
 			"allowed_service_groups": []uint{},
+			"allowed_users":          []uint{},
 		},
 		"use_group_policy":               item.UseGroupPolicy,
 		"access_method":                  normalizeOptionalAccessMethod(item.AccessMethod),
-		"access_method_config":           sanitizeAccessMethodConfig(method, effectiveConfig),
-		"effective_access_mode":          policy.AccessMode,
-		"effective_access_method":        method,
-		"effective_access_method_config": sanitizeAccessMethodConfig(method, effectiveConfig),
+		"access_method_config":           publicAccessMethodConfig(terms.Method, terms.Config),
+		"effective_access_mode":          terms.Policy.AccessMode,
+		"effective_access_method":        terms.Method,
+		"effective_access_method_config": publicAccessMethodConfig(terms.Method, terms.Config),
 		"access_message":                 strings.TrimSpace(item.AccessMessage),
 		"service_groups":                 []map[string]any{},
 		"inherited_from_group":           serviceGroupBrief(inheritedFrom),
@@ -274,6 +267,7 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 
 	item := buildServiceFromCreateRequest(req, subdomain, nil)
+	item.AllowedUsers = s.knownUsers(r, req.AccessPolicy.AllowedUsers)
 	if item.NodeID == nil && strings.TrimSpace(req.Node) != "" {
 		nodeID, ok := s.resolveNodeName(w, r.Context(), req.Node)
 		if !ok {
@@ -368,6 +362,8 @@ func buildServiceFromCreateRequest(req createServiceRequest, subdomain string, e
 		AccessRules:          toAccessRules(req.AccessRules),
 		LoginHosts:           domain.JSONStringSlice(req.LoginHosts),
 		StaysOpen:            req.StaysOpen,
+		DevicesOnly:          req.DevicesOnly,
+		DeviceSignInDisabled: req.NoDeviceSignIn,
 		NodeID:               req.NodeID,
 	}
 }
@@ -449,6 +445,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		item.AllowedRoles = normalizeStringList(req.AccessPolicy.AllowedRoles)
 		item.AllowedGroups = domain.JSONUintSlice(req.AccessPolicy.AllowedGroups)
 		item.AllowedServiceGroups = domain.JSONUintSlice(req.AccessPolicy.AllowedServiceGroups)
+		item.AllowedUsers = s.knownUsers(r, req.AccessPolicy.AllowedUsers)
 	}
 	if req.UseGroupPolicy != nil {
 		item.UseGroupPolicy = *req.UseGroupPolicy
@@ -501,6 +498,12 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 		item.LoginHosts = hosts
 	}
+	if req.DevicesOnly != nil {
+		item.DevicesOnly = *req.DevicesOnly
+	}
+	if req.NoDeviceSignIn != nil {
+		item.DeviceSignInDisabled = *req.NoDeviceSignIn
+	}
 	if req.ClearNodeID != nil && *req.ClearNodeID {
 		item.NodeID = nil
 	} else if req.NodeID != nil {
@@ -539,7 +542,11 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 			return
 		}
 	}
-	if err := s.services.UpdateWithTargets(r.Context(), item); err != nil {
+	save := s.services.UpdateWithTargets
+	if req.AccessPolicy != nil {
+		save = s.services.UpdateWithTargetsAndPeople
+	}
+	if err := save(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return
 	}

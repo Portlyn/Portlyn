@@ -67,8 +67,8 @@ test.describe("domains and routing", () => {
     await expect(page.getByText("Everyone with an account")).toBeVisible();
 
     await page.getByRole("button", { name: "Edit", exact: true }).first().click();
-    await page.getByRole("radio", { name: "Only some groups" }).click();
-    await page.getByRole("combobox", { name: "Groups" }).click();
+    await page.getByRole("radio", { name: "Only some people or groups" }).click();
+    await page.getByRole("combobox", { name: "People and groups" }).click();
     await page.getByRole("option", { name: "Admins" }).click();
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Save", exact: true }).click();

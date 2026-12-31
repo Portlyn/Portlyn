@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
+import { useT } from "@/lib/language";
 import { type TerminalInfo, endingOf } from "./connection";
 import { ConnectFrame, EndNotice, SessionFrame, useLeaveWarning } from "./frame";
 import { KeyBar } from "./key-bar";
@@ -26,6 +27,7 @@ function visibleText(term: Terminal) {
 }
 
 export default function SshView({ info }: { info: TerminalInfo }) {
+  const t = useT();
   const [phase, setPhase] = useState<Phase>("idle");
   const [reason, setReason] = useState("");
   const [hostKey, setHostKey] = useState<HostKey | null>(null);
@@ -133,7 +135,7 @@ export default function SshView({ info }: { info: TerminalInfo }) {
   const copy = () => {
     const term = terminal.current;
     if (!term) return;
-    void navigator.clipboard.writeText(term.hasSelection() ? term.getSelection() : visibleText(term)).then(() => toast.success("Copied."));
+    void navigator.clipboard.writeText(term.hasSelection() ? term.getSelection() : visibleText(term)).then(() => toast.success(t("action.copied")));
     term.focus();
   };
 
@@ -143,7 +145,7 @@ export default function SshView({ info }: { info: TerminalInfo }) {
         terminal.current?.paste(text);
         terminal.current?.focus();
       },
-      () => toast.error(null, "The browser does not allow reading the clipboard.")
+      () => toast.error(null, t("terminal.clipboardDenied"))
     );
   };
 
@@ -157,9 +159,9 @@ export default function SshView({ info }: { info: TerminalInfo }) {
           notice={shellSeen && phase === "ended" ? <EndNotice reason={reason} name={info.name} onAgain={again} /> : null}
           buttons={
             <>
-              {clipboard ? <Button onClick={copy}>Copy</Button> : null}
-              {clipboard && connected ? <Button onClick={paste}>Paste</Button> : null}
-              {connected ? <Button onClick={() => session.current?.close()}>Disconnect</Button> : null}
+              {clipboard ? <Button onClick={copy}>{t("action.copy")}</Button> : null}
+              {clipboard && connected ? <Button onClick={paste}>{t("terminal.paste")}</Button> : null}
+              {connected ? <Button onClick={() => session.current?.close()}>{t("connection.disconnect")}</Button> : null}
             </>
           }
           keys={

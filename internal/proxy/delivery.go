@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -191,8 +192,9 @@ func (m *Manager) transportWithout2(current http.RoundTripper) http.RoundTripper
 }
 
 func refuseUpload(w http.ResponseWriter, r *http.Request, limit int64) {
-	text := fmt.Sprintf("At most %d MB can be sent at once.", limit>>20)
-	refuse(w, r, http.StatusRequestEntityTooLarge, "too_large", text, visitorPage{Title: "This is too large", Text: text})
+	size := strconv.FormatInt(limit>>20, 10)
+	refuse(w, r, http.StatusRequestEntityTooLarge, "too_large", "at most "+size+" MB can be sent at once",
+		visitorPage{Title: say("page.tooLarge"), Text: say("page.uploadLimit", "size", size)})
 }
 
 // unanswered replies when the target did not, or when the request broke off.
@@ -208,7 +210,7 @@ func (m *Manager) unanswered(w http.ResponseWriter, r *http.Request, route Route
 		refuseForMaintenance(w, r, route)
 	case errors.As(err, &slow) && slow.Timeout() && !hangs(err):
 		refuse(w, r, http.StatusGatewayTimeout, "upstream_timeout", "upstream target did not answer in time",
-			visitorPage{Title: route.ServiceName + " takes too long to answer", Text: "Try again in a few minutes.", Retry: true})
+			visitorPage{Title: say("page.tooSlow", "service", route.ServiceName), Text: say("page.retryLater"), Retry: true})
 	default:
 		refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", notAnswering(route))
 	}

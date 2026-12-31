@@ -10,6 +10,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	yaml "go.yaml.in/yaml/v3"
+
+	"portlyn/internal/firststart"
 )
 
 const (
@@ -71,16 +73,19 @@ func registeredRoutes(t *testing.T, server *Server) map[string]bool {
 	}
 
 	found := make(map[string]bool)
-	err := chi.Walk(routes, func(method string, route string, _ stdhttp.Handler, _ ...func(stdhttp.Handler) stdhttp.Handler) error {
+	add := func(method string, route string, _ stdhttp.Handler, _ ...func(stdhttp.Handler) stdhttp.Handler) error {
 		key := method + " " + normalizeRoute(route)
 		if openAPIExcluded[key] {
 			return nil
 		}
 		found[key] = true
 		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk routes: %v", err)
+	}
+	firstStart, _ := firststart.New(firststart.Options{})
+	for _, part := range []chi.Routes{routes, firstStart.Routes()} {
+		if err := chi.Walk(part, add); err != nil {
+			t.Fatalf("walk routes: %v", err)
+		}
 	}
 	if len(found) == 0 {
 		t.Fatal("no routes found")

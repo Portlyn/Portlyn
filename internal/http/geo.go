@@ -172,6 +172,9 @@ func (s *Server) checkPlaceRules(w stdhttp.ResponseWriter, before, after placeRu
 	if (!newCountry || s.geoip.Available()) && (!newOperator || s.geoip.HasOperators()) {
 		return true
 	}
+	if s.setup.rehearsal && s.countryDatabaseEnabled() {
+		return true
+	}
 	code, message := "country_database_failed", "the country database could not be loaded"
 	switch status := s.countryDatabaseStatus(); {
 	case !status.Enabled:

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"portlyn/internal/access"
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
 )
@@ -105,19 +106,12 @@ func takeKeyFromQuery(target *url.URL) string {
 	return key
 }
 
-// openWithKey notes the key in the route when it opens the service. An outcome
-// means that the request is answered. In a browser a wrong key leads to the
+// checkKey notes the key in the route when it opens the service. When it is
+// refused the request is answered already. In a browser a wrong key leads to the
 // normal sign-in.
-func (m *Manager) openWithKey(w http.ResponseWriter, r *http.Request, route *Route, sent sentKey, path string, closed bool) (outcome, reason string) {
-	if sent.value == "" || m.auth == nil || opensWithoutSignIn(*route) || route.Service.IsTerminal() {
-		return "", ""
-	}
-	if closed {
-		if sent.inCookie || wantsHTML(r) {
-			return "", ""
-		}
-		writeProxyError(w, http.StatusServiceUnavailable, "lockdown", "keys do not work during a lockdown")
-		return "denied", "lockdown"
+func (m *Manager) checkKey(w http.ResponseWriter, r *http.Request, route *Route, sent sentKey, path string) (answer access.KeyAnswer, outcome, reason string) {
+	if sent.value == "" || m.auth == nil {
+		return access.NoKey, "", ""
 	}
 	key, err := m.auth.CheckServiceKey(r.Context(), sent.value, route.ServiceID, m.authoritativeClientIP(r))
 	refusal := keyRefusal{status: http.StatusUnauthorized, code: "invalid_key", message: "this key does not open this service"}
@@ -140,15 +134,15 @@ func (m *Manager) openWithKey(w http.ResponseWriter, r *http.Request, route *Rou
 			auth.SetServiceKeyCookie(w, key, sent.value, m.forwardedProto(r) == "https")
 			w.Header().Set("Cache-Control", "no-store")
 			redirectToReturnPath(w, r, m.requestURL(r))
-			return "service_key", "service_key"
+			return access.KeyRefused, "service_key", "service_key"
 		}
-		return "", ""
+		return access.KeyOpens, "", ""
 	}
 	if sent.inCookie || wantsHTML(r) {
-		return "", ""
+		return access.NoKey, "", ""
 	}
 	writeProxyError(w, refusal.status, refusal.code, refusal.message)
-	return "denied", refusal.code
+	return access.KeyRefused, "denied", refusal.code
 }
 
 type keyRefusal struct {

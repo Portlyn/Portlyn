@@ -8,6 +8,7 @@ import { DomainStep } from "@/components/setup/domain-step";
 import { FactorStep } from "@/components/setup/factor-step";
 import { type SetupStep, stepsFor } from "@/components/setup/steps";
 import { LoadingPage } from "@/components/ui/empty";
+import { useT } from "@/lib/language";
 import type { User } from "@/lib/types";
 import styles from "./setup.module.css";
 
@@ -21,6 +22,7 @@ export interface SetupUpdates {
  * goes away as soon as the server asks for nothing more.
  */
 export function Setup({ user, onComplete }: { user: User; onComplete: (updates?: SetupUpdates) => Promise<void> }) {
+  const t = useT();
   const config = useAuthConfig();
   const [steps] = useState(() => stepsFor(user));
   const [step, setStep] = useState<SetupStep>(steps[0]);
@@ -33,7 +35,7 @@ export function Setup({ user, onComplete }: { user: User; onComplete: (updates?:
     ui: config.ui,
     progress:
       steps.length > 1 && position >= 0 ? (
-        <div className={styles.progress} role="img" aria-label={`Step ${position + 1} of ${steps.length}`}>
+        <div className={styles.progress} role="img" aria-label={t("setup.step", { step: position + 1, total: steps.length })}>
           {steps.map((item, index) => (
             <i key={item} data-done={index <= position || undefined} />
           ))}
@@ -58,6 +60,7 @@ export function Setup({ user, onComplete }: { user: User; onComplete: (updates?:
       <FactorStep
         frame={frame}
         user={user}
+        passkeys={config.passkeys_here}
         onAdded={() => (user.role === "admin" ? setStep("domain") : void onComplete())}
         onSkipped={() => onComplete({ dismissed: true })}
       />

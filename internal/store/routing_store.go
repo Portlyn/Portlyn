@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 
 	"gorm.io/gorm"
 
+	"portlyn/internal/access"
 	"portlyn/internal/domain"
 	"portlyn/internal/routing"
 )
@@ -103,6 +103,7 @@ func (s *SQLRoutingStore) UpsertRoute(ctx context.Context, route routing.RouteCo
 	service.AllowedRoles = append(domain.JSONStringSlice(nil), route.EffectivePolicy.AllowedRoles...)
 	service.AllowedGroups = append(domain.JSONUintSlice(nil), route.EffectivePolicy.AllowedGroups...)
 	service.AllowedServiceGroups = append(domain.JSONUintSlice(nil), route.EffectivePolicy.AllowedServiceGroups...)
+	service.AllowedUsers = append(domain.JSONUintSlice(nil), route.EffectivePolicy.AllowedUsers...)
 	service.AccessMethod = route.EffectiveMethod
 	service.AccessMethodConfig = cloneJSONObject(route.EffectiveMethodConfig)
 	service.IPAllowlist = append(domain.JSONStringSlice(nil), route.AllowCIDRs...)
@@ -155,7 +156,7 @@ func (s *SQLRoutingStore) toRouteConfigs(services []domain.Service) []routing.Ro
 		if strings.TrimSpace(service.Domain.Name) == "" {
 			continue
 		}
-		policy, method, methodConfig, inherited := effectiveAccessForService(service)
+		terms, inherited := access.Of(service)
 		routes = append(routes, routing.RouteConfig{
 			ID:                    fmt.Sprintf("%d", service.ID),
 			ServiceID:             service.ID,
@@ -167,9 +168,9 @@ func (s *SQLRoutingStore) toRouteConfigs(services []domain.Service) []routing.Ro
 			TLSMode:               service.TLSMode,
 			AccessMessage:         service.AccessMessage,
 			Service:               service,
-			EffectivePolicy:       policy,
-			EffectiveMethod:       method,
-			EffectiveMethodConfig: cloneJSONObject(methodConfig),
+			EffectivePolicy:       terms.Policy,
+			EffectiveMethod:       terms.Method,
+			EffectiveMethodConfig: terms.Config,
 			InheritedFromGroup:    inherited,
 			AllowCIDRs:            append([]string{}, append(append([]string{}, service.Domain.IPAllowlist...), service.IPAllowlist...)...),
 			BlockCIDRs:            append([]string{}, append(append([]string{}, service.Domain.IPBlocklist...), service.IPBlocklist...)...),
@@ -236,69 +237,6 @@ const (
 	maxHostnameLength = 253
 	maxHostnameLabels = 127
 )
-
-func effectiveAccessForService(service domain.Service) (domain.AccessPolicy, string, domain.JSONObject, *domain.ServiceGroup) {
-	sort.Slice(service.ServiceGroups, func(i, j int) bool {
-		return service.ServiceGroups[i].ID < service.ServiceGroups[j].ID
-	})
-	serviceMethod := strings.TrimSpace(service.AccessMethod)
-	if !service.UseGroupPolicy {
-		return normalizedPolicy(domain.AccessPolicy{
-				AccessMode:           service.AccessMode,
-				AllowedRoles:         service.AllowedRoles,
-				AllowedGroups:        service.AllowedGroups,
-				AllowedServiceGroups: service.AllowedServiceGroups,
-			}, service.AuthPolicy),
-			normalizedAccessMethod(serviceMethod),
-			cloneJSONObject(service.AccessMethodConfig),
-			nil
-	}
-	for _, group := range service.ServiceGroups {
-		if strings.TrimSpace(group.DefaultAccessPolicy.AccessMode) != "" || strings.TrimSpace(group.AccessMethod) != "" {
-			copyGroup := group
-			method := strings.TrimSpace(group.AccessMethod)
-			config := cloneJSONObject(group.AccessMethodConfig)
-			if serviceMethod != "" {
-				method = serviceMethod
-				config = cloneJSONObject(service.AccessMethodConfig)
-			}
-			return normalizedPolicy(group.DefaultAccessPolicy, service.AuthPolicy), normalizedAccessMethod(method), config, &copyGroup
-		}
-	}
-	return normalizedPolicy(domain.AccessPolicy{}, service.AuthPolicy), normalizedAccessMethod(serviceMethod), cloneJSONObject(service.AccessMethodConfig), nil
-}
-
-func normalizedPolicy(policy domain.AccessPolicy, legacy string) domain.AccessPolicy {
-	if strings.TrimSpace(policy.AccessMode) == "" {
-		switch legacy {
-		case domain.AuthPolicyPublic:
-			policy.AccessMode = domain.AccessModePublic
-		case domain.AuthPolicyAdminOnly:
-			policy.AccessMode = domain.AccessModeRestricted
-			policy.AllowedRoles = domain.JSONStringSlice{domain.RoleAdmin}
-		default:
-			policy.AccessMode = domain.AccessModeAuthenticated
-		}
-	}
-	return policy
-}
-
-func normalizedAccessMethod(value string) string {
-	switch strings.TrimSpace(value) {
-	case "", domain.AccessMethodSession:
-		return domain.AccessMethodSession
-	case domain.AccessMethodOIDCOnly:
-		return domain.AccessMethodOIDCOnly
-	case domain.AccessMethodPIN:
-		return domain.AccessMethodPIN
-	case domain.AccessMethodEmailCode:
-		return domain.AccessMethodEmailCode
-	case domain.AccessMethodClientCert:
-		return domain.AccessMethodClientCert
-	default:
-		return domain.AccessMethodSession
-	}
-}
 
 func cloneJSONObject(value domain.JSONObject) domain.JSONObject {
 	if len(value) == 0 {

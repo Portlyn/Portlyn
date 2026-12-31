@@ -6,7 +6,7 @@ sidebar:
 ---
 
 ```
-portlyn                start the server (needs a .env)
+portlyn                start the server
 portlyn init           set up .env and the admin account; --non-interactive for CI
 portlyn doctor         check the whole environment and list every problem with a fix
 portlyn config check   same as doctor
@@ -14,6 +14,7 @@ portlyn settings sync  push env-controlled settings into the database
 portlyn backup [file]  write everything into one encrypted file
 portlyn restore <file>  bring a backup back
 portlyn lockdown on    let in only people with an account and close raw ports (off, status)
+portlyn rescue         print a one-time link that lets a locked out admin back in
 portlyn migrate        apply pending schema migrations (status, down)
 portlyn update         download, verify, and swap in the latest release
 portlyn verify-release  check a release signature with an already trusted binary
@@ -31,6 +32,10 @@ Loads the environment, runs the full validation, and prints every error and warn
 ## backup and restore
 
 See [Backup and restore](/operations/backup-restore/). `restore --yes` does not ask before it replaces the data.
+
+## rescue
+
+See [Getting back in](/operations/break-glass/). `--email` chooses the admin when there are several.
 
 ## migrate
 
@@ -52,6 +57,16 @@ The first one migrates, the rest wait and then find nothing to do.
 
 Not every migration can be undone. Ones that drop data have no down step and
 `migrate down` refuses them; restore from a backup instead.
+
+## export, apply, import
+
+```bash
+portlyn export --output setup.yaml
+portlyn apply [--dry-run] [--prune] setup.yaml
+portlyn import pangolin|npm FILE --output setup.yaml
+```
+
+`export` and `apply` also take `--url` and `--token` for another hub. See [Setup as a file](/guides/setup-as-a-file/).
 
 ## update
 

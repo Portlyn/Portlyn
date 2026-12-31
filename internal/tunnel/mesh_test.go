@@ -29,6 +29,14 @@ func (f *fakeClientRepo) GetByID(ctx context.Context, id uint) (*domain.Client, 
 	}
 	return nil, ErrPoolExhausted
 }
+func (f *fakeClientRepo) GetByTunnelIP(ctx context.Context, address string) (*domain.Client, error) {
+	for i := range f.clients {
+		if f.clients[i].WGTunnelIP == address {
+			return &f.clients[i], nil
+		}
+	}
+	return nil, ErrPoolExhausted
+}
 func (f *fakeClientRepo) Update(ctx context.Context, c *domain.Client) error { return nil }
 func (f *fakeClientRepo) Delete(ctx context.Context, id uint) error          { return nil }
 

@@ -102,13 +102,9 @@ func (m *Manager) EnsureAll(ctx context.Context) error {
 	if !m.Active() {
 		return nil
 	}
-	var wanted []wantedHost
-	for _, host := range m.dashboardHosts(ctx) {
-		base, err := m.dashboardDomain(ctx, host)
-		if err != nil {
-			return err
-		}
-		wanted = append(wanted, wantedHost{host, *base})
+	wanted, err := m.wantedForDashboard(ctx)
+	if err != nil {
+		return err
 	}
 	services, err := m.services.List(ctx)
 	if err != nil {
@@ -130,6 +126,30 @@ func (m *Manager) EnsureAll(ctx context.Context) error {
 	}
 	_, err = m.ensure(ctx, wanted)
 	return err
+}
+
+// EnsureDashboard covers the dashboard, after its address was changed.
+func (m *Manager) EnsureDashboard(ctx context.Context) ([]domain.Certificate, error) {
+	if !m.Active() {
+		return nil, nil
+	}
+	wanted, err := m.wantedForDashboard(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return m.ensure(ctx, wanted)
+}
+
+func (m *Manager) wantedForDashboard(ctx context.Context) ([]wantedHost, error) {
+	var wanted []wantedHost
+	for _, host := range m.dashboardHosts(ctx) {
+		base, err := m.dashboardDomain(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		wanted = append(wanted, wantedHost{host, *base})
+	}
+	return wanted, nil
 }
 
 func (m *Manager) dashboardHosts(ctx context.Context) []string {

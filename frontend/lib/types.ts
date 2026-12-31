@@ -1,4 +1,5 @@
 import type { ServiceDelivery } from "@/lib/service-delivery";
+import type { OfferedProvider } from "@/lib/sign-in-providers";
 
 export type UserRole = "admin" | "viewer";
 export type AuthPolicy = "public" | "authenticated" | "admin_only";
@@ -40,12 +41,18 @@ export interface User {
   role: UserRole;
   active: boolean;
   must_change_password: boolean;
+  awaiting_approval?: boolean;
+  /** Names of the connected providers. */
+  sign_in_providers?: string[];
+  /** The provider this session began with. */
+  sign_in_provider_id?: number | null;
   mfa_enabled: boolean;
   auth_provider: AuthProvider;
   auth_provider_ref: string;
   auth_issuer: string;
   display_name: string;
   username: string;
+  language?: string;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
@@ -115,6 +122,7 @@ export interface AccessLogEntry {
   status: number;
   latency_ms: number;
   bytes: number;
+  bytes_in?: number;
   remote_addr: string;
   peer_addr?: string;
   user_agent: string;
@@ -126,6 +134,9 @@ export interface AccessLogEntry {
   user_id?: number;
   user_email?: string;
   key_name?: string;
+  device?: string;
+  device_id?: number;
+  device_user_id?: number;
   access_rule?: string;
   client_cert?: string;
   country?: string;
@@ -138,6 +149,7 @@ export interface AccessPolicy {
   allowed_roles: UserRole[];
   allowed_groups: number[];
   allowed_service_groups: number[];
+  allowed_users?: number[] | null;
 }
 
 export interface AccessMethodConfig {
@@ -148,6 +160,7 @@ export interface AccessMethodConfig {
   allowed_emails?: string[];
   /** What a device certificate means next to the sign-in. */
   client_cert?: "" | "required" | "accepted";
+  provider_ids?: number[];
 }
 
 export type WWWRedirect = "" | "to_bare" | "to_www";
@@ -385,13 +398,28 @@ export interface MeshClient {
   wg_tunnel_ip?: string;
   wg_allowed_ips?: string;
   allowed_node_ids?: string;
-  networks?: string;
-  outdated?: boolean;
+  networks: string;
+  ports: string;
+  user_id: number | null;
+  outdated: boolean;
   enabled: boolean;
   wg_last_handshake?: string | null;
   tunnel_status?: TunnelStatus | string;
   created_at: string;
   updated_at: string;
+}
+
+export interface MyDevice {
+  id: number;
+  name: string;
+  outdated: boolean;
+  last_handshake: string | null;
+  created_at: string;
+}
+
+export interface MyDevices {
+  limit: number;
+  devices: MyDevice[];
 }
 
 export interface MeshClientConfigResponse {
@@ -412,6 +440,9 @@ export interface TunnelSettings {
   server_tunnel_ip?: string;
   config_path?: string;
   error?: string;
+  dns_enabled: boolean;
+  dns_resolver: string;
+  devices_per_person: number;
   configured_peer_count: number;
   connected_peer_count: number;
 }
@@ -500,6 +531,7 @@ export interface Service {
   allowed_roles: UserRole[];
   allowed_groups: number[];
   allowed_service_groups: number[];
+  allowed_users?: number[] | null;
   use_group_policy: boolean;
   access_method: AccessMethod;
   access_method_config: AccessMethodConfig;
@@ -518,6 +550,8 @@ export interface Service {
   access_rules?: AccessRule[];
   login_hosts?: string[];
   stays_open?: boolean;
+  devices_only?: boolean;
+  device_sign_in_disabled?: boolean;
   service_groups?: ServiceGroup[];
   inherited_from_group?: { id: number; name: string } | null;
   service_overrides_group?: boolean;
@@ -721,12 +755,16 @@ export interface LoginResponse {
 }
 
 export interface AuthConfigResponse {
-  oidc_enabled: boolean;
-  oidc_label: string;
+  providers: OfferedProvider[];
   otp_enabled: boolean;
   local_login_disabled: boolean;
+  passkeys_here: boolean;
   ui: AuthUISettings;
+  /** Own texts by language and field. */
+  texts?: AuthTexts;
 }
+
+export type AuthTexts = Partial<Record<string, Partial<Record<string, string>>>>;
 
 export interface AuthUISettings {
   brand_name: string;
@@ -778,6 +816,7 @@ export interface AuthSettings {
   frontend_base_url: string;
   update_check_enabled: boolean;
   update_check_env_disabled: boolean;
+  auth_texts?: AuthTexts;
   auth_brand_name: string;
   auth_logo_url: string;
   auth_background_color: string;
@@ -802,17 +841,6 @@ export interface AuthSettings {
   auth_route_email_send_label: string;
   auth_route_email_verify_label: string;
   auth_forbidden_retry_label: string;
-  oidc_enabled: boolean;
-  oidc_issuer_url: string;
-  oidc_client_id: string;
-  oidc_client_secret_configured: boolean;
-  oidc_redirect_url: string;
-  oidc_allowed_email_domains: string[];
-  oidc_admin_role_claim_path: string;
-  oidc_admin_role_value: string;
-  oidc_provider_label: string;
-  oidc_allow_email_linking: boolean;
-  oidc_require_verified_email: boolean;
   local_login_disabled: boolean;
   otp_enabled: boolean;
   otp_token_ttl_seconds: number;
@@ -902,4 +930,6 @@ export interface RouteAuthService {
   access_message: string;
   inherited_from_group?: { id: number; name: string } | null;
   service_overrides_group: boolean;
+  /** Only for services that take nothing but single sign-on. */
+  providers?: OfferedProvider[];
 }

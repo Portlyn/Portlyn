@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"portlyn/internal/access"
 	"portlyn/internal/domain"
 	"portlyn/internal/limits"
 )
@@ -98,19 +99,25 @@ func compileAccessRules(rules []domain.AccessRule) ([]compiledAccessRule, error)
 
 // compileServiceRules puts the rules of the service before those of the group
 // it takes its access from, so that a service can make exceptions.
-func compileServiceRules(own []domain.AccessRule, group *domain.ServiceGroup) ([]compiledAccessRule, error) {
+func compileServiceRules(service domain.Service, own []domain.AccessRule, group *domain.ServiceGroup) ([]compiledAccessRule, error) {
 	out, err := compileAccessRules(own)
-	if err != nil || group == nil {
-		return out, err
-	}
-	shared, err := compileAccessRules(group.AccessRules)
 	if err != nil {
-		return nil, fmt.Errorf("service group %d: %w", group.ID, err)
+		return nil, err
 	}
-	for i := range shared {
-		shared[i].Group = group.Name
+	if group != nil {
+		shared, err := compileAccessRules(group.AccessRules)
+		if err != nil {
+			return nil, fmt.Errorf("service group %d: %w", group.ID, err)
+		}
+		for i := range shared {
+			shared[i].Group = group.Name
+		}
+		out = append(out, shared...)
 	}
-	return append(out, shared...), nil
+	for i := range out {
+		out[i].Action = ruleActionFor(service, out[i].Action)
+	}
+	return out, nil
 }
 
 func compileAccessRulePath(raw string) ([]string, bool) {
@@ -225,8 +232,8 @@ type RuleMatch struct {
 }
 
 func MatchServiceRule(checker limits.Checker, service domain.Service, addr netip.Addr, method, path string) (RuleMatch, bool) {
-	_, _, _, group := EffectiveAccessForService(service)
-	rules, err := compileServiceRules(service.AccessRules, group)
+	_, group := access.Of(service)
+	rules, err := compileServiceRules(service, service.AccessRules, group)
 	if err != nil {
 		return RuleMatch{}, false
 	}
@@ -234,13 +241,13 @@ func MatchServiceRule(checker limits.Checker, service domain.Service, addr netip
 	if rule == nil {
 		return RuleMatch{}, false
 	}
-	return RuleMatch{Index: rule.Index, Name: rule.Name, Action: ruleActionFor(service, rule.Action), Group: rule.Group, Undecided: undecided}, true
+	return RuleMatch{Index: rule.Index, Name: rule.Name, Action: rule.Action, Group: rule.Group, Undecided: undecided}, true
 }
 
 // EffectiveRulesForService are the own rules and those of the service group the
 // service takes its access from.
 func EffectiveRulesForService(service domain.Service) []domain.AccessRule {
-	_, _, _, group := EffectiveAccessForService(service)
+	_, group := access.Of(service)
 	rules := slices.Clone(service.AccessRules)
 	if group != nil {
 		rules = append(rules, group.AccessRules...)

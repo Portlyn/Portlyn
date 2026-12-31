@@ -153,7 +153,7 @@ func (s *Server) playHost(r *stdhttp.Request) string {
 	if !isLocalName(hub) && len(leads[hub]) == 0 {
 		return hub
 	}
-	if visited, _ := s.visitedHost(r); hostWithoutPort(visited) != "" {
+	if visited, _ := s.visitedAddress(r); hostWithoutPort(visited) != "" {
 		return hostWithoutPort(visited)
 	}
 	return defaultHubLocal

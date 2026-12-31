@@ -5,10 +5,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { useSubmit } from "@/components/auth/use-submit";
 import { beginMFASetup, enableMFA } from "@/lib/auth";
+import { useT } from "@/lib/language";
 import type { MFASetup } from "@/lib/types";
 
 /** Asks for a new authenticator key once and turns it on with the first code. */
 export function useAuthenticatorSetup(onEnabled: (recoveryCodes: string[]) => void) {
+  const t = useT();
   const started = useRef(false);
   const { busy, error, run } = useSubmit();
   const [setup, setSetup] = useState<(MFASetup & { qr: string }) | null>(null);
@@ -20,7 +22,7 @@ export function useAuthenticatorSetup(onEnabled: (recoveryCodes: string[]) => vo
         const response = await beginMFASetup();
         setSetup({ ...response, qr: await QRCode.toDataURL(response.otpauth_url, { margin: 2, width: 200 }) });
       },
-      "The setup could not be started."
+      t("app.startFailed")
     );
 
   useEffect(() => {
@@ -37,7 +39,7 @@ export function useAuthenticatorSetup(onEnabled: (recoveryCodes: string[]) => vo
         await enableMFA(code);
         onEnabled(setup?.recovery_codes ?? []);
       },
-      "The code could not be checked."
+      t("code.checkFailed")
     );
 
   return { setup, busy, error, start, enable };

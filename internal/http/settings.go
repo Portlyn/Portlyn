@@ -31,8 +31,9 @@ func (s *Server) handleUpdateAuthSettings(w stdhttp.ResponseWriter, r *stdhttp.R
 		return
 	}
 
+	addressBefore := item.FrontendBaseURL
 	if req.FrontendBaseURL != nil {
-		item.FrontendBaseURL = strings.TrimSpace(*req.FrontendBaseURL)
+		s.moveDashboard(r, item, strings.TrimSpace(*req.FrontendBaseURL))
 	}
 	enablingUpdateCheck := false
 	if req.UpdateCheckEnabled != nil {
@@ -111,39 +112,6 @@ func (s *Server) handleUpdateAuthSettings(w stdhttp.ResponseWriter, r *stdhttp.R
 	if req.AuthForbiddenRetryLabel != nil {
 		item.AuthForbiddenRetryLabel = strings.TrimSpace(*req.AuthForbiddenRetryLabel)
 	}
-	if req.OIDCEnabled != nil {
-		item.OIDCEnabled = *req.OIDCEnabled
-	}
-	if req.OIDCIssuerURL != nil {
-		item.OIDCIssuerURL = strings.TrimSpace(*req.OIDCIssuerURL)
-	}
-	if req.OIDCClientID != nil {
-		item.OIDCClientID = strings.TrimSpace(*req.OIDCClientID)
-	}
-	if req.OIDCClientSecret != nil && strings.TrimSpace(*req.OIDCClientSecret) != "" {
-		item.OIDCClientSecret = *req.OIDCClientSecret
-	}
-	if req.OIDCRedirectURL != nil {
-		item.OIDCRedirectURL = strings.TrimSpace(*req.OIDCRedirectURL)
-	}
-	if req.OIDCAllowedEmailDomains != nil {
-		item.OIDCAllowedEmailDomains = normalizeStringList(*req.OIDCAllowedEmailDomains)
-	}
-	if req.OIDCAdminRoleClaimPath != nil {
-		item.OIDCAdminRoleClaimPath = strings.TrimSpace(*req.OIDCAdminRoleClaimPath)
-	}
-	if req.OIDCAdminRoleValue != nil {
-		item.OIDCAdminRoleValue = strings.TrimSpace(*req.OIDCAdminRoleValue)
-	}
-	if req.OIDCProviderLabel != nil {
-		item.OIDCProviderLabel = strings.TrimSpace(*req.OIDCProviderLabel)
-	}
-	if req.OIDCAllowEmailLinking != nil {
-		item.OIDCAllowEmailLinking = *req.OIDCAllowEmailLinking
-	}
-	if req.OIDCRequireVerifiedEmail != nil {
-		item.OIDCRequireVerifiedEmail = *req.OIDCRequireVerifiedEmail
-	}
 	if req.LocalLoginDisabled != nil {
 		item.LocalLoginDisabled = *req.LocalLoginDisabled
 	}
@@ -193,7 +161,15 @@ func (s *Server) handleUpdateAuthSettings(w stdhttp.ResponseWriter, r *stdhttp.R
 	if req.SMTPInsecureSkipVerify != nil {
 		item.SMTPInsecureSkipVerify = *req.SMTPInsecureSkipVerify
 	}
-	if message := s.validateAuthSettings(item); message != "" {
+	if req.AuthTexts != nil {
+		kept, message := cleanAuthTexts(*req.AuthTexts)
+		if message != "" {
+			writeError(w, stdhttp.StatusBadRequest, "validation_error", message)
+			return
+		}
+		item.AuthTexts = kept
+	}
+	if message := s.validateAuthSettings(r.Context(), item); message != "" {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", message)
 		return
 	}
@@ -203,6 +179,10 @@ func (s *Server) handleUpdateAuthSettings(w stdhttp.ResponseWriter, r *stdhttp.R
 		return
 	}
 
+	s.ApplyDashboardAddress(context.WithoutCancel(r.Context()))
+	if item.FrontendBaseURL != addressBefore {
+		s.requestDashboardCertificate(r)
+	}
 	if enablingUpdateCheck && s.updates != nil {
 		go s.updates.CheckNow(context.WithoutCancel(r.Context()))
 	}
@@ -259,17 +239,7 @@ func (s *Server) authSettingsResponse(item *domain.AppSettings) map[string]any {
 		"auth_route_email_send_label":    item.AuthRouteEmailSendLabel,
 		"auth_route_email_verify_label":  item.AuthRouteEmailVerifyLabel,
 		"auth_forbidden_retry_label":     item.AuthForbiddenRetryLabel,
-		"oidc_enabled":                   item.OIDCEnabled,
-		"oidc_issuer_url":                item.OIDCIssuerURL,
-		"oidc_client_id":                 item.OIDCClientID,
-		"oidc_client_secret_configured":  strings.TrimSpace(item.OIDCClientSecret) != "",
-		"oidc_redirect_url":              item.OIDCRedirectURL,
-		"oidc_allowed_email_domains":     item.OIDCAllowedEmailDomains,
-		"oidc_admin_role_claim_path":     item.OIDCAdminRoleClaimPath,
-		"oidc_admin_role_value":          item.OIDCAdminRoleValue,
-		"oidc_provider_label":            item.OIDCProviderLabel,
-		"oidc_allow_email_linking":       item.OIDCAllowEmailLinking,
-		"oidc_require_verified_email":    item.OIDCRequireVerifiedEmail,
+		"auth_texts":                     item.AuthTexts,
 		"local_login_disabled":           item.LocalLoginDisabled,
 		"otp_enabled":                    item.OTPEnabled,
 		"otp_token_ttl_seconds":          item.OTPTokenTTLSeconds,
@@ -329,33 +299,9 @@ func authUIResponse(item *domain.AppSettings) map[string]any {
 	}
 }
 
-func oidcCallbackSuggestion(frontendBase string) string {
-	base := strings.TrimRight(strings.TrimSpace(frontendBase), "/")
-	if base == "" {
-		return "https://your-domain/oidc/callback"
-	}
-	return base + "/oidc/callback"
-}
-
-func (s *Server) validateAuthSettings(item *domain.AppSettings) string {
-	if item.LocalLoginDisabled && !item.OIDCEnabled {
-		return "local login can only be disabled while OIDC is enabled, otherwise nobody could sign in (break-glass still works)"
-	}
-	if item.OIDCEnabled {
-		if strings.TrimSpace(item.OIDCIssuerURL) == "" || strings.TrimSpace(item.OIDCClientID) == "" || strings.TrimSpace(item.OIDCClientSecret) == "" || strings.TrimSpace(item.OIDCRedirectURL) == "" {
-			return "enabled oidc requires issuer url, client id, client secret and redirect url"
-		}
-		if strings.Contains(strings.ToLower(item.OIDCRedirectURL), "/api/") {
-			return "oidc redirect url points at an API path; use the dashboard callback instead, e.g. " + oidcCallbackSuggestion(s.cfg.FrontendBaseURL)
-		}
-		if !s.cfg.AllowInsecureDevMode {
-			if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(item.OIDCIssuerURL)), "https://") {
-				return "oidc issuer url must use https"
-			}
-			if err := validateOutboundURL(item.OIDCIssuerURL, s.cfg.OIDC.AllowPrivateIssuer); err != nil {
-				return "oidc issuer url is not allowed: " + err.Error()
-			}
-		}
+func (s *Server) validateAuthSettings(ctx context.Context, item *domain.AppSettings) string {
+	if item.LocalLoginDisabled && !s.auth.HasEnabledProvider(ctx) {
+		return "local login can only be disabled while a sign-in provider is enabled, otherwise nobody could sign in (break-glass still works)"
 	}
 	if from := strings.TrimSpace(item.SMTPFromEmail); from != "" && s.validate.Var(from, "email") != nil {
 		return "smtp from email is not a valid email address"

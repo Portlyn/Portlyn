@@ -9,6 +9,7 @@ import (
 
 	"portlyn/internal/domain"
 	"portlyn/internal/proxy"
+	"portlyn/internal/setup"
 	"portlyn/internal/store"
 )
 
@@ -57,6 +58,9 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 	}
 
 	if existing != nil {
+		if s.refuseLocked(w, r, setup.Domains, existing.ID) {
+			return
+		}
 		affectedServices, listErr := s.services.ListByDomainID(r.Context(), existing.ID)
 		if listErr != nil {
 			s.internalError(w, listErr)
@@ -151,6 +155,9 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 
 	var existingConfig domain.JSONObject
 	if existing != nil {
+		if s.refuseLocked(w, r, setup.Services, existing.ID) {
+			return
+		}
 		if link, err := s.labelLink(r.Context(), existing.ID); err != nil {
 			s.internalError(w, err)
 			return
@@ -161,6 +168,7 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		existingConfig = existing.AccessMethodConfig
 	}
 	item := buildServiceFromCreateRequest(req, subdomain, existingConfig)
+	item.AllowedUsers = s.knownUsers(r, req.AccessPolicy.AllowedUsers)
 	if item.NodeID == nil && strings.TrimSpace(req.Node) != "" {
 		nodeID, ok := s.resolveNodeName(w, r.Context(), req.Node)
 		if !ok {
@@ -217,7 +225,7 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		item.DeploymentRevision = existing.DeploymentRevision
 		item.LastDeployedAt = existing.LastDeployedAt
 		item.Enabled = existing.Enabled
-		if err := s.services.UpdateWithTargets(r.Context(), item); err != nil {
+		if err := s.services.UpdateWithTargetsAndPeople(r.Context(), item); err != nil {
 			s.internalError(w, err)
 			return
 		}

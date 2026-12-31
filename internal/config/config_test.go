@@ -137,3 +137,15 @@ func TestTrustedProxyCIDRsAlwaysIncludeLoopback(t *testing.T) {
 		t.Fatalf("expected loopback defaults, got %v", cfg.TrustedProxyCIDRs)
 	}
 }
+
+func TestFrontendBaseURLDefault(t *testing.T) {
+	emptyHub(t)
+	t.Setenv("FRONTEND_BASE_URL", " ")
+	if cfg, err := LoadForStart(); err != nil || !cfg.FrontendBaseURLDefault || cfg.FrontendBaseURL != "http://localhost" {
+		t.Fatalf("%q %v %v", cfg.FrontendBaseURL, cfg.FrontendBaseURLDefault, err)
+	}
+	t.Setenv("FRONTEND_BASE_URL", "http://localhost")
+	if cfg, err := LoadForStart(); err != nil || cfg.FrontendBaseURLDefault {
+		t.Fatalf("an address that somebody set counts as the default: %v", err)
+	}
+}

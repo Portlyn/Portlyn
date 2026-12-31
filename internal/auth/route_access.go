@@ -150,9 +150,6 @@ func (s *Service) BuildRouteForbiddenURL(ctx context.Context, serviceID uint, re
 
 func (s *Service) buildRouteFrontendURL(ctx context.Context, path string, serviceID uint, returnTo string) string {
 	base := s.currentFrontendBaseURL(ctx)
-	if base == "" {
-		base = s.oidcFrontendBase(ctx)
-	}
 	target, err := url.Parse(base + path)
 	if err != nil {
 		target = &url.URL{Path: path}
@@ -289,7 +286,7 @@ func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, ema
 		result.Code = code
 	}
 	return result, func(ctx context.Context) error {
-		return s.sendOTPEmail(ctx, email, code, item.ExpiresAt, true)
+		return s.sendOTPEmail(ctx, meta.Language, email, code, item.ExpiresAt, true)
 	}, nil
 }
 
@@ -310,22 +307,6 @@ func (s *Service) VerifyRouteEmailCode(ctx context.Context, serviceID uint, emai
 		return ErrOTPExpired
 	}
 	return s.loginTokens.MarkUsed(ctx, item.ID, now)
-}
-
-func (s *Service) oidcFrontendBase(ctx context.Context) string {
-	cfg := s.currentOIDCConfig(ctx)
-	if !cfg.Enabled {
-		return ""
-	}
-	return strings.TrimRight(frontendBaseFromRedirect(cfg.RedirectURL), "/")
-}
-
-func frontendBaseFromRedirect(redirectURL string) string {
-	parsed, err := url.Parse(strings.TrimSpace(redirectURL))
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return ""
-	}
-	return fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
 }
 
 func (s *Service) IssueRouteAccessBridgeToken(grant RouteGrant, host, returnTo string) (string, error) {

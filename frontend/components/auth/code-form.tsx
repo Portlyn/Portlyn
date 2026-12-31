@@ -7,6 +7,7 @@ import styles from "@/components/auth/auth.module.css";
 import { Button } from "@/components/ui/button";
 import { CodeInput, Form } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
+import { useT } from "@/lib/language";
 
 /** Boxes for a code of a fixed length. Sends it as soon as it is complete. */
 export function CodeForm({
@@ -30,6 +31,7 @@ export function CodeForm({
   onSubmit: (code: string) => Promise<boolean>;
   children?: ReactNode;
 }) {
+  const t = useT();
   const [code, setCode] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [incomplete, setIncomplete] = useState(false);
@@ -63,7 +65,7 @@ export function CodeForm({
           autoFocus={autoFocus || attempt > 0}
         />
       </Field.Root>
-      {incomplete ? <Notice>Enter all {length} characters.</Notice> : error ? <Notice>{error}</Notice> : null}
+      {incomplete ? <Notice>{t("code.incomplete", { length })}</Notice> : error ? <Notice>{error}</Notice> : null}
       <Button type="submit" variant="primary" wide busy={busy}>
         {submitLabel}
       </Button>

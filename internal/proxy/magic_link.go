@@ -34,18 +34,23 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) (handl
 		return true, ""
 	}
 	// The button sends a POST, but asks for the page itself.
-	_, closed, refused := m.passBeforeSignIn(w, r, &route, normalizePath(route.Path), []string{http.MethodGet})
-	if refused != "" {
-		return true, refused
+	gate := m.passBeforeSignIn(w, r, &route, normalizePath(route.Path), []string{http.MethodGet})
+	if gate.Refused != "" {
+		return true, gate.Refused
 	}
-	if closed {
+	if gate.Closed {
 		refuse(w, r, http.StatusForbidden, "lockdown", "shared links do not work during a lockdown",
-			visitorPage{Title: "This link does not work right now", Text: "Try again later.", Retry: true})
-		return true, "lockdown"
+			visitorPage{Title: say("page.linkResting"), Text: say("page.tryLater"), Retry: true})
+		return true, refusedLockdown
 	}
-	if route.clientCertDemand() == domain.ClientCertRequired {
-		if _, refused := m.checkClientCert(w, &r, route); refused != "" {
-			return true, refused
+	if route.Terms.CertificateDemand() == domain.ClientCertRequired {
+		if m.madeForAnotherHost(r) {
+			writeProxyError(w, http.StatusMisdirectedRequest, misdirected, "this connection was made for another host")
+			return true, misdirected
+		}
+		if result := m.clientCertOf(r); result.Reason != "" {
+			refuseCertificate(w, r, route, result.Reason)
+			return true, result.Reason
 		}
 	}
 	if claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID); err == nil && m.auth.CameWithLink(r.Context(), claims, token) {
@@ -65,11 +70,11 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) (handl
 	}
 	if err != nil {
 		refuse(w, r, http.StatusForbidden, "invalid_magic_link", "magic link is invalid or expired",
-			visitorPage{Title: "This link no longer works", Text: "Ask the person who sent it for a new one."})
+			visitorPage{Title: say("page.linkExpired"), Text: say("page.askForNewLink")})
 		return true, ""
 	}
 	if !opens {
-		writeVisitorPage(w, r, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
+		writeVisitorPage(w, r, http.StatusOK, visitorPage{Title: say("page.shared", "service", route.ServiceName), Text: verbatim(host), Submit: say("page.open")})
 		return true, ""
 	}
 	http.Redirect(w, r, safeRedirectPath(route.Path), http.StatusSeeOther)
@@ -101,10 +106,8 @@ func (m *Manager) sharedRoute(r *http.Request, host string) (Route, bool) {
 	return m.matchRoute(r.Context(), host, "/")
 }
 
-// openedBySharedLink holds for any way a service asks people to sign in. Blocked
-// networks, rules that refuse and access windows still apply.
 func (m *Manager) openedBySharedLink(r *http.Request, route Route) bool {
-	if m.auth == nil || route.Service.IsTerminal() {
+	if m.auth == nil {
 		return false
 	}
 	claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID)

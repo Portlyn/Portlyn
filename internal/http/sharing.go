@@ -9,9 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"portlyn/internal/access"
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
-	"portlyn/internal/proxy"
 	"portlyn/internal/store"
 )
 
@@ -137,16 +137,16 @@ func (s *Server) handleListVisits(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 // example keeps everybody out who came with the old one. A lockdown leaves the
 // list alone, so that visits can still be ended.
 func (s *Server) visitAllowed(ctx context.Context, service domain.Service, visit domain.Visit, accounts map[uint]bool) (bool, error) {
-	_, method, config, _ := proxy.EffectiveAccessForService(service)
+	terms, _ := access.Of(service)
 	switch visit.Method {
 	case domain.VisitMethodLink:
-		return !service.IsTerminal(), nil
+		return !terms.AccountsOnly, nil
 	case domain.AccessMethodPIN:
-		return method == visit.Method && visit.PINFingerprint == s.auth.PINFingerprint(stringValueFromAny(config["pin_hash"])), nil
+		return terms.Method == visit.Method && visit.PINFingerprint == s.auth.PINFingerprint(stringValueFromAny(terms.Config["pin_hash"])), nil
 	case domain.AccessMethodEmailCode:
-		return method == visit.Method && validateRouteEmailDomain(visit.Email, config) == nil, nil
+		return terms.Method == visit.Method && validateRouteEmailDomain(visit.Email, terms.Config) == nil, nil
 	}
-	if visit.UserID == nil || method != domain.AccessMethodSession && method != domain.AccessMethodOIDCOnly {
+	if visit.UserID == nil || terms.Method != domain.AccessMethodSession && terms.Method != domain.AccessMethodOIDCOnly {
 		return false, nil
 	}
 	if allowed, known := accounts[*visit.UserID]; known {
@@ -163,7 +163,7 @@ func (s *Server) visitAllowed(ctx context.Context, service domain.Service, visit
 	if err != nil {
 		return false, err
 	}
-	allowed := user.Active && viewerCanAccessService(user, groupIDs, service)
+	allowed := user.Active && accessThrough(user, groupIDs, s.auth.ConnectedProviders(ctx, user.ID), terms) != ""
 	accounts[user.ID] = allowed
 	return allowed, nil
 }

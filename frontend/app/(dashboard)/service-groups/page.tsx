@@ -14,7 +14,7 @@ import { LoadError } from "@/components/ui/notice";
 import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
 import { type Column, DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
-import { effectiveSource, sourceOfGroup, whoOf, whoText } from "@/lib/service-access";
+import { effectiveSource, policyBesideGroup, sourceOfGroup, whoOf, whoText } from "@/lib/service-access";
 import type { Group, Service, ServiceGroup } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useLayer } from "@/lib/use-layer";
@@ -56,8 +56,8 @@ export default function ServiceGroupsPage() {
         method: id ? "PATCH" : "POST",
         body: JSON.stringify(group)
       });
-      for (const service of inherit) {
-        await patchService(service, { use_group_policy: true, access_method: "" });
+      for (const service of services.filter((item) => inherit.includes(item.id))) {
+        await patchService(service.id, { use_group_policy: true, access_policy: policyBesideGroup(service), access_method: "" });
       }
     }, "The group could not be saved.");
     setOpening(null);
@@ -127,6 +127,7 @@ export default function ServiceGroupsPage() {
         </PanelHead>
         {items ? (
           <DataTable
+            section="service_groups"
             items={items}
             rowKey={(group) => group.id}
             main={(group) => ({
@@ -162,6 +163,7 @@ export default function ServiceGroupsPage() {
         onClose={form.close}
         title={form.item ? form.item.name : "New group"}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel={form.item ? "Save" : "Create"} />}
+        source={{ section: "service_groups", id: form.item?.id }}
       >
         <GroupForm key={form.item?.id ?? "new"} id={FORM} group={form.item} services={services} groups={groups} onSubmit={submit} />
       </Drawer>

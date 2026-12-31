@@ -1,3 +1,4 @@
+import { t } from "@/lib/language";
 import { servicePublicURL } from "@/lib/service-host";
 import type { ServiceKind } from "@/lib/types";
 
@@ -36,7 +37,7 @@ export function arrange(apps: MyApp[]) {
     }
   }
   const rest = [...sections].map(([label, items]) => ({ label, apps: items })).sort((a, b) => Number(!a.label) - Number(!b.label) || a.label.localeCompare(b.label));
-  const single = rest.length === 1 ? "All apps" : "Other apps";
+  const single = rest.length === 1 ? t("home.all") : t("home.other");
   return { top, rest: rest.map((section) => ({ ...section, label: section.label || single })) };
 }
 

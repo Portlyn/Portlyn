@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"portlyn/internal/access"
 	"portlyn/internal/domain"
 	"portlyn/internal/limits"
 )
@@ -103,7 +104,7 @@ func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Rout
 			}
 			route = Route{Broken: true, ServiceID: config.ServiceID, ServiceName: config.ServiceName, Host: normalizeHost(config.Host), Path: normalizePath(config.Path), Service: config.Service}
 		}
-		compiled = append(compiled, withSignIn(route))
+		compiled = append(compiled, route)
 	}
 
 	sort.Slice(compiled, func(i, j int) bool {
@@ -138,7 +139,7 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 	if err != nil {
 		return Route{}, fmt.Errorf("compile access windows for service %d: %w", config.ServiceID, err)
 	}
-	accessRules, err := compileServiceRules(config.AccessRules, config.InheritedFromGroup)
+	accessRules, err := compileServiceRules(config.Service, config.AccessRules, config.InheritedFromGroup)
 	if err != nil {
 		return Route{}, fmt.Errorf("compile access rules for service %d: %w", config.ServiceID, err)
 	}
@@ -156,6 +157,8 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 	chosenTransport := m.transport
 	if viaNode && m.tunnelTransport != nil && m.tunnelDialer != nil && m.tunnelDialer.Started() {
 		chosenTransport = m.tunnelTransport
+	} else if m.tunnelDialer != nil && m.tunnelDialer.Started() && domain.WaitsForNode(config.Service) {
+		chosenTransport = waitingTransport
 	}
 	upstreamServerName := upstreamTLSServerName(config.Service, config.TargetURL)
 	switch {
@@ -217,23 +220,21 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 	}
 
 	return Route{
-		ServiceID:             config.ServiceID,
-		ServiceName:           config.ServiceName,
-		Host:                  normalizeHost(config.Host),
-		Path:                  routePath,
-		TargetURL:             effectiveTargetURL,
-		TLSMode:               config.TLSMode,
-		Service:               config.Service,
-		EffectivePolicy:       normalizedPolicy(config.EffectivePolicy, config.Service.AuthPolicy),
-		EffectiveMethod:       normalizedAccessMethod(config.EffectiveMethod),
-		EffectiveMethodConfig: cloneJSONObject(config.EffectiveMethodConfig),
-		InheritedFromGroup:    config.InheritedFromGroup,
-		Limits:                rules,
-		CompiledWindows:       compiledWindows,
-		AccessRules:           accessRules,
-		DeploymentRevision:    revision,
-		Standby:               standby,
-		ReverseProxyHandler:   m.deliver(proxy, config, target, strippedPath),
+		ServiceID:           config.ServiceID,
+		ServiceName:         config.ServiceName,
+		Host:                normalizeHost(config.Host),
+		Path:                routePath,
+		TargetURL:           effectiveTargetURL,
+		TLSMode:             config.TLSMode,
+		Service:             config.Service,
+		Terms:               access.Given(config.Service, config.EffectivePolicy, config.EffectiveMethod, config.EffectiveMethodConfig),
+		InheritedFromGroup:  config.InheritedFromGroup,
+		Limits:              rules,
+		CompiledWindows:     compiledWindows,
+		AccessRules:         accessRules,
+		DeploymentRevision:  revision,
+		Standby:             standby,
+		ReverseProxyHandler: m.deliver(proxy, config, target, strippedPath),
 	}, nil
 }
 

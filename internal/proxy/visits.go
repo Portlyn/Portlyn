@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"portlyn/internal/access"
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
 	"portlyn/internal/store"
@@ -115,14 +116,14 @@ func (m *Manager) visitor(r *http.Request) auth.Visitor {
 }
 
 // followVisit takes a request that was let in. It has to see the cookies.
-func (m *Manager) followVisit(r *http.Request, route Route, user *domain.User, sharedLink bool) (*http.Request, func()) {
+func (m *Manager) followVisit(r *http.Request, route Route, user *domain.User, way string) (*http.Request, func()) {
 	id := ""
-	method := normalizedAccessMethod(route.EffectiveMethod)
-	if sharedLink || method == domain.AccessMethodPIN || method == domain.AccessMethodEmailCode {
+	switch way {
+	case access.WayLink, access.WayPIN, access.WayCode:
 		if claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID); err == nil {
 			id = claims.VisitID
 		}
-	} else if user != nil {
+	case access.WayAccount:
 		id = m.accountVisit(r, route, user)
 	}
 	if id == "" {

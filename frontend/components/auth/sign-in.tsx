@@ -7,12 +7,13 @@ import { AuthFrame, type FrameLook, Or } from "@/components/auth/frame";
 import { askForCode } from "@/components/auth/messages";
 import { signInWithPasskey } from "@/components/auth/passkeys";
 import { PasswordForm } from "@/components/auth/password-form";
+import { ProviderButtons } from "@/components/auth/provider-buttons";
 import { SecondFactor } from "@/components/auth/second-factor";
 import { useSubmit } from "@/components/auth/use-submit";
-import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
-import { login, requestOTP, startOIDCLogin, verifyOTP } from "@/lib/auth";
+import { login, requestOTP, verifyOTP } from "@/lib/auth";
 import { ownText } from "@/lib/auth-ui";
+import { useT } from "@/lib/language";
 import type { AuthConfigResponse, LoginResponse, User } from "@/lib/types";
 
 interface SignInProps {
@@ -23,7 +24,7 @@ interface SignInProps {
   /** Shown above the fields, for example a message from the owner of the service. */
   message?: ReactNode;
   submitLabel: string;
-  ssoLabel: string;
+  ssoLabel: "login_oidc_label" | "route_oidc_label";
   /** Path on this host that single sign-on returns to. */
   ssoNext: string;
   onSignedIn: (user: User) => void;
@@ -33,6 +34,7 @@ type Step = { name: "password" } | { name: "code"; sentCode?: string } | { name:
 
 /** Signing in with a Portlyn account, from the email to the second factor. */
 export function SignIn({ look, config, title, note, message, submitLabel, ssoLabel, ssoNext, onSignedIn }: SignInProps) {
+  const t = useT();
   const { ui } = config;
   const { busy, error, setError, run } = useSubmit();
   const [email, setEmail] = useState("");
@@ -68,17 +70,8 @@ export function SignIn({ look, config, title, note, message, submitLabel, ssoLab
   return (
     <AuthFrame {...look} title={title} note={note}>
       {message}
-      {config.oidc_enabled ? (
-        <Button
-          wide
-          variant={local ? "default" : "primary"}
-          busy={busy === "sso"}
-          onClick={() => void run("sso", () => startOIDCLogin(ssoNext), "Single sign-on could not be started.")}
-        >
-          {ssoLabel}
-        </Button>
-      ) : null}
-      {config.oidc_enabled && local ? <Or /> : null}
+      <ProviderButtons providers={config.providers} ui={ui} label={ssoLabel} next={ssoNext} primary={!local} busy={busy} run={run} />
+      {config.providers.length > 0 && local ? <Or /> : null}
       {local ? (
         <PasswordForm
           email={email}
@@ -87,14 +80,17 @@ export function SignIn({ look, config, title, note, message, submitLabel, ssoLab
             setError(null);
           }}
           submitLabel={submitLabel}
-          codeLabel={ownText(ui, "login_otp_request_label", "Email me a code")}
+          codeLabel={ownText(ui, "login_otp_request_label", t("signIn.emailCode"))}
           busy={busy}
           error={error}
           onPassword={(password) =>
-            void run("password", async () => finish(await login(address, password)), "You could not be signed in. Try again.")
+            void run("password", async () => finish(await login(address, password)), t("signIn.failed"))
           }
-          onPasskey={() =>
-            void run("passkey", async () => finish(await signInWithPasskey(address)), "The passkey could not be used. Try again.")
+          onPasskey={
+            config.passkeys_here
+              ? () =>
+                  void run("passkey", async () => finish(await signInWithPasskey(address)), t("signIn.passkeyFailed"))
+              : undefined
           }
           onCode={
             config.otp_enabled
@@ -102,7 +98,7 @@ export function SignIn({ look, config, title, note, message, submitLabel, ssoLab
                   void run(
                     "code",
                     async () => setStep({ name: "code", sentCode: await askForCode(() => requestOTP(address)) }),
-                    "The code could not be requested."
+                    t("code.requestFailed")
                   )
               : undefined
           }

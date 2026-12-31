@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-
-	"portlyn/internal/domain"
 )
 
 type preflightKey struct{}
@@ -27,13 +25,7 @@ func answersPreflight(route Route) bool {
 }
 
 func openToEverybody(route Route) bool {
-	return opensWithoutSignIn(route) && route.clientCertDemand() == ""
-}
-
-// opensWithoutSignIn may still ask for a device certificate.
-func opensWithoutSignIn(route Route) bool {
-	mode := route.EffectivePolicy.AccessMode
-	return (mode == "" || mode == domain.AccessModePublic) && normalizedAccessMethod(route.EffectiveMethod) == domain.AccessMethodSession
+	return !route.Terms.AsksToSignIn() && route.Terms.CertificateDemand() == ""
 }
 
 var methodOverrideHeaders = []string{"x-http-method", "x-http-method-override", "x-method-override"}

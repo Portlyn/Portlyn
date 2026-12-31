@@ -68,7 +68,7 @@ func (s *Server) joinBaseURL(r *stdhttp.Request) string {
 	if err == nil && !isLocalName(base.Hostname()) {
 		return base.String()
 	}
-	host, forwarded := s.visitedHost(r)
+	host, forwarded := s.visitedAddress(r)
 	if forwarded && err == nil {
 		if port := base.Port(); port != "" {
 			host = net.JoinHostPort(strings.Trim(host, "[]"), port)
@@ -82,8 +82,8 @@ func (s *Server) joinBaseURL(r *stdhttp.Request) string {
 	return scheme + "://" + host
 }
 
-// visitedHost is the name in the address bar of the browser.
-func (s *Server) visitedHost(r *stdhttp.Request) (host string, forwarded bool) {
+// visitedAddress is what the address bar of the browser shows, with the port.
+func (s *Server) visitedAddress(r *stdhttp.Request) (host string, forwarded bool) {
 	if s.requestFromTrustedProxy(r) {
 		if host := firstForwardedValue(r.Header.Get("X-Forwarded-Host")); host != "" {
 			return host, true

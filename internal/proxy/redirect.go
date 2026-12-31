@@ -32,7 +32,7 @@ func (m *Manager) redirectHandler(target *url.URL, routePath string, redirect do
 			to.RawQuery = strings.Trim(to.RawQuery+"&"+r.URL.RawQuery, "&")
 		}
 		if to.Host == r.Host && to.Scheme == m.forwardedProto(r) && to.RequestURI() == r.URL.RequestURI() {
-			refuse(w, r, http.StatusLoopDetected, "redirect_loop", "the redirect leads to itself", visitorPage{Title: "This address leads to itself"})
+			refuse(w, r, http.StatusLoopDetected, "redirect_loop", "the redirect leads to itself", visitorPage{Title: say("page.leadsToItself")})
 			return
 		}
 		status := http.StatusTemporaryRedirect

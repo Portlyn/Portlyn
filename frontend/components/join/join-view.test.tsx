@@ -7,6 +7,8 @@ import { ApiError } from "@/lib/api";
 import { defaultAuthUI } from "@/lib/auth-ui";
 import type { JoinView as View } from "@/lib/join";
 
+vi.mock("@/components/providers", () => ({ useAuth: () => ({ user: null }) }));
+
 afterEach(cleanup);
 
 const base: View = { name: "Survival", expires_at: null, joined: true, ipv4: true, ipv6: false, missing_ipv4: false };

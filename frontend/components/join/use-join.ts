@@ -2,27 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { authMessage } from "@/components/auth/messages";
 import { ApiError, apiFetch } from "@/lib/api";
+import { t } from "@/lib/language";
 import { type JoinView, keepGuestKey, readGuestKey, showTicket } from "@/lib/join";
 
 const REFRESH_MS = 10_000;
 
 export function joinError(error: unknown) {
-  const code = error instanceof ApiError ? error.code : undefined;
-  switch (code) {
-    case "link_ended":
-      return "This link does not work any more.";
-    case "lockdown":
-      return "This link does not work right now. Try again later.";
-    case "guest_removed":
-      return "You were removed from this game.";
-    case "link_full":
-      return "Too many people joined already.";
-    case "rate_limited":
-      return "Too many tries. Wait a minute.";
-    default:
-      return "The server did not answer. Try again.";
-  }
+  return authMessage(error, t("service.noAnswer"));
 }
 
 /** Joins with the token behind the # and keeps the page up to date. */

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"portlyn/internal/access"
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
 )
@@ -22,6 +23,8 @@ type routeAuthServiceResponse struct {
 	AccessMessage         string               `json:"access_message"`
 	InheritedFromGroup    *routeAuthGroupBrief `json:"inherited_from_group,omitempty"`
 	ServiceOverridesGroup bool                 `json:"service_overrides_group"`
+	// Providers is only set for services that take nothing but single sign-on.
+	Providers []auth.OfferedProvider `json:"providers,omitempty"`
 }
 
 type routeAuthGroupBrief struct {
@@ -37,7 +40,11 @@ func (s *Server) handleGetRouteAuthService(w stdhttp.ResponseWriter, r *stdhttp.
 	if !ok {
 		return
 	}
-	writeJSON(w, stdhttp.StatusOK, s.buildRouteAuthServiceResponse(*service))
+	response := s.buildRouteAuthServiceResponse(*service)
+	if terms, _ := s.termsNow(*service); terms.Method == domain.AccessMethodOIDCOnly {
+		response.Providers = s.auth.OfferedProviders(r.Context(), terms.Config)
+	}
+	writeJSON(w, stdhttp.StatusOK, response)
 }
 
 const routeAuthServiceLookupRateLimit = 60
@@ -62,7 +69,8 @@ func (s *Server) handleCreateSessionBridgeToken(w stdhttp.ResponseWriter, r *std
 		return
 	}
 	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
-	allowed, err := s.sessionBridgeHostAllowed(r, user, groupIDs, host)
+	session, _ := auth.SessionFromContext(r.Context())
+	allowed, err := s.sessionBridgeHostAllowed(r, user, groupIDs, access.ProvidersOf(session), host)
 	if err != nil {
 		s.internalError(w, err)
 		return
@@ -71,7 +79,6 @@ func (s *Server) handleCreateSessionBridgeToken(w stdhttp.ResponseWriter, r *std
 		writeError(w, stdhttp.StatusForbidden, "forbidden", "bridge host is not a service you can access")
 		return
 	}
-	session, _ := auth.SessionFromContext(r.Context())
 	bridgeToken, err := s.auth.IssueSessionBridgeToken(user, session, host)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidToken) {
@@ -84,8 +91,8 @@ func (s *Server) handleCreateSessionBridgeToken(w stdhttp.ResponseWriter, r *std
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"token": bridgeToken})
 }
 
-func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User, groupIDs []uint, host string) (bool, error) {
-	if adminHost := normalizeBridgeHost(s.cfg.FrontendBaseURL); adminHost != "" && adminHost == host {
+func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User, groupIDs, providers []uint, host string) (bool, error) {
+	if adminHost := normalizeBridgeHost(s.dashboardURL()); adminHost != "" && adminHost == host {
 		return false, nil
 	}
 	services, err := s.services.List(r.Context())
@@ -112,22 +119,18 @@ func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User,
 		if !domain.LoginAllowedOnHost(item, host) {
 			continue
 		}
-		policy, method, _, _ := s.effectiveAccess(item)
-		if method != domain.AccessMethodSession && method != domain.AccessMethodOIDCOnly {
+		terms, _ := s.termsNow(item)
+		if terms.Method != domain.AccessMethodSession && terms.Method != domain.AccessMethodOIDCOnly {
 			continue
 		}
-		if policy.AccessMode != domain.AccessModeAuthenticated && policy.AccessMode != domain.AccessModeRestricted && !asksToSignIn(item) {
+		if !terms.AsksToSignIn() && !hasRule(item, domain.AccessRuleAuthenticate) {
 			continue
 		}
-		if viewerCanAccessService(user, groupIDs, item) {
+		if accessThrough(user, groupIDs, providers, terms) != "" {
 			return true, nil
 		}
 	}
 	return false, nil
-}
-
-func asksToSignIn(item domain.Service) bool {
-	return hasRule(item, domain.AccessRuleAuthenticate)
 }
 
 func (s *Server) handleRoutePIN(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -141,13 +144,13 @@ func (s *Server) handleRoutePIN(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		s.handleStoreError(w, err)
 		return
 	}
-	_, method, config, _ := s.effectiveAccess(*service)
-	if method != domain.AccessMethodPIN {
+	terms, _ := s.termsNow(*service)
+	if terms.Method != domain.AccessMethodPIN {
 		writeError(w, stdhttp.StatusBadRequest, "invalid_access_method", "service is not protected by a route pin")
 		return
 	}
 
-	pinHash := strings.TrimSpace(stringValueFromAny(config["pin_hash"]))
+	pinHash := strings.TrimSpace(stringValueFromAny(terms.Config["pin_hash"]))
 	if pinHash == "" {
 		writeError(w, stdhttp.StatusConflict, "pin_not_configured", "route pin is not configured")
 		return
@@ -184,15 +187,15 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 		s.handleStoreError(w, err)
 		return
 	}
-	_, method, config, _ := s.effectiveAccess(*service)
-	if method != domain.AccessMethodEmailCode {
+	terms, _ := s.termsNow(*service)
+	if terms.Method != domain.AccessMethodEmailCode {
 		writeError(w, stdhttp.StatusBadRequest, "invalid_access_method", "service is not protected by an email code")
 		return
 	}
 	if !s.enforceNodeRateLimit(w, r, fmt.Sprintf("route_email_request:%d", service.ID), s.cfg.AuthRateLimit.LoginAttempts, s.cfg.AuthRateLimit.Window) {
 		return
 	}
-	refused := validateRouteEmailDomain(req.Email, config)
+	refused := validateRouteEmailDomain(req.Email, terms.Config)
 	result, deliver, err := s.auth.RequestRouteEmailCode(r.Context(), service.ID, req.Email, refused == nil, s.requestMeta(r), s.cfg.AllowInsecureDevMode && s.cfg.OTP.ResponseIncludesCode)
 	if err != nil {
 		_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_request_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email})
@@ -233,12 +236,12 @@ func (s *Server) handleRouteVerifyEmailCode(w stdhttp.ResponseWriter, r *stdhttp
 		s.handleStoreError(w, err)
 		return
 	}
-	_, method, config, _ := s.effectiveAccess(*service)
-	if method != domain.AccessMethodEmailCode {
+	terms, _ := s.termsNow(*service)
+	if terms.Method != domain.AccessMethodEmailCode {
 		writeError(w, stdhttp.StatusBadRequest, "invalid_access_method", "service is not protected by an email code")
 		return
 	}
-	if err := validateRouteEmailDomain(req.Email, config); err != nil {
+	if err := validateRouteEmailDomain(req.Email, terms.Config); err != nil {
 		_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_verify_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email, "reason": err.Error()})
 		writeError(w, stdhttp.StatusUnauthorized, "invalid_code", "invalid email or code")
 		return
@@ -315,7 +318,7 @@ func (s *Server) sharedPort(address string) string {
 	if err != nil || visited.Port() == "" {
 		return ""
 	}
-	dashboard, err := url.Parse(s.cfg.FrontendBaseURL)
+	dashboard, err := url.Parse(s.dashboardURL())
 	if err != nil || dashboard.Port() != visited.Port() {
 		return ""
 	}
@@ -323,15 +326,15 @@ func (s *Server) sharedPort(address string) string {
 }
 
 func (s *Server) buildRouteAuthServiceResponse(service domain.Service) routeAuthServiceResponse {
-	policy, method, config, inheritedFrom := s.effectiveAccess(service)
+	terms, inheritedFrom := s.termsNow(service)
 	response := routeAuthServiceResponse{
 		ID:                    service.ID,
 		Name:                  service.Name,
 		DomainName:            domain.ServiceHost(service),
 		Path:                  service.Path,
-		AccessMode:            policy.AccessMode,
-		AccessMethod:          method,
-		AccessMethodConfig:    publicAccessMethodConfig(method, config),
+		AccessMode:            terms.Policy.AccessMode,
+		AccessMethod:          terms.Method,
+		AccessMethodConfig:    publicAccessMethodConfig(terms.Method, terms.Config),
 		AccessMessage:         strings.TrimSpace(service.AccessMessage),
 		ServiceOverridesGroup: strings.TrimSpace(service.AccessMethod) != "",
 	}

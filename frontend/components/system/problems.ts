@@ -15,8 +15,7 @@ export interface Problem {
 
 const settingsWarnings: Record<string, { title: string; area: string }> = {
   otp_without_smtp: { title: "Email codes are on, but no email server is set up", area: "email" },
-  smtp_incomplete: { title: "The email server is not completely set up", area: "email" },
-  oidc_incomplete: { title: "Single sign-on is on, but not completely set up", area: "sso" }
+  smtp_incomplete: { title: "The email server is not completely set up", area: "email" }
 };
 
 /** Names of the first three and how many more there are. */
@@ -30,6 +29,9 @@ function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["
   if (code === "country_database_missing") {
     return { ...base, tone: "bad", title: `${listed(names ?? [])} cannot be opened from the internet`, text: "The country database is not loaded" };
   }
+  if (code === "accounts_waiting") {
+    return { key: `config-${code}`, tone: "warn", title: `${listed(names ?? [])} ${names?.length === 1 ? "waits" : "wait"} for approval`, area: "Users", href: "/users" };
+  }
   if (code === "country_database_outdated") {
     return { ...base, tone: "warn", title: "The country database is out of date", text: `Last update ${formatRelative(built_at, "", now)}` };
   }
@@ -39,6 +41,7 @@ function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["
 const clusterTitles: Record<string, string> = {
   tls_disabled: "HTTPS is turned off",
   https_port_taken: "Another program uses the port for HTTPS",
+  setup_file_failed: "The setup file could not be applied",
   redis_fallback: "Redis cannot be reached, limits only count on this server"
 };
 
@@ -119,7 +122,7 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
     .filter((item) => item.level !== "ok" && item.reason !== "offline_nodes")
     .map((item): Problem => {
       const known = clusterTitles[item.reason ?? ""];
-      const text = known ? undefined : item.summary;
+      const text = item.reason === "setup_file_failed" || !known ? item.summary : undefined;
       return { key: `cluster-${item.name}`, tone: item.level === "error" ? "bad" : "warn", title: known ?? item.name, text, area: "Server" };
     });
   const settings = warnings.config

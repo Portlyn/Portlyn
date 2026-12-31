@@ -40,6 +40,7 @@ const (
 	LoginTokenScopeAccountLogin = "account_login"
 	LoginTokenScopeRouteAccess  = "route_access"
 	LoginTokenScopeMagicLink    = "magic_link"
+	LoginTokenScopeRescue       = "rescue"
 )
 
 const (
@@ -245,6 +246,7 @@ type AccessPolicy struct {
 	AllowedRoles         JSONStringSlice `json:"allowed_roles"`
 	AllowedGroups        JSONUintSlice   `json:"allowed_groups"`
 	AllowedServiceGroups JSONUintSlice   `json:"allowed_service_groups"`
+	AllowedUsers         JSONUintSlice   `json:"allowed_users"`
 }
 
 func (p AccessPolicy) Value() (driver.Value, error) {
@@ -291,6 +293,7 @@ type User struct {
 	Role                    string          `gorm:"size:32;not null;default:viewer" json:"role"`
 	Active                  bool            `gorm:"not null" json:"active"`
 	MustChangePassword      bool            `gorm:"not null;default:false" json:"must_change_password"`
+	AwaitingApproval        bool            `gorm:"not null;default:false" json:"awaiting_approval"`
 	MFAEnabled              bool            `gorm:"not null;default:false" json:"mfa_enabled"`
 	MFASecret               string          `gorm:"size:1024" json:"-"`
 	MFAPendingSecret        string          `gorm:"size:1024" json:"-"`
@@ -302,6 +305,11 @@ type User struct {
 	AuthIssuer              string          `gorm:"size:512" json:"auth_issuer"`
 	DisplayName             string          `gorm:"size:255" json:"display_name"`
 	Username                string          `gorm:"size:255" json:"username"`
+	WebAuthnHandle          string          `gorm:"column:webauthn_handle;size:128;not null;default:''" json:"-"`
+	ViaAPIToken             bool            `gorm:"-" json:"-"`
+	EmailSelfChosen         bool            `gorm:"not null;default:false" json:"-"`
+	SignInProviders         []string        `gorm:"-" json:"sign_in_providers,omitempty"`
+	Language                string          `gorm:"size:16;not null;default:''" json:"language"`
 	LastLoginAt             *time.Time      `json:"last_login_at"`
 	CreatedAt               time.Time       `json:"created_at"`
 	UpdatedAt               time.Time       `json:"updated_at"`
@@ -332,10 +340,12 @@ type Group struct {
 }
 
 type GroupMembership struct {
-	ID        uint      `gorm:"primaryKey" json:"id"`
-	GroupID   uint      `gorm:"index;not null" json:"group_id"`
-	UserID    uint      `gorm:"index;not null" json:"user_id"`
-	CreatedAt time.Time `json:"created_at"`
+	ID      uint `gorm:"primaryKey" json:"id"`
+	GroupID uint `gorm:"index;not null" json:"group_id"`
+	UserID  uint `gorm:"index;not null" json:"user_id"`
+	// ProviderID is set when a sign-in gave the membership, and not an admin.
+	ProviderID *uint     `gorm:"index" json:"provider_id"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type Node struct {
@@ -381,6 +391,8 @@ type Client struct {
 	ID              uint       `gorm:"primaryKey" json:"id"`
 	Name            string     `gorm:"size:255;not null" json:"name"`
 	Description     string     `gorm:"type:text" json:"description"`
+	UserID          *uint      `gorm:"index" json:"user_id"`
+	Ports           string     `gorm:"size:512;not null;default:''" json:"ports"`
 	WGPublicKey     string     `gorm:"size:64;index" json:"wg_public_key"`
 	WGTunnelIP      string     `gorm:"size:64;index" json:"wg_tunnel_ip"`
 	WGAllowedIPs    string     `gorm:"size:512" json:"wg_allowed_ips"`
@@ -523,6 +535,7 @@ type Service struct {
 	AllowedRoles         JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"allowed_roles"`
 	AllowedGroups        JSONUintSlice    `gorm:"type:text;not null;default:'[]'" json:"allowed_groups"`
 	AllowedServiceGroups JSONUintSlice    `gorm:"type:text;not null;default:'[]'" json:"allowed_service_groups"`
+	AllowedUsers         JSONUintSlice    `gorm:"type:text;not null;default:'[]'" json:"allowed_users"`
 	UseGroupPolicy       bool             `gorm:"not null;default:false" json:"use_group_policy"`
 	AccessMethod         string           `gorm:"size:64" json:"access_method"`
 	AccessMethodConfig   JSONObject       `gorm:"type:text;not null;default:'{}'" json:"access_method_config"`
@@ -537,6 +550,8 @@ type Service struct {
 	LoginHosts           JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"login_hosts"`
 	StaysOpen            bool             `gorm:"not null;default:false" json:"stays_open"`
 	Delivery             ServiceDelivery  `gorm:"type:text;not null;default:'{}'" json:"delivery"`
+	DevicesOnly          bool             `gorm:"not null;default:false" json:"devices_only"`
+	DeviceSignInDisabled bool             `gorm:"not null;default:false" json:"device_sign_in_disabled"`
 	LastDeployedAt       *time.Time       `json:"last_deployed_at"`
 	DeploymentRevision   uint64           `gorm:"not null;default:0" json:"deployment_revision"`
 	Enabled              bool             `gorm:"not null;default:true" json:"enabled"`
@@ -565,6 +580,7 @@ type LoginToken struct {
 	ExpiresAt    time.Time  `gorm:"index;not null" json:"expires_at"`
 	UsedAt       *time.Time `json:"used_at"`
 	AttemptCount int        `gorm:"not null;default:0" json:"-"`
+	ProviderID   *uint      `json:"-"`
 	RemoteAddr   string     `gorm:"size:255" json:"remote_addr"`
 	UserAgent    string     `gorm:"size:512" json:"user_agent"`
 	CreatedAt    time.Time  `json:"created_at"`
@@ -578,6 +594,7 @@ type Session struct {
 	RefreshTokenHash   string     `gorm:"uniqueIndex;size:128;not null" json:"-"`
 	PreviousTokenHash  string     `gorm:"index;size:128;not null;default:''" json:"-"`
 	RefreshedAt        *time.Time `json:"-"`
+	ProviderID         *uint      `json:"provider_id"`
 	Label              string     `gorm:"size:255" json:"label"`
 	UserAgent          string     `gorm:"size:512" json:"user_agent"`
 	RemoteAddr         string     `gorm:"size:255" json:"remote_addr"`
@@ -664,79 +681,89 @@ type AuditWebhook struct {
 }
 
 type AppSettings struct {
-	ID                        uint            `gorm:"primaryKey" json:"id"`
-	FrontendBaseURL           string          `gorm:"size:512" json:"frontend_base_url"`
-	AuthBrandName             string          `gorm:"size:255" json:"auth_brand_name"`
-	AuthLogoURL               string          `gorm:"size:1024" json:"auth_logo_url"`
-	AuthBackgroundColor       string          `gorm:"size:32" json:"auth_background_color"`
-	AuthBackgroundAccent      string          `gorm:"size:32" json:"auth_background_accent"`
-	AuthPanelColor            string          `gorm:"size:32" json:"auth_panel_color"`
-	AuthButtonColor           string          `gorm:"size:32" json:"auth_button_color"`
-	AuthTextColor             string          `gorm:"size:32" json:"auth_text_color"`
-	AuthMutedTextColor        string          `gorm:"size:32" json:"auth_muted_text_color"`
-	AuthLoginTitle            string          `gorm:"size:255" json:"auth_login_title"`
-	AuthLoginSubtitle         string          `gorm:"type:text" json:"auth_login_subtitle"`
-	AuthRouteLoginTitle       string          `gorm:"size:255" json:"auth_route_login_title"`
-	AuthRouteLoginSubtitle    string          `gorm:"type:text" json:"auth_route_login_subtitle"`
-	AuthForbiddenTitle        string          `gorm:"size:255" json:"auth_forbidden_title"`
-	AuthForbiddenSubtitle     string          `gorm:"type:text" json:"auth_forbidden_subtitle"`
-	AuthLoginPasswordLabel    string          `gorm:"size:255" json:"auth_login_password_label"`
-	AuthLoginOIDCLabel        string          `gorm:"size:255" json:"auth_login_oidc_label"`
-	AuthLoginOTPRequestLabel  string          `gorm:"size:255" json:"auth_login_otp_request_label"`
-	AuthLoginOTPVerifyLabel   string          `gorm:"size:255" json:"auth_login_otp_verify_label"`
-	AuthRouteContinueLabel    string          `gorm:"size:255" json:"auth_route_continue_label"`
-	AuthRouteOIDCLabel        string          `gorm:"size:255" json:"auth_route_oidc_label"`
-	AuthRoutePINLabel         string          `gorm:"size:255" json:"auth_route_pin_label"`
-	AuthRouteEmailSendLabel   string          `gorm:"size:255" json:"auth_route_email_send_label"`
-	AuthRouteEmailVerifyLabel string          `gorm:"size:255" json:"auth_route_email_verify_label"`
-	AuthForbiddenRetryLabel   string          `gorm:"size:255" json:"auth_forbidden_retry_label"`
-	OIDCEnabled               bool            `gorm:"not null;default:false" json:"oidc_enabled"`
-	OIDCIssuerURL             string          `gorm:"size:512" json:"oidc_issuer_url"`
-	OIDCClientID              string          `gorm:"size:255" json:"oidc_client_id"`
-	OIDCClientSecret          string          `gorm:"type:text" json:"-"`
-	OIDCRedirectURL           string          `gorm:"size:512" json:"oidc_redirect_url"`
-	OIDCAllowedEmailDomains   JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"oidc_allowed_email_domains"`
-	OIDCAdminRoleClaimPath    string          `gorm:"size:255" json:"oidc_admin_role_claim_path"`
-	OIDCAdminRoleValue        string          `gorm:"size:255" json:"oidc_admin_role_value"`
-	OIDCProviderLabel         string          `gorm:"size:255" json:"oidc_provider_label"`
-	OIDCAllowEmailLinking     bool            `gorm:"not null;default:false" json:"oidc_allow_email_linking"`
-	OIDCRequireVerifiedEmail  bool            `gorm:"not null" json:"oidc_require_verified_email"`
-	LocalLoginDisabled        bool            `gorm:"not null;default:false" json:"local_login_disabled"`
-	OTPEnabled                bool            `gorm:"not null" json:"otp_enabled"`
-	OTPTokenTTLSeconds        int             `gorm:"not null;default:600" json:"otp_token_ttl_seconds"`
-	OTPRequestLimit           int             `gorm:"not null;default:5" json:"otp_request_limit"`
-	OTPRequestWindowSeconds   int             `gorm:"not null;default:900" json:"otp_request_window_seconds"`
-	RequireMFAForAdmins       bool            `gorm:"not null;default:false" json:"require_mfa_for_admins"`
-	SMTPEnabled               bool            `gorm:"not null;default:false" json:"smtp_enabled"`
-	SMTPHost                  string          `gorm:"size:255" json:"smtp_host"`
-	SMTPPort                  int             `gorm:"not null;default:587" json:"smtp_port"`
-	SMTPUsername              string          `gorm:"size:255" json:"smtp_username"`
-	SMTPPassword              string          `gorm:"type:text" json:"-"`
-	SMTPFromEmail             string          `gorm:"size:255" json:"smtp_from_email"`
-	SMTPFromName              string          `gorm:"size:255" json:"smtp_from_name"`
-	SMTPEncryption            string          `gorm:"size:32;not null;default:starttls" json:"smtp_encryption"`
-	SMTPInsecureSkipVerify    bool            `gorm:"not null;default:false" json:"smtp_insecure_skip_verify"`
-	TunnelEnabled             bool            `gorm:"not null;default:false" json:"tunnel_enabled"`
-	TunnelServerPrivateKey    string          `gorm:"type:text" json:"-"`
-	TunnelServerPublicKey     string          `gorm:"size:64" json:"tunnel_server_public_key"`
-	TunnelServerEndpoint      string          `gorm:"size:255" json:"tunnel_server_endpoint"`
-	TunnelListenPort          int             `gorm:"not null;default:51820" json:"tunnel_listen_port"`
-	TunnelCIDR                string          `gorm:"size:64;not null;default:'10.42.0.0/16'" json:"tunnel_cidr"`
-	TunnelServerTunnelIP      string          `gorm:"size:64;not null;default:'10.42.0.1'" json:"tunnel_server_tunnel_ip"`
-	TunnelConfigPath          string          `gorm:"size:512" json:"tunnel_config_path"`
-	GeoIPDBPath               string          `gorm:"size:512" json:"geoip_db_path"`
-	CountryDatabaseEnabled    bool            `gorm:"not null;default:false" json:"country_database_enabled"`
-	CrowdSecEnabled           bool            `gorm:"not null;default:false" json:"crowdsec_enabled"`
-	CrowdSecAPIURL            string          `gorm:"size:512" json:"crowdsec_api_url"`
-	CrowdSecAPIKeyEncrypted   string          `gorm:"type:text" json:"-"`
-	CrowdSecPollIntervalSecs  int             `gorm:"not null;default:60" json:"crowdsec_poll_interval_secs"`
-	UpdateCheckDisabled       bool            `gorm:"not null;default:false" json:"update_check_disabled"`
-	AlertEmails               JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"alert_emails"`
-	RedirectHTTPToHTTPS       bool            `gorm:"column:redirect_http_to_https;not null;default:false" json:"redirect_http_to_https"`
-	ACMEEmail                 string          `gorm:"column:acme_email;size:255;not null;default:''" json:"acme_email"`
-	PublicAddresses           JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"public_addresses"`
-	CreatedAt                 time.Time       `json:"created_at"`
-	UpdatedAt                 time.Time       `json:"updated_at"`
+	ID                        uint   `gorm:"primaryKey" json:"id"`
+	FrontendBaseURL           string `gorm:"size:512" json:"frontend_base_url"`
+	AuthBrandName             string `gorm:"size:255" json:"auth_brand_name"`
+	AuthLogoURL               string `gorm:"size:1024" json:"auth_logo_url"`
+	AuthBackgroundColor       string `gorm:"size:32" json:"auth_background_color"`
+	AuthBackgroundAccent      string `gorm:"size:32" json:"auth_background_accent"`
+	AuthPanelColor            string `gorm:"size:32" json:"auth_panel_color"`
+	AuthButtonColor           string `gorm:"size:32" json:"auth_button_color"`
+	AuthTextColor             string `gorm:"size:32" json:"auth_text_color"`
+	AuthMutedTextColor        string `gorm:"size:32" json:"auth_muted_text_color"`
+	AuthLoginTitle            string `gorm:"size:255" json:"auth_login_title"`
+	AuthLoginSubtitle         string `gorm:"type:text" json:"auth_login_subtitle"`
+	AuthRouteLoginTitle       string `gorm:"size:255" json:"auth_route_login_title"`
+	AuthRouteLoginSubtitle    string `gorm:"type:text" json:"auth_route_login_subtitle"`
+	AuthForbiddenTitle        string `gorm:"size:255" json:"auth_forbidden_title"`
+	AuthForbiddenSubtitle     string `gorm:"type:text" json:"auth_forbidden_subtitle"`
+	AuthLoginPasswordLabel    string `gorm:"size:255" json:"auth_login_password_label"`
+	AuthLoginOIDCLabel        string `gorm:"size:255" json:"auth_login_oidc_label"`
+	AuthLoginOTPRequestLabel  string `gorm:"size:255" json:"auth_login_otp_request_label"`
+	AuthLoginOTPVerifyLabel   string `gorm:"size:255" json:"auth_login_otp_verify_label"`
+	AuthRouteContinueLabel    string `gorm:"size:255" json:"auth_route_continue_label"`
+	AuthRouteOIDCLabel        string `gorm:"size:255" json:"auth_route_oidc_label"`
+	AuthRoutePINLabel         string `gorm:"size:255" json:"auth_route_pin_label"`
+	AuthRouteEmailSendLabel   string `gorm:"size:255" json:"auth_route_email_send_label"`
+	AuthRouteEmailVerifyLabel string `gorm:"size:255" json:"auth_route_email_verify_label"`
+	AuthForbiddenRetryLabel   string `gorm:"size:255" json:"auth_forbidden_retry_label"`
+	// The OIDC fields were moved to SignInProvider and only stay for going back to 1.7.
+	OIDCEnabled              bool            `gorm:"not null;default:false" json:"oidc_enabled"`
+	OIDCIssuerURL            string          `gorm:"size:512" json:"oidc_issuer_url"`
+	OIDCClientID             string          `gorm:"size:255" json:"oidc_client_id"`
+	OIDCClientSecret         string          `gorm:"type:text" json:"-"`
+	OIDCRedirectURL          string          `gorm:"size:512" json:"oidc_redirect_url"`
+	OIDCAllowedEmailDomains  JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"oidc_allowed_email_domains"`
+	OIDCAdminRoleClaimPath   string          `gorm:"size:255" json:"oidc_admin_role_claim_path"`
+	OIDCAdminRoleValue       string          `gorm:"size:255" json:"oidc_admin_role_value"`
+	OIDCProviderLabel        string          `gorm:"size:255" json:"oidc_provider_label"`
+	OIDCAllowEmailLinking    bool            `gorm:"not null;default:false" json:"oidc_allow_email_linking"`
+	OIDCRequireVerifiedEmail bool            `gorm:"not null" json:"oidc_require_verified_email"`
+	LocalLoginDisabled       bool            `gorm:"not null;default:false" json:"local_login_disabled"`
+	OTPEnabled               bool            `gorm:"not null" json:"otp_enabled"`
+	OTPTokenTTLSeconds       int             `gorm:"not null;default:600" json:"otp_token_ttl_seconds"`
+	OTPRequestLimit          int             `gorm:"not null;default:5" json:"otp_request_limit"`
+	OTPRequestWindowSeconds  int             `gorm:"not null;default:900" json:"otp_request_window_seconds"`
+	RequireMFAForAdmins      bool            `gorm:"not null;default:false" json:"require_mfa_for_admins"`
+	SMTPEnabled              bool            `gorm:"not null;default:false" json:"smtp_enabled"`
+	SMTPHost                 string          `gorm:"size:255" json:"smtp_host"`
+	SMTPPort                 int             `gorm:"not null;default:587" json:"smtp_port"`
+	SMTPUsername             string          `gorm:"size:255" json:"smtp_username"`
+	SMTPPassword             string          `gorm:"type:text" json:"-"`
+	SMTPFromEmail            string          `gorm:"size:255" json:"smtp_from_email"`
+	SMTPFromName             string          `gorm:"size:255" json:"smtp_from_name"`
+	SMTPEncryption           string          `gorm:"size:32;not null;default:starttls" json:"smtp_encryption"`
+	SMTPInsecureSkipVerify   bool            `gorm:"not null;default:false" json:"smtp_insecure_skip_verify"`
+	TunnelEnabled            bool            `gorm:"not null;default:false" json:"tunnel_enabled"`
+	TunnelServerPrivateKey   string          `gorm:"type:text" json:"-"`
+	TunnelServerPublicKey    string          `gorm:"size:64" json:"tunnel_server_public_key"`
+	TunnelServerEndpoint     string          `gorm:"size:255" json:"tunnel_server_endpoint"`
+	TunnelListenPort         int             `gorm:"not null;default:51820" json:"tunnel_listen_port"`
+	TunnelCIDR               string          `gorm:"size:64;not null;default:'10.42.0.0/16'" json:"tunnel_cidr"`
+	TunnelServerTunnelIP     string          `gorm:"size:64;not null;default:'10.42.0.1'" json:"tunnel_server_tunnel_ip"`
+	TunnelConfigPath         string          `gorm:"size:512" json:"tunnel_config_path"`
+	TunnelDNSEnabled         bool            `gorm:"column:tunnel_dns_enabled;not null;default:false" json:"tunnel_dns_enabled"`
+	TunnelDNSResolver        string          `gorm:"column:tunnel_dns_resolver;size:255;not null;default:''" json:"tunnel_dns_resolver"`
+	DevicesPerPerson         int             `gorm:"not null;default:0" json:"devices_per_person"`
+	GeoIPDBPath              string          `gorm:"size:512" json:"geoip_db_path"`
+	CountryDatabaseEnabled   bool            `gorm:"not null;default:false" json:"country_database_enabled"`
+	CrowdSecEnabled          bool            `gorm:"not null;default:false" json:"crowdsec_enabled"`
+	CrowdSecAPIURL           string          `gorm:"size:512" json:"crowdsec_api_url"`
+	CrowdSecAPIKeyEncrypted  string          `gorm:"type:text" json:"-"`
+	CrowdSecPollIntervalSecs int             `gorm:"not null;default:60" json:"crowdsec_poll_interval_secs"`
+	UpdateCheckDisabled      bool            `gorm:"not null;default:false" json:"update_check_disabled"`
+	AlertEmails              JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"alert_emails"`
+	RedirectHTTPToHTTPS      bool            `gorm:"column:redirect_http_to_https;not null;default:false" json:"redirect_http_to_https"`
+	ACMEEmail                string          `gorm:"column:acme_email;size:255;not null;default:''" json:"acme_email"`
+	PublicAddresses          JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"public_addresses"`
+	RequestLogDisabled       bool            `gorm:"not null;default:false" json:"request_log_disabled"`
+	RequestLogDays           int             `gorm:"not null;default:7" json:"request_log_days"`
+	RequestLogAddresses      string          `gorm:"size:16;not null;default:'full'" json:"request_log_addresses"`
+	TrafficLimitGB           int             `gorm:"not null;default:0" json:"traffic_limit_gb"`
+	DashboardTemporaryHost   string          `gorm:"size:255;not null;default:''" json:"-"`
+	AuthTexts                AuthTexts       `gorm:"type:text;not null;default:'{}'" json:"auth_texts"`
+	CreatedAt                time.Time       `json:"created_at"`
+	UpdatedAt                time.Time       `json:"updated_at"`
 }
 
 func scanJSONValue(value any, target any) error {

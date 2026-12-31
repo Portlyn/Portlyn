@@ -27,6 +27,8 @@ func models() []any {
 		&domain.APIToken{},
 		&domain.Group{},
 		&domain.GroupMembership{},
+		&domain.SignInProvider{},
+		&domain.UserIdentity{},
 		&domain.Node{},
 		&domain.NodeEnrollmentToken{},
 		&domain.Client{},
@@ -66,6 +68,11 @@ func models() []any {
 		&domain.ServiceContainer{},
 		&domain.TerminalSession{},
 		&domain.ServiceHostKey{},
+		&domain.Invitation{},
+		&domain.AccessRequest{},
+		&domain.TrafficHour{},
+		&domain.TrafficVisitors{},
+		&domain.SetupFileEntry{},
 	}
 }
 

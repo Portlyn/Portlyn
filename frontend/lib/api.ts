@@ -1,3 +1,4 @@
+import { chosenLanguage } from "@/lib/language";
 import type { ApiErrorPayload } from "@/lib/types";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "";
@@ -66,9 +67,10 @@ async function apiError(response: Response) {
 
 async function sendOnce(path: string, init: RequestInit, withToken: boolean, csrfToken: string | null) {
   const headers = new Headers(init.headers);
-  if (!headers.has("Content-Type") && init.body) {
+  if (!headers.has("Content-Type") && init.body && !(init.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
+  headers.set("Accept-Language", chosenLanguage());
   if (withToken && authToken) {
     headers.set("Authorization", `Bearer ${authToken}`);
   }

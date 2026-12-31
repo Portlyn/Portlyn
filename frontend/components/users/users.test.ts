@@ -23,11 +23,12 @@ describe("describeAgent", () => {
 });
 
 describe("signInLabel", () => {
-  it("shows the host of the provider", () => {
-    const user = { auth_provider: "oidc", auth_issuer: "https://id.example.org/realms/home" } as User;
-    expect(signInLabel(user)).toBe("SSO, id.example.org");
-    expect(signInLabel({ ...user, auth_issuer: "" })).toBe("SSO");
-    expect(signInLabel({ ...user, auth_provider: "local" })).toBe("Password");
+  it("lists the ways to sign in", () => {
+    const user = { auth_provider: "oidc", sign_in_providers: ["Google", "Home"] } as User;
+    expect(signInLabel(user)).toBe("Google, Home");
+    expect(signInLabel({ ...user, auth_provider: "local", sign_in_providers: ["Home"] })).toBe("Password, Home");
+    expect(signInLabel({ ...user, sign_in_providers: undefined })).toBe("Nothing, the provider is gone");
+    expect(signInLabel({ auth_provider: "local" } as User)).toBe("Password");
   });
 });
 

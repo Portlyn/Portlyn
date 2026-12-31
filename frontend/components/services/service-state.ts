@@ -34,6 +34,7 @@ export function answerProblem(error: string | undefined) {
   if (/^wrong_protocol$/.test(text)) return "No SSH server answers at this address.";
   if (/^node_offline$/.test(text)) return "The node is offline.";
   if (/^target_blocked$/.test(text)) return "Portlyn is not allowed to connect to this address.";
+  if (/node has not connected/i.test(text)) return "The node has not connected yet.";
   if (/connection refused|^target_refused$/i.test(text)) return "Nothing runs at this address.";
   if (/no such host|could not be resolved/i.test(text)) return "The host name is unknown.";
   if (/deadline exceeded|timeout/i.test(text)) return "No answer within 1.5 seconds.";

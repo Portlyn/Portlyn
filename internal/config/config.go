@@ -21,6 +21,7 @@ type Config struct {
 	AppVersion                      string
 	HTTPAddr                        string
 	FrontendBaseURL                 string
+	FrontendBaseURLDefault          bool
 	BootstrapAdminEnabled           bool
 	BootstrapAdminAllowRemote       bool
 	ProxyHTTPAddr                   string
@@ -91,6 +92,7 @@ type Config struct {
 	UpdateCheck                     bool
 	UpdateCheckInterval             time.Duration
 	AccessLogPath                   string
+	RequestLogDir                   string
 	AccessLogMaxSizeMB              int
 	AccessLogMaxFiles               int
 	AuditBatchSize                  int
@@ -111,6 +113,7 @@ type Config struct {
 	HealthExposeVersion             bool
 	AuditHMACSecret                 string
 	KeysMade                        bool
+	SetupFile                       string
 	BackupDir                       string
 	BackupKeep                      int
 	BackupPassphrase                string
@@ -173,6 +176,7 @@ func load(createKeys bool) (Config, error) {
 		AppVersion:                      getEnv("APP_VERSION", "dev"),
 		HTTPAddr:                        getEnv("HTTP_ADDR", ":8080"),
 		FrontendBaseURL:                 strings.TrimRight(getEnv("FRONTEND_BASE_URL", "http://localhost"), "/"),
+		FrontendBaseURLDefault:          getEnv("FRONTEND_BASE_URL", "") == "",
 		BootstrapAdminEnabled:           getEnvBool("BOOTSTRAP_ADMIN_ENABLED", false),
 		BootstrapAdminAllowRemote:       getEnvBool("BOOTSTRAP_ADMIN_ALLOW_REMOTE", false),
 		ProxyHTTPAddr:                   getEnv("PROXY_HTTP_ADDR", ":80"),
@@ -283,6 +287,7 @@ func load(createKeys bool) (Config, error) {
 		CrowdSecFailOpen:                getEnvBool("CROWDSEC_FAIL_OPEN", true),
 		HealthExposeVersion:             getEnvBool("HEALTH_EXPOSE_VERSION", false),
 		AuditHMACSecret:                 getSecretEnv("AUDIT_HMAC_SECRET", secrets, allowInsecureDevMode),
+		SetupFile:                       getEnv("PORTLYN_SETUP_FILE", ""),
 		BackupDir:                       getEnv("BACKUP_DIR", ""),
 		BackupKeep:                      getEnvInt("BACKUP_KEEP", 7),
 		BackupPassphrase:                getEnv("BACKUP_PASSPHRASE", ""),
@@ -290,6 +295,7 @@ func load(createKeys bool) (Config, error) {
 	}
 
 	cfg.KeysMade = keysMade
+	cfg.RequestLogDir = filepath.Join(dataDir(), "requests")
 	if cfg.BackupDir == "" {
 		cfg.BackupDir = filepath.Join(dataDir(), "backups")
 	}

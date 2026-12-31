@@ -3,11 +3,12 @@ package http
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"portlyn/internal/access"
 	"portlyn/internal/domain"
-	"portlyn/internal/proxy"
 )
 
 type SystemOverview struct {
@@ -164,6 +165,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 	if settings == nil {
 		settings = &domain.AppSettings{}
 	}
+	settings.OIDCEnabled = s.auth.HasEnabledProvider(r.Context())
 	users, err := s.users.List(r.Context())
 	if err != nil {
 		s.internalError(w, err)
@@ -183,7 +185,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	ready := s.evaluateReadiness(healthCtx)
 	serviceHealth := s.evaluateServiceStatus(healthCtx)
-	clusterHealth := s.evaluateClusterStatus(healthCtx)
+	clusterHealth := append(s.evaluateClusterStatus(healthCtx), s.setupConditions()...)
 	summary := summarizeConditions(append(append([]StatusCondition{}, ready...), append(serviceHealth, clusterHealth...)...))
 	status := overallHealthLevel(summary)
 	dbStatus := HealthLevelOK
@@ -256,7 +258,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 			FailedCertificates:   failed,
 			OfflineNodes:         offlineNodeItems,
 			RiskyServices:        riskyServices,
-			Config:               append(summarizeConfigWarnings(settings), countryWarnings...),
+			Config:               slices.Concat(summarizeConfigWarnings(settings), countryWarnings, waitingAccounts(users)),
 		},
 		Health: SystemHealthBreakdown{
 			Livez:    StatusCondition{Name: "process", Scope: "livez", Level: HealthLevelOK, Summary: "process is serving requests", Required: true, CheckedAt: now},
@@ -325,8 +327,8 @@ func summarizeDNSProviderTypes(items []domain.DNSProvider) []string {
 func summarizeRiskyServices(items []domain.Service, settings *domain.AppSettings) []map[string]any {
 	risky := make([]map[string]any, 0)
 	for _, item := range items {
-		policy, method, _, inherited := proxy.EffectiveAccessForService(item)
-		score, reasons := serviceRiskAssessment(item, policy.AccessMode, method, item.AccessMethodConfig, settings)
+		terms, inherited := access.Of(item)
+		score, reasons := serviceRiskAssessment(item, terms.Policy.AccessMode, terms.Method, item.AccessMethodConfig, settings)
 		if score == "low" || len(reasons) == 0 {
 			continue
 		}
@@ -335,8 +337,8 @@ func summarizeRiskyServices(items []domain.Service, settings *domain.AppSettings
 			"name":             item.Name,
 			"domain_name":      domain.ServiceHost(item),
 			"path":             item.Path,
-			"access_mode":      policy.AccessMode,
-			"access_method":    method,
+			"access_mode":      terms.Policy.AccessMode,
+			"access_method":    terms.Method,
 			"risk_score":       score,
 			"reasons":          reasons,
 			"use_group_policy": item.UseGroupPolicy,
@@ -351,9 +353,6 @@ func summarizeRiskyServices(items []domain.Service, settings *domain.AppSettings
 
 func summarizeConfigWarnings(settings *domain.AppSettings) []map[string]any {
 	items := make([]map[string]any, 0)
-	if settings.OIDCEnabled && (strings.TrimSpace(settings.OIDCIssuerURL) == "" || strings.TrimSpace(settings.OIDCClientID) == "" || strings.TrimSpace(settings.OIDCClientSecret) == "") {
-		items = append(items, map[string]any{"code": "oidc_incomplete", "message": "OIDC is enabled but not fully configured."})
-	}
 	if settings.OTPEnabled && (!settings.SMTPEnabled || strings.TrimSpace(settings.SMTPHost) == "") {
 		items = append(items, map[string]any{"code": "otp_without_smtp", "message": "OTP is enabled but SMTP is not fully configured."})
 	}

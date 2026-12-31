@@ -7,6 +7,7 @@ import { type TerminalInfo, readTerminalInfo } from "@/components/terminal/conne
 import styles from "@/components/terminal/terminal.module.css";
 import { LoadingPage } from "@/components/ui/empty";
 import { LoadError } from "@/components/ui/notice";
+import { languageReady, useT } from "@/lib/language";
 
 const views = {
   ssh: dynamic(() => import("@/components/terminal/ssh-view"), { ssr: false, loading: LoadingPage }),
@@ -14,24 +15,26 @@ const views = {
 };
 
 export default function TerminalPage() {
+  const t = useT();
   const [info, setInfo] = useState<TerminalInfo | null>(null);
   const [failed, setFailed] = useState(false);
   const load = useCallback(() => {
     setFailed(false);
-    readTerminalInfo().then(
-      (found) => {
-        document.title = found.name;
-        setInfo(found);
-      },
-      () => setFailed(true)
-    );
+    void Promise.allSettled([readTerminalInfo(), languageReady()]).then(([found]) => {
+      if (found.status === "rejected") {
+        setFailed(true);
+        return;
+      }
+      document.title = found.value.name;
+      setInfo(found.value);
+    });
   }, []);
   useEffect(load, [load]);
 
   if (failed) {
     return (
       <main className={styles.alone}>
-        <LoadError message="This page could not be opened." onRetry={load} />
+        <LoadError message={t("service.pageFailed")} onRetry={load} />
       </main>
     );
   }

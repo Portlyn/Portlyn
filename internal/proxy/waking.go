@@ -106,10 +106,10 @@ func (m *Manager) waitForWake(w http.ResponseWriter, r *http.Request, route Rout
 			return false
 		}
 		header.Set("Retry-After", strconv.Itoa(int(wakePause.Seconds())))
-		refuse(w, r, http.StatusServiceUnavailable, "target_asleep", "the machine did not wake up", visitorPage{Title: route.ServiceName + " did not wake up", Text: "Try again in a few minutes.", Retry: true})
+		refuse(w, r, http.StatusServiceUnavailable, "target_asleep", "the machine did not wake up", visitorPage{Title: say("page.stillAsleep", "service", route.ServiceName), Text: say("page.retryLater"), Retry: true})
 		return true
 	}
-	page := visitorPage{Title: "Waking up " + route.ServiceName, Text: "It opens here as soon as it answers.", Retry: true}
+	page := visitorPage{Title: say("page.waking", "service", route.ServiceName), Text: say("page.opensWhenAwake"), Retry: true}
 	if r.Method == http.MethodGet {
 		page.Retry, page.Reload, page.Waiting = false, int(wakeRefresh.Seconds()), true
 	}

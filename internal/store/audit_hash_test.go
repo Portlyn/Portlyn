@@ -94,3 +94,11 @@ func TestAuditCreateStoresValidUTF8AndKeepsChainAfterLegacyRows(t *testing.T) {
 		t.Fatalf("expected 2 verified rows, got %d", result.Verified)
 	}
 }
+
+func TestAuditTimeSurvivesPostgres(t *testing.T) {
+	item := domain.AuditLog{Action: "setup_completed", Timestamp: time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)}
+	sanitizeAuditLog(&item)
+	if got := item.Timestamp.Nanosecond(); got != 123456000 {
+		t.Fatalf("the time is hashed with %d ns", got)
+	}
+}

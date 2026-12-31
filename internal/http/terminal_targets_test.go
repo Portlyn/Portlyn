@@ -92,7 +92,7 @@ func TestAGroupDoesNotOpenATerminal(t *testing.T) {
 	f := newTargetsFixture(t)
 	item := domain.Service{TargetURL: "ssh://192.168.1.20", UseGroupPolicy: true, ServiceGroups: []domain.ServiceGroup{{ID: 1, Name: "Open", DefaultAccessPolicy: domain.AccessPolicy{AccessMode: domain.AccessModePublic}, AccessMethod: domain.AccessMethodPIN}}}
 	e := &explanation{}
-	f.explainWaysIn(t.Context(), e, &item, explainRequest{}, "", false, time.Now())
+	f.explainWaysIn(t.Context(), e, &item, explainRequest{}, visitNow{at: time.Now()})
 	if e.decision != "deny_unauthenticated" {
 		t.Fatalf("%q %+v", e.decision, e.steps)
 	}

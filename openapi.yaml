@@ -21,6 +21,14 @@ security:
   - cookieAuth: []
 
 components:
+  parameters:
+    SetupCode:
+      in: header
+      name: X-Setup-Code
+      required: true
+      description: The code from the log of the hub
+      schema: { type: string }
+
   securitySchemes:
     bearerAuth:
       type: http
@@ -30,6 +38,49 @@ components:
       in: cookie
       name: portlyn_session
   schemas:
+    RequestLogSettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        days: { type: integer, minimum: 1, maximum: 365 }
+        addresses: { type: string, enum: [full, short, none] }
+        traffic_limit_gb: { type: integer, minimum: 0, description: "0 for no limit" }
+        stored_bytes: { type: integer, readOnly: true }
+        stored_since: { type: string, format: date-time, readOnly: true }
+    TrafficTarget:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string, description: "Name of the service or port, or a country code" }
+        requests: { type: integer, description: Connections for ports }
+        errors: { type: integer }
+        refused: { type: integer }
+        bytes: { type: integer }
+    Traffic:
+      type: object
+      properties:
+        since: { type: string, format: date-time }
+        hours:
+          type: array
+          items:
+            type: object
+            properties:
+              hour: { type: integer, description: Hours since 1970-01-01 UTC }
+              requests: { type: integer }
+              errors: { type: integer }
+              refused: { type: integer }
+              bytes_in: { type: integer }
+              bytes_out: { type: integer }
+        daily_visitors: { type: integer, description: "Estimate, the average of the complete days" }
+        services: { type: array, items: { $ref: "#/components/schemas/TrafficTarget" } }
+        ports: { type: array, items: { $ref: "#/components/schemas/TrafficTarget" } }
+        countries: { type: array, items: { $ref: "#/components/schemas/TrafficTarget" } }
+        month:
+          type: object
+          properties:
+            since: { type: string, format: date-time }
+            bytes: { type: integer }
+            limit_gb: { type: integer }
     Error:
       type: object
       properties:
@@ -47,8 +98,49 @@ components:
         role: { type: string, enum: [admin, viewer] }
         active: { type: boolean }
         mfa_enabled: { type: boolean }
+        language: { type: string, description: "Language of emails, empty as long as it is not known" }
         auth_provider: { type: string, enum: [local, oidc] }
+        awaiting_approval: { type: boolean, description: Created by a sign-in and not let in yet. Setting active approves it }
+        sign_in_providers: { type: array, description: Names of the connected providers, items: { type: string } }
         created_at: { type: string, format: date-time }
+    OfferedProvider:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        kind: { type: string }
+    SignInProvider:
+      type: object
+      required: [name, kind, client_id, newcomers]
+      properties:
+        id: { type: integer, readOnly: true }
+        name: { type: string, maxLength: 64 }
+        kind: { type: string, enum: [google, microsoft, github, authentik, authelia, keycloak, pocketid, zitadel, kanidm, other] }
+        enabled: { type: boolean }
+        issuer_url: { type: string, description: Not needed for google and github. The discovery document is read when it changes }
+        client_id: { type: string }
+        client_secret: { type: string, writeOnly: true, description: Leave out to keep the stored one. Required again when the address changes }
+        client_secret_configured: { type: boolean, readOnly: true }
+        redirect_url: { type: string, format: uri, readOnly: true, description: Address to enter at the provider }
+        allow_private_address: { type: boolean }
+        newcomers: { type: string, enum: [nobody, domains, everybody], description: "Who gets an account at the first sign-in. With domains, accounts that the provider made have to stay within email_domains" }
+        email_domains: { type: array, items: { type: string } }
+        approve_newcomers: { type: boolean }
+        link_by_email: { type: boolean, description: Connect to an existing account when the provider confirms its address }
+        require_verified_email: { type: boolean }
+        groups_claim: { type: string, description: Name of the claim, or names joined by dots }
+        admin_values: { type: array, description: Values of the claim that make an admin. Empty leaves roles alone, items: { type: string } }
+        group_mappings:
+          type: array
+          items:
+            type: object
+            required: [group_id, values]
+            properties:
+              group_id: { type: integer }
+              values: { type: array, items: { type: string } }
+        seen_values: { type: object, readOnly: true, description: Lists that came back in tests, additionalProperties: { type: array, items: { type: string } } }
+        last_tested_at: { type: string, format: date-time, nullable: true, readOnly: true }
+        last_test_result: { type: string, enum: ["", ok, failed], readOnly: true }
     AccessPolicy:
       type: object
       description: Nested access policy, identical shape on request and response.
@@ -142,6 +234,10 @@ components:
         upload_mb: { type: integer, minimum: 0, maximum: 1048576, description: "Largest request body, 0 for no limit" }
         compress: { type: boolean, description: "Packs text with zstd or gzip" }
         http2: { type: boolean, description: "HTTP/2 to the target, also without TLS, as gRPC needs it" }
+        allowed_users:
+          type: array
+          items: { type: integer }
+          description: People who get in directly. They count on top of the policy of a service group. Left out means nobody.
     ServiceCreate:
       type: object
       description: Request body for creating/updating/upserting a service.
@@ -189,6 +285,8 @@ components:
         ip_blocklist: { type: array, items: { type: string } }
         access_rules: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/AccessRule" } }
         stays_open: { type: boolean, description: Keep it open during a lockdown }
+        devices_only: { type: boolean, description: Only devices connected through the tunnel may open the service }
+        device_sign_in_disabled: { type: boolean, description: Ask for a sign-in even if the device belongs to a person who may open the service }
         targets:
           type: array
           minItems: 1
@@ -372,6 +470,8 @@ components:
           type: array
           items: { type: string, minLength: 2, maxLength: 2 }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+        devices_only: { type: boolean, description: Only devices connected through the tunnel may open the service }
+        device_sign_in_disabled: { type: boolean, description: Ask for a sign-in even if the device belongs to a person who may open the service }
         ip_allowlist:
           type: array
           items: { type: string }
@@ -553,6 +653,9 @@ components:
         error: { type: string, description: Why the tunnel is not running although it is enabled }
         configured_peer_count: { type: integer }
         connected_peer_count: { type: integer }
+        dns_enabled: { type: boolean }
+        dns_resolver: { type: string }
+        devices_per_person: { type: integer }
     TunnelBootstrapResponse:
       type: object
       properties:
@@ -700,8 +803,18 @@ components:
         wg_allowed_ips: { type: string, description: Networks in the config of the device }
         allowed_node_ids: { type: string, description: Comma separated node ids }
         networks: { type: string, description: 'Networks the device may reach, empty for all networks of its nodes' }
+        ports: { type: string, description: 'Ports the device may reach behind its nodes, such as 443,8000-8100. Empty for all.' }
+        user_id: { type: integer, nullable: true, description: The person who is signed in by this device }
         outdated: { type: boolean, description: The device needs a new config }
         wg_last_handshake: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    MyDevice:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        outdated: { type: boolean, description: The device needs a new config }
+        last_handshake: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
     ClientConfig:
       type: object
@@ -789,6 +902,8 @@ components:
         join_required: { type: boolean, description: Only guests of a join link and the allowlist get in }
         address: { type: string, description: What players type into the game. Missing for ports they never see }
         game_status: { $ref: "#/components/schemas/GameStatus" }
+        devices_only: { type: boolean, description: Only devices connected through the tunnel may open the service }
+        device_sign_in_disabled: { type: boolean, description: Ask for a sign-in even if the device belongs to a person who may open the service }
         enabled: { type: boolean }
         status:
           type: object
@@ -833,6 +948,8 @@ components:
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
         stays_open: { type: boolean, description: Keep it open during a lockdown }
+        devices_only: { type: boolean, description: Only devices connected through the tunnel may open the service }
+        device_sign_in_disabled: { type: boolean, description: Ask for a sign-in even if the device belongs to a person who may open the service }
         enabled: { type: boolean, default: true }
     GameStatus:
       type: object
@@ -916,9 +1033,48 @@ components:
         user_id: { type: integer }
         ip: { type: string }
         user_agent: { type: string }
+        device: { type: string, description: Name of the connected device the request came from }
         created_at: { type: string, format: date-time }
         last_seen_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
+    Invitation:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [admin, viewer] }
+        group_ids: { type: array, items: { type: integer } }
+        service_ids: { type: array, items: { type: integer } }
+        expires_at: { type: string, format: date-time }
+        created_by_id: { type: integer, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    InvitationLink:
+      allOf:
+        - $ref: "#/components/schemas/Invitation"
+        - type: object
+          properties:
+            link: { type: string, format: uri, description: Shown only once }
+            mail: { type: string, enum: ["off", sent, failed] }
+    InvitedPerson:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+        email: { type: string, format: email, description: Only used when the invitation has none }
+        display_name: { type: string }
+    LoginResult:
+      type: object
+      properties:
+        token: { type: string, description: Empty unless tokens are exposed, the session is set as a cookie }
+        user: { $ref: "#/components/schemas/User" }
+        bootstrap_required: { type: boolean }
+    AccessRequestStatus:
+      type: object
+      properties:
+        service_id: { type: integer }
+        status: { type: string, enum: [open, refused, allowed] }
 
 paths:
   /auth/login:
@@ -953,11 +1109,12 @@ paths:
               schema:
                 type: object
                 properties:
-                  oidc_enabled: { type: boolean }
-                  oidc_label: { type: string }
+                  providers: { type: array, items: { $ref: "#/components/schemas/OfferedProvider" } }
                   otp_enabled: { type: boolean }
                   local_login_disabled: { type: boolean }
+                  passkeys_here: { type: boolean, description: False on an address that passkeys do not belong to }
                   ui: { type: object }
+                  texts: { type: object, description: Own texts by language and field }
 
   /auth/logout:
     post:
@@ -965,7 +1122,21 @@ paths:
       description: Finds the session by the access token or by the refresh cookie.
       security: []
       responses:
-        "200": { description: Session revoked }
+        "200":
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  provider:
+                    type: object
+                    nullable: true
+                    description: Set when the session began at a provider that can sign out as well
+                    properties:
+                      name: { type: string }
+                      url: { type: string, format: uri }
 
   /auth/refresh:
     post:
@@ -1104,12 +1275,122 @@ paths:
         "200": { description: Session issued }
         "403": { description: Not a loopback request or break-glass disabled }
 
+  /auth/rescue:
+    post:
+      summary: Set a new password with a link from the server
+      description: |
+        Takes the one-time code that `portlyn rescue` printed. Sets the password
+        of that admin, removes the second factor and allows signing in with a
+        password again. The code works once and for 15 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 8, maxLength: 72 }
+      responses:
+        "200": { description: Session issued }
+        "401": { description: The code is unknown, used or expired, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: Too many attempts }
+
+  /setup:
+    get:
+      summary: Check the setup code
+      description: |
+        Only a hub without any account answers here, and it answers nothing else.
+        The code is in the log of the hub.
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/SetupCode" }
+      responses:
+        "200":
+          description: The code is right
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fixed_address: { type: string, description: Address of the dashboard when FRONTEND_BASE_URL sets it }
+        "403": { description: The code is wrong, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: The hub is set up }
+        "429": { description: Too many attempts }
+    post:
+      summary: Create the first admin
+      description: The hub starts with the new settings right after the answer.
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/SetupCode" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                address: { type: string, description: Address of the dashboard. Ignored when FRONTEND_BASE_URL sets it, example: portlyn.example.com }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8, maxLength: 72 }
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  email: { type: string, format: email }
+                  address: { type: string, format: uri }
+        "400": { description: A value is not valid, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: The code is wrong, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /setup/restore:
+    post:
+      summary: Fill an empty hub from a backup
+      description: The hub starts with the data and the keys of the backup right after the answer.
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/SetupCode" }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              description: The passphrase has to come before the file.
+              required: [passphrase, file]
+              properties:
+                passphrase: { type: string }
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  records: { type: integer }
+        "400": { description: Wrong passphrase or not a backup, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: The code is wrong, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: The keys of this hub are set as variables, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: The backup has no account, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
   /auth/oidc/start:
     get:
       summary: Begin an OIDC login
       description: Sets a cookie that the callback requires, so the login can only be finished in the same browser.
       security: []
       parameters:
+        - in: query
+          name: provider
+          description: ID of the provider, the first one when left out
+          schema: { type: integer }
         - in: query
           name: next
           description: Path on the dashboard to open afterwards
@@ -1124,10 +1405,12 @@ paths:
                 properties:
                   url: { type: string, format: uri }
         "404": { description: Single sign-on is turned off }
+        "502": { description: The provider does not answer }
 
   /auth/oidc/callback:
     get:
       summary: OIDC redirect target
+      description: Finishes a sign-in, a test or a connection, depending on what was started. The last two need the session that started them.
       security: []
       parameters:
         - in: query
@@ -1139,8 +1422,9 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        "200": { description: Session issued }
+        "200": { description: "Session issued, or `test` with the claims and the outcome, or `connected` with the name of the provider" }
         "401": { description: State expired, started in another browser, or provider rejected the code }
+        "403": { description: "Not let in: no_account, awaiting_approval, email_domain_not_allowed, email_not_verified, no_email, oidc_link_denied, invitation_open or inactive_user" }
 
   /me:
     get:
@@ -1195,6 +1479,16 @@ paths:
         "204": { description: Saved }
         "404": { description: Not an app of the user }
 
+  /me/language:
+    put:
+      summary: Set the language of the current user
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [language], properties: { language: { type: string, enum: [de, en, es, fr, it, nl, pl, pt] } } } } }
+      responses:
+        "204": { description: Saved }
+        "400": { description: Not one of the languages }
+
   /me/password:
     post:
       summary: Change the current user's password
@@ -1227,6 +1521,7 @@ paths:
                 password: { type: string, minLength: 8 }
       responses:
         "200": { description: Account updated, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "409": { description: "The email is taken, or email_managed when the account comes from the setup file" }
 
   /me/bootstrap/dismiss:
     post:
@@ -1240,6 +1535,108 @@ paths:
                 type: object
                 properties:
                   bootstrap_dismissed: { type: boolean }
+
+  /auth/invitation/open:
+    post:
+      summary: Show who an invitation is for
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200":
+          description: Invitation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  email: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  providers: { type: array, description: Who can prove that somebody is the invited person, items: { $ref: "#/components/schemas/OfferedProvider" } }
+        "404": { description: Used, withdrawn, expired or unknown }
+        "409": { description: Passwords are turned off and no sign-in provider fits }
+
+  /auth/invitation/accept:
+    post:
+      summary: Create the account with a password and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/InvitedPerson"
+                - type: object
+                  required: [password]
+                  properties:
+                    password: { type: string, minLength: 8 }
+      responses:
+        "200": { description: Signed in, content: { application/json: { schema: { $ref: "#/components/schemas/LoginResult" } } } }
+        "404": { description: Used, withdrawn, expired or unknown }
+        "409": { description: Email already taken }
+
+  /auth/invitation/passkey/begin:
+    post:
+      summary: Start a passkey for an invited person
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InvitedPerson" } } }
+      responses:
+        "200": { description: WebAuthn creation options and a session_id }
+        "404": { description: Used, withdrawn, expired or unknown }
+
+  /auth/invitation/passkey/finish:
+    post:
+      summary: Create the account with a passkey and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/InvitedPerson"
+                - type: object
+                  required: [session_id, credential]
+                  properties:
+                    session_id: { type: string }
+                    credential: { type: object }
+      responses:
+        "200": { description: Signed in, content: { application/json: { schema: { $ref: "#/components/schemas/LoginResult" } } } }
+        "404": { description: Used, withdrawn, expired or unknown }
+
+  /me/access-requests:
+    get:
+      summary: Own requests for access that are open or were refused lately
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AccessRequestStatus" } } } }
+    post:
+      summary: Ask for access to a service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [service_id]
+              properties:
+                service_id: { type: integer }
+      responses:
+        "200": { description: Status, content: { application/json: { schema: { $ref: "#/components/schemas/AccessRequestStatus" } } } }
+        "409": { description: Nobody can be let into this service one by one }
+        "429": { description: Five other requests are still open }
 
   /me/mfa:
     get:
@@ -1342,6 +1739,126 @@ paths:
           schema: { type: integer }
       responses:
         "204": { description: Removed }
+        "404": { description: Not found }
+
+  /me/connections:
+    get:
+      summary: List the sign-in providers and whether the own account is connected
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - $ref: "#/components/schemas/OfferedProvider"
+                    - type: object
+                      properties:
+                        connected: { type: boolean }
+                        email: { type: string }
+                        last_used_at: { type: string, format: date-time, nullable: true }
+
+  /me/connections/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Begin connecting the own account with a provider
+      responses:
+        "200": { description: Address of the provider, content: { application/json: { schema: { type: object, properties: { url: { type: string, format: uri } } } } } }
+        "404": { description: No such provider }
+    delete:
+      summary: Disconnect the own account from a provider
+      responses:
+        "204": { description: Disconnected }
+        "409": { description: Nothing else is left to sign in with }
+
+  /me/devices:
+    get:
+      summary: List the devices of the current user
+      responses:
+        "200":
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  limit: { type: integer, description: "How many devices the user may add, 0 for none" }
+                  devices: { type: array, items: { $ref: "#/components/schemas/MyDevice" } }
+    post:
+      summary: Add a device
+      description: The device opens the services as this user and reaches no network.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 255 }
+      responses:
+        "201":
+          description: Created. The config contains the private key and is shown only once.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  config_text: { type: string }
+        "403": { description: An admin has not allowed this }
+        "409": { description: The user has as many devices as allowed }
+
+  /me/devices/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    patch:
+      summary: Rename a device of the current user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 255 }
+      responses:
+        "200": { description: Renamed, content: { application/json: { schema: { $ref: "#/components/schemas/MyDevice" } } } }
+        "404": { description: Not found }
+    delete:
+      summary: Remove a device of the current user
+      responses:
+        "204": { description: Removed. The device is cut off at once. }
+        "404": { description: Not found }
+
+  /me/devices/{id}/rotate:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Replace the config of a device of the current user
+      responses:
+        "200":
+          description: The new config, shown only once. The old one stops working at once.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  config_text: { type: string }
         "404": { description: Not found }
 
   /sessions:
@@ -1827,10 +2344,13 @@ paths:
                 cidr: { type: string }
                 server_tunnel_ip: { type: string, description: Defaults to the first address of the network }
                 config_path: { type: string }
+                dns_enabled: { type: boolean, description: Devices use the hub as their DNS server. Turning it on or off marks them as outdated. }
+                dns_resolver: { type: string, description: "Answers all names but those of the services, such as 192.168.1.53. Empty for the resolver of the hub." }
+                devices_per_person: { type: integer, minimum: 0, maximum: 100, description: "How many devices people may add on their own, 0 for none" }
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/TunnelSettings" } } } }
         "400": { description: Invalid request }
-        "409": { description: "The settings cannot work and were not saved. The code starts with tunnel_address_, tunnel_port_ or tunnel_network_." }
+        "409": { description: "The settings cannot work and were not saved. The code starts with tunnel_address_, tunnel_port_, tunnel_network_ or tunnel_dns_." }
 
   /nodes/{id}/wg-bootstrap:
     parameters:
@@ -1865,6 +2385,65 @@ paths:
       summary: Revoke a node's tunnel assignment
       responses:
         "204": { description: Revoked }
+
+  /sign-in-providers:
+    get:
+      summary: List sign-in providers
+      responses:
+        "200":
+          description: List, and the redirect address of a new provider
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SignInProvider" } }
+                  redirect_url: { type: string, format: uri }
+    post:
+      summary: Create a sign-in provider
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SignInProvider" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/SignInProvider" } } } }
+        "400": { description: Validation error }
+        "409": { description: The name is taken }
+        "502": { description: The discovery document could not be read, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /sign-in-providers/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    put:
+      summary: Replace the settings of a sign-in provider
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SignInProvider" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/SignInProvider" } } } }
+        "400": { description: Validation error }
+        "409": { description: "The name is taken, nobody could sign in any more, or people already use the provider at the old address" }
+        "502": { description: The discovery document could not be read }
+    delete:
+      summary: Delete a sign-in provider
+      description: Accounts stay, the groups it gave are taken back.
+      responses:
+        "204": { description: Deleted }
+        "409": { description: A service needs it, or nobody could sign in any more }
+
+  /sign-in-providers/{id}/test:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Begin a sign-in that shows the claims and changes no account
+      responses:
+        "200": { description: Address of the provider, content: { application/json: { schema: { type: object, properties: { url: { type: string, format: uri } } } } } }
+        "502": { description: The provider cannot be used, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /audit-webhooks:
     get:
@@ -1910,20 +2489,103 @@ paths:
 
   /access-logs:
     get:
-      summary: Recent proxied requests, newest first (admin only)
+      summary: Proxied requests, newest first (admin only)
       parameters:
         - { in: query, name: host, schema: { type: string } }
         - { in: query, name: service_id, schema: { type: integer } }
+        - { in: query, name: user_id, schema: { type: integer }, description: "What a person or one of their devices opened" }
+        - { in: query, name: device_id, schema: { type: integer } }
+        - { in: query, name: method, schema: { type: string } }
         - { in: query, name: status, schema: { type: string }, description: "Exact code or a class like 4xx" }
         - { in: query, name: ip, schema: { type: string }, description: Client IP prefix }
-        - { in: query, name: q, schema: { type: string }, description: Matches path, user agent, user email or key name }
-        - { in: query, name: outcome, schema: { type: string } }
+        - { in: query, name: q, schema: { type: string }, description: "Words that all appear in the address, browser, user email, device, key, service name or request ID" }
+        - { in: query, name: outcome, schema: { type: string }, description: "proxied, refused, sign_in, not_found or degraded. denied stands for refused and sign_in together" }
         - { in: query, name: country, schema: { type: string }, description: "Country codes, separated by commas" }
         - { in: query, name: asn, schema: { type: string }, description: "Network operators, like 3320 or AS3320, separated by commas" }
+        - { in: query, name: since, schema: { type: string, format: date-time } }
         - { in: query, name: before, schema: { type: string, format: date-time } }
+        - { in: query, name: cursor, schema: { type: string }, description: "Continues with older requests, takes next of the last answer" }
+        - { in: query, name: after, schema: { type: string }, description: "Only later requests, takes newest of the last answer" }
+        - { in: query, name: wait, schema: { type: integer, maximum: 20 }, description: "With after, seconds to wait for a request" }
         - { in: query, name: limit, schema: { type: integer, default: 200, maximum: 1000 } }
       responses:
+        "200":
+          description: "Requests. A long search stops after a while, then next is set and reached says how far it got"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+                  enabled: { type: boolean }
+                  next: { type: string }
+                  newest: { type: string }
+                  reached: { type: string, format: date-time }
+
+  /access-logs/export:
+    get:
+      summary: The newest 200000 requests that match as CSV, takes the filters of /access-logs (admin only)
+      responses:
+        "200": { description: File, content: { text/csv: { schema: { type: string } } } }
+
+  /traffic:
+    get:
+      summary: Requests, visitors and bytes per hour (admin only)
+      parameters:
+        - { in: query, name: since, schema: { type: string, format: date-time }, description: "At most 62 days ago, by default the last 24 hours" }
+        - { in: query, name: service_id, schema: { type: integer }, description: "Only this service, without the lists" }
+      responses:
+        "200":
+          description: Numbers per hour, the busiest services, ports and countries, and the volume of this month
+          content: { application/json: { schema: { $ref: "#/components/schemas/Traffic" } } }
+
+  /traffic/refused:
+    get:
+      summary: Addresses that were refused most often, as far back as the request log goes (admin only)
+      parameters:
+        - { in: query, name: since, schema: { type: string, format: date-time } }
+      responses:
         "200": { description: List }
+
+  /blocked-addresses:
+    post:
+      summary: Add an address to the blocked networks of every domain and port (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address]
+              properties:
+                address: { type: string, description: "An IP address, or a network of at most /24 or /48" }
+      responses:
+        "200": { description: Blocked }
+        "400": { description: Not an address or too large }
+        "409": { description: "The own address, the address of a proxy, an address in the tunnel, a domain or port from the setup file, or nothing to protect" }
+    delete:
+      summary: Remove an address from the blocked networks of every domain and port (admin only)
+      parameters:
+        - { in: query, name: address, required: true, schema: { type: string } }
+      responses:
+        "200": { description: No longer blocked }
+        "409": { description: "A larger blocked network contains the address, or nothing to protect" }
+
+  /settings/request-log:
+    get:
+      tags: [Settings]
+      summary: What the request log keeps, and the monthly traffic limit
+      responses:
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/RequestLogSettings" } } } }
+    patch:
+      tags: [Settings]
+      summary: Change what the request log keeps, or the monthly traffic limit
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RequestLogSettings" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/RequestLogSettings" } } } }
+        "400": { description: Not a valid value }
 
   /system/update:
     get:
@@ -2360,6 +3022,157 @@ paths:
         "200": { description: Reset }
         "404": { description: Not found }
 
+  /users/{id}/services:
+    get:
+      summary: List the services with the reason why a user gets in
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: integer }
+                    name: { type: string }
+                    hostname: { type: string }
+                    path: { type: string }
+                    target_url: { type: string }
+                    enabled: { type: boolean }
+                    through: { type: string, enum: ["", public, account, pin, email_code, certificate, role, group, direct], description: Empty when the user does not get in }
+                    groups: { type: array, items: { type: string } }
+                    service_group: { type: string, description: Service group that sets the access }
+                    direct: { type: boolean }
+                    can_be_direct: { type: boolean, description: Whether direct access makes a difference }
+        "404": { description: Not found }
+
+  /services/{id}/people/{userId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+      - in: path
+        name: userId
+        required: true
+        schema: { type: integer }
+    put:
+      summary: Let a user into a service directly
+      responses:
+        "204": { description: Allowed }
+        "404": { description: Not found }
+        "409": { description: The service is not limited to some people or comes from the setup file }
+    delete:
+      summary: Take direct access back
+      responses:
+        "204": { description: Removed }
+        "404": { description: Not found }
+
+  /invitations:
+    get:
+      summary: List open and expired invitations
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Invitation" } } } }
+    post:
+      summary: Invite somebody
+      description: Needs a name or an email. The link works once and is also mailed when there is an email and an email server. While passwords are turned off it needs an email and a provider that connects accounts by email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                role: { type: string, enum: [admin, viewer] }
+                group_ids: { type: array, items: { type: integer } }
+                service_ids: { type: array, items: { type: integer }, description: Services that are limited to some people }
+                expires_in_days: { type: integer, minimum: 1, maximum: 90, default: 7 }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/InvitationLink" } } } }
+        "409": { description: "Email already taken or invited, a service is not limited to some people, a group or service comes from the setup file, or nobody could use the link: email_needed or no_provider_for_invitation" }
+
+  /invitations/{id}:
+    delete:
+      summary: Withdraw an invitation
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Withdrawn }
+        "404": { description: Not found }
+
+  /invitations/{id}/renew:
+    post:
+      summary: Replace the link of an invitation and send it again
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200": { description: New link, content: { application/json: { schema: { $ref: "#/components/schemas/InvitationLink" } } } }
+        "404": { description: Not found }
+
+  /access-requests:
+    get:
+      summary: List open requests for access
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: integer }
+                    user_id: { type: integer }
+                    user_name: { type: string }
+                    user_email: { type: string }
+                    service_id: { type: integer }
+                    service_name: { type: string }
+                    created_at: { type: string, format: date-time }
+
+  /access-requests/{id}/allow:
+    post:
+      summary: Let the person into the service directly
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Allowed }
+        "404": { description: Not found }
+        "409": { description: The service comes from the setup file }
+
+  /access-requests/{id}/refuse:
+    post:
+      summary: Refuse a request, the person can ask again after a week
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Refused }
+        "404": { description: Not found }
+
   /users/{id}/sessions:
     get:
       summary: List a user's sessions
@@ -2782,6 +3595,8 @@ paths:
                   type: array
                   description: Limits the device to some networks of these nodes
                   items: { type: string }
+                ports: { type: string, maxLength: 512, example: "443,8000-8100" }
+                user_id: { type: integer, description: Person who is signed in by this device }
       responses:
         "201":
           description: Created. The private key is in the config text and shown only once.
@@ -2816,6 +3631,8 @@ paths:
                   type: array
                   description: Needs allowed_node_ids. An empty list means all networks of the nodes, without it the limits stay.
                   items: { type: string }
+                ports: { type: string, maxLength: 512, description: Empty for all ports }
+                user_id: { type: integer, description: 0 for nobody }
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }
         "400": { description: Invalid request or a network that no chosen node announces }
@@ -2892,6 +3709,84 @@ paths:
       responses:
         "204": { description: Forgotten }
         "404": { description: Not found }
+  /setup-file:
+    get:
+      summary: Show the setup file the hub follows and what comes from it
+      responses:
+        "200":
+          description: Setup file
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  file: { type: string }
+                  checked_at: { type: string, format: date-time }
+                  problem: { type: string }
+                  notes: { type: array, items: { type: string } }
+                  entries:
+                    type: object
+                    description: IDs of the locked entries by section
+                    additionalProperties: { type: array, items: { type: integer } }
+                  settings: { type: array, items: { type: string } }
+
+  /setup-file/export:
+    get:
+      summary: Download the setup as a file, without secrets
+      parameters:
+        - in: query
+          name: service_id
+          description: Only this service
+          schema: { type: integer }
+      responses:
+        "200": { description: Setup, content: { application/yaml: { schema: { type: string } } } }
+        "404": { description: Service not found }
+
+  /setup-file/apply:
+    post:
+      summary: Apply a setup file completely or not at all
+      description: References to secrets are not looked up on the hub. Send the secrets themselves, or leave out those the hub already has.
+      parameters:
+        - in: query
+          name: dry_run
+          schema: { type: boolean }
+        - in: query
+          name: prune
+          description: Delete what is missing in the sections of the file
+          schema: { type: boolean }
+      requestBody:
+        required: true
+        content: { application/yaml: { schema: { type: string } } }
+      responses:
+        "200":
+          description: What changed, or would change
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  applied: { type: boolean }
+                  notes: { type: array, items: { type: string } }
+                  changes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        action: { type: string, enum: [create, change, delete] }
+                        section: { type: string }
+                        kind: { type: string }
+                        name: { type: string }
+                        id: { type: integer }
+                        fields:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              name: { type: string }
+                              from: { type: string }
+                              to: { type: string }
+                              secret: { type: boolean }
+        "400": { description: Problems in the file, one per line }
 
   /port-forwards:
     get:
@@ -3310,6 +4205,7 @@ paths:
                   access_method: { type: string, enum: [session, oidc_only, pin, email_code, client_cert] }
                   hint: { type: string }
                   message: { type: string }
+                  providers: { type: array, description: Only for oidc_only, items: { $ref: "#/components/schemas/OfferedProvider" } }
         "404": { description: No such service }
 
   /route-auth/pin:
@@ -3436,9 +4332,12 @@ paths:
                 auth_brand_name: { type: string, maxLength: 255 }
                 auth_logo_url: { type: string, maxLength: 1024 }
                 auth_login_title: { type: string, maxLength: 255 }
+                auth_texts:
+                  type: object
+                  description: Own texts by language and field, for example de and login_title. They win over the texts for all languages.
+                  additionalProperties: { type: object, additionalProperties: { type: string, maxLength: 255 } }
                 require_mfa_for_admins: { type: boolean }
                 local_login_disabled: { type: boolean }
-                oidc_enabled: { type: boolean }
                 otp_enabled: { type: boolean }
       responses:
         "200": { description: Updated }

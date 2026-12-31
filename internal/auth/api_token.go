@@ -91,6 +91,8 @@ func (s *Service) authenticateAPIToken(ctx context.Context, token string) (*doma
 		Email:  "api-token:" + rec.Name,
 		Role:   role,
 		Active: true,
+
+		ViaAPIToken: true,
 	}
 	return user, nil, nil, nil
 }

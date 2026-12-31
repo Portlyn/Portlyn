@@ -116,7 +116,7 @@ func TestAPITokenDoesNotOpenATerminal(t *testing.T) {
 	}
 	r := httptest.NewRequest(http.MethodGet, "https://"+boxHost+"/", nil)
 	r.Header.Set("Authorization", "Bearer "+token)
-	if _, _, _, ok := gate.manager.authenticateProxyRequest(r); !ok {
+	if _, _, ok := gate.manager.personOf(r); !ok {
 		t.Fatal("the token itself does not work")
 	}
 	_, handover := gate.signIn(t, "lena@example.com", boxHost, "/")
@@ -162,6 +162,18 @@ func TestTerminalAccessIsCheckedAgain(t *testing.T) {
 		"a certificate is needed now": func(_ *gate, _ *domain.User, _ *domain.Session, route *routing.RouteConfig) {
 			route.EffectiveMethodConfig = domain.JSONObject{domain.ClientCertKey: domain.ClientCertRequired}
 		},
+		"only for devices now": func(_ *gate, _ *domain.User, _ *domain.Session, route *routing.RouteConfig) {
+			route.Service.DevicesOnly = true
+		},
+		"another way to sign in": func(_ *gate, _ *domain.User, _ *domain.Session, route *routing.RouteConfig) {
+			route.EffectiveMethod = domain.AccessMethodOIDCOnly
+		},
+		"somebody else is let in now": func(_ *gate, user *domain.User, _ *domain.Session, route *routing.RouteConfig) {
+			route.EffectivePolicy = domain.AccessPolicy{AccessMode: domain.AccessModeRestricted, AllowedUsers: domain.JSONUintSlice{user.ID + 1}}
+		},
+		"named directly": func(_ *gate, user *domain.User, _ *domain.Session, route *routing.RouteConfig) {
+			route.EffectivePolicy = domain.AccessPolicy{AccessMode: domain.AccessModeRestricted, AllowedUsers: domain.JSONUintSlice{user.ID}}
+		},
 		"another machine": func(_ *gate, _ *domain.User, _ *domain.Session, route *routing.RouteConfig) {
 			route.Service.TargetURL = "ssh://192.168.1.21:22"
 		},
@@ -182,7 +194,7 @@ func TestTerminalAccessIsCheckedAgain(t *testing.T) {
 			route.Host = "elsewhere.other.test"
 		},
 	}
-	stays := []string{"nothing", "one more machine", "under maintenance, but from the own network"}
+	stays := []string{"nothing", "named directly", "one more machine", "under maintenance, but from the own network"}
 	for name, change := range changes {
 		t.Run(name, func(t *testing.T) {
 			gate := terminalGate(t, nil)

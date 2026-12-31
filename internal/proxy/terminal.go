@@ -9,10 +9,9 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"time"
 
+	"portlyn/internal/access"
 	"portlyn/internal/domain"
-	"portlyn/internal/limits"
 	"portlyn/internal/webterm"
 )
 
@@ -67,8 +66,7 @@ func ValidateTerminal(service domain.Service) error {
 	if service.UseGroupPolicy {
 		return nil
 	}
-	policy := normalizedPolicy(domain.AccessPolicy{AccessMode: service.AccessMode}, service.AuthPolicy)
-	if policy.AccessMode == "" || policy.AccessMode == domain.AccessModePublic {
+	if access.Mode(service) == domain.AccessModePublic {
 		return errors.New("an SSH or VNC service cannot be public")
 	}
 	switch service.AccessMethod {
@@ -80,19 +78,6 @@ func ValidateTerminal(service domain.Service) error {
 		return errors.New("a certificate does not replace the sign-in for an SSH or VNC service")
 	}
 	return nil
-}
-
-// withSignIn makes a terminal route ask for an account whatever its settings
-// say, they can also come from a service group.
-func withSignIn(route Route) Route {
-	if !route.Service.IsTerminal() {
-		return route
-	}
-	route.EffectivePolicy, route.EffectiveMethod, route.EffectiveMethodConfig = AccountsOnly(route.EffectivePolicy, route.EffectiveMethod, route.EffectiveMethodConfig)
-	for i := range route.AccessRules {
-		route.AccessRules[i].Action = ruleActionFor(route.Service, route.AccessRules[i].Action)
-	}
-	return route
 }
 
 // ruleActionFor is what a rule does at a service. None lets people into a
@@ -138,48 +123,29 @@ func (m *Manager) serveTerminal(w http.ResponseWriter, r *http.Request, route Ro
 	}
 }
 
-// terminalStillAllowed repeats what Handler checks before a session opens, in
-// the same order, with the settings and the account of now. A lockdown also ends
+// terminalStillAllowed asks again what Handler asked before a session opened,
+// with the settings, the device and the account of now. A lockdown also ends
 // sessions, people with an account may open a new one.
 func (m *Manager) terminalStillAllowed(r *http.Request, opened Route, userID uint) func(context.Context, domain.Service) bool {
 	var closed atomic.Bool
 	closed.Store(m.lockdown.Closes(opened.Service.StaysOpen))
 	return func(ctx context.Context, machine domain.Service) bool {
-		r := r.Clone(ctx)
+		r := withDeviceOfNow(ctx, r)
 		route, ok := m.matchRoute(ctx, normalizeHost(r.Host), terminalConnPath)
-		if !ok || route.Broken || route.ServiceID != opened.ServiceID || !leadsTo(route.Service, machine) {
+		if !ok || route.ServiceID != opened.ServiceID || !route.Service.IsTerminal() || !leadsTo(route.Service, machine) {
 			return false
 		}
-		clientIP, err := m.realClientIP(r)
-		// An outage of CrowdSec must not cut sessions that are open already.
-		if err != nil || m.limits.CheckRules(route.Limits, clientIP) != "" || m.limits.CheckReputation(clientIP) == limits.CrowdSec {
+		gate := m.judgeOpen(r, route, terminalConnPath, requestMethods(r))
+		if gate.Refused != "" || closed.Swap(gate.Closed) != gate.Closed && gate.Closed {
 			return false
 		}
-		if m.closedFor(r, route) != "" {
-			return false
-		}
-		if closes := m.lockdown.Closes(route.Service.StaysOpen); closed.Swap(closes) != closes && closes {
-			return false
-		}
-		rule, undecided := matchAccessRule(m.limits, route.AccessRules, ruleRequest{Addr: clientIP, Path: terminalConnPath, Methods: requestMethods(r)})
-		if undecided || rule != nil && rule.Action == domain.AccessRuleDeny {
-			return false
-		}
-		if now := time.Now().UTC(); len(route.CompiledWindows) > 0 && !slices.ContainsFunc(route.CompiledWindows, func(window compiledAccessWindow) bool {
-			return accessWindowMatches(window, now)
-		}) {
-			return false
-		}
-		if route.clientCertDemand() != "" && m.clientCertOf(r).Reason != "" {
-			return false
-		}
-		user, groupIDs, _, ok := m.authenticateProxyRequest(r)
-		if !ok || user == nil || user.ID != userID || !user.Active {
-			return false
-		}
-		if route.EffectiveMethod == domain.AccessMethodOIDCOnly && user.AuthProvider != domain.AuthProviderOIDC {
-			return false
-		}
-		return route.EffectivePolicy.AccessMode != domain.AccessModeRestricted || AllowedByRestrictedPolicy(user, groupIDs, route.EffectivePolicy)
+		decision := gate.Terms.Decide(access.Proofs{
+			Certificate: func() access.Certificate { return access.Certificate{Valid: m.clientCertOf(r).Reason == ""} },
+			Account: func() (access.Person, bool) {
+				person, _, ok := m.personOf(r)
+				return person, ok
+			},
+		})
+		return decision.Way == access.WayAccount && decision.Person.User.ID == userID && decision.Person.User.Active
 	}
 }

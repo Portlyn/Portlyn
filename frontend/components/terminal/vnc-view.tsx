@@ -8,6 +8,7 @@ import { LoadingPage } from "@/components/ui/empty";
 import { Form, PasswordField, TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { toast } from "@/components/ui/toast";
+import { useT } from "@/lib/language";
 import { endReason, openSocket, type TerminalInfo } from "./connection";
 import { ConnectFrame, EndNotice, SessionFrame, useLeaveWarning } from "./frame";
 import { KeyBar } from "./key-bar";
@@ -26,23 +27,25 @@ async function fingerprintOf(key: Uint8Array<ArrayBuffer>) {
 }
 
 function LoginForm({ fields, onSubmit }: { fields: string[]; onSubmit: (values: { username: string; password: string }) => void }) {
+  const t = useT();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const named = fields.includes("username");
   return (
     <Form onSubmit={() => onSubmit({ username, password })}>
       {named ? (
-        <TextField label="User name" value={username} onChange={setUsername} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
+        <TextField label={t("terminal.userName")} value={username} onChange={setUsername} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
       ) : null}
-      <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" autoFocus={!named} />
+      <PasswordField label={t("signIn.password")} value={password} onChange={setPassword} autoComplete="current-password" autoFocus={!named} />
       <Button variant="primary" type="submit" wide>
-        Connect
+        {t("connection.connect")}
       </Button>
     </Form>
   );
 }
 
 export default function VncView({ info }: { info: TerminalInfo }) {
+  const t = useT();
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>("connecting");
   const [reason, setReason] = useState("");
@@ -126,16 +129,16 @@ export default function VncView({ info }: { info: TerminalInfo }) {
       (text) => {
         client.current?.clipboardPasteFrom(text);
         client.current?.focus();
-        toast.success("In the clipboard of the remote computer.");
+        toast.success(t("terminal.clipboardSent"));
       },
-      () => toast.error(null, "The browser does not allow reading the clipboard.")
+      () => toast.error(null, t("terminal.clipboardDenied"))
     );
   };
 
   const clipboard = typeof navigator.clipboard?.readText === "function";
   const connected = phase === "open";
   const ending = refused ? (
-    <Notice action={<Button onClick={again}>Try again</Button>}>Wrong password, or the computer refused the connection.</Notice>
+    <Notice action={<Button onClick={again}>{t("action.retry")}</Button>}>{t("terminal.vncRefused")}</Notice>
   ) : (
     <EndNotice reason={reason} name={info.name} onAgain={again} />
   );
@@ -147,13 +150,13 @@ export default function VncView({ info }: { info: TerminalInfo }) {
           buttons={
             <>
               {clipboard && remoteText ? (
-                <Button onClick={() => void navigator.clipboard.writeText(remoteText).then(() => toast.success("Copied."))}>Copy</Button>
+                <Button onClick={() => void navigator.clipboard.writeText(remoteText).then(() => toast.success(t("action.copied")))}>{t("action.copy")}</Button>
               ) : null}
-              {clipboard ? <Button onClick={paste}>Paste</Button> : null}
+              {clipboard ? <Button onClick={paste}>{t("terminal.paste")}</Button> : null}
               <Button className={styles.wideOnly} onClick={() => client.current?.sendCtrlAltDel()}>
                 Ctrl Alt Del
               </Button>
-              <Button onClick={leave}>Disconnect</Button>
+              <Button onClick={leave}>{t("connection.disconnect")}</Button>
             </>
           }
           keys={
@@ -170,7 +173,7 @@ export default function VncView({ info }: { info: TerminalInfo }) {
           <textarea
             ref={typing}
             className={styles.typing}
-            aria-label="Keyboard"
+            aria-label={t("terminal.keyboard")}
             tabIndex={-1}
             defaultValue=" "
             autoCapitalize="none"

@@ -94,6 +94,7 @@ export default function PortsPage() {
         </PanelHead>
         {items ? (
           <DataTable
+            section="ports"
             items={items}
             rowKey={(item) => item.id}
             main={(item) => ({
@@ -135,6 +136,7 @@ export default function PortsPage() {
         onClose={form.close}
         title={form.item ? form.item.name : "New port"}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel={form.item ? "Save" : "Create"} />}
+        source={{ section: "ports", id: form.item?.id }}
       >
         <PortForm key={form.item?.id ?? "new"} id={FORM} item={form.item} nodes={nodes} games={games} onSubmit={(payloads) => void save(payloads)} />
       </Drawer>

@@ -35,6 +35,7 @@ func newHub(t *testing.T) *hubFixture {
 	t.Cleanup(cleanup)
 	hub := tunnel.NewServer(tunnel.ServerOptions{})
 	server.tunnel = tunnel.NewManager(server.nodes, server.clients, server.appSettings)
+	server.tunnel.SetPeople(server.users)
 	server.tunnel.AttachServer(hub)
 	t.Cleanup(hub.Stop)
 	server.lookupHost = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no such host") }

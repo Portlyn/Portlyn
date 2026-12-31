@@ -163,16 +163,23 @@ var migrations = []Migration{
 	nodeTunnelMigration,
 	migrationCertificates,
 	monitoringMigration,
+	dashboardTemporaryHost,
 	containersMigration,
 	sharedLinksMigration,
+	peopleMigration,
 	serviceKeysMigration,
 	gameServers,
 	migration0019,
 	serviceDeliveryMigration,
+	trafficTotals,
 	accessRulesMigration,
+	migration0023,
+	setupFileMigration,
 	terminalMigration,
 	appShortcuts,
+	devicesOfPeople,
 	clientCertificates,
+	languages,
 }
 
 // Each migration commits together with its bookkeeping row, so a crash

@@ -5,8 +5,12 @@ import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { IconX } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 
+import { FromFile } from "@/components/setup-file/from-file";
+import lock from "@/components/setup-file/setup-file.module.css";
 import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
+import { useT } from "@/lib/language";
+import { fileOf, type SetupSection, useSetupFile } from "@/lib/setup-file";
 import styles from "./dialog.module.css";
 
 interface LayerProps {
@@ -21,6 +25,7 @@ interface LayerProps {
 }
 
 function Layer({ open, onClose, title, children, footer, sticky, className }: LayerProps & { className: string }) {
+  const t = useT();
   return (
     <BaseDialog.Root open={open} disablePointerDismissal={sticky} onOpenChange={(next) => (next ? undefined : onClose())}>
       <BaseDialog.Portal>
@@ -28,7 +33,7 @@ function Layer({ open, onClose, title, children, footer, sticky, className }: La
         <BaseDialog.Popup className={className}>
           <div className={styles.head}>
             <BaseDialog.Title>{title}</BaseDialog.Title>
-            <BaseDialog.Close render={<Button variant="quiet" iconOnly aria-label="Close" />}>
+            <BaseDialog.Close render={<Button variant="quiet" iconOnly aria-label={t("action.close")} />}>
               <IconX />
             </BaseDialog.Close>
           </div>
@@ -45,8 +50,29 @@ export function Dialog(props: LayerProps) {
   return <Layer {...props} className={styles.dialog} />;
 }
 
-export function Drawer({ roomy, ...props }: LayerProps & { roomy?: boolean }) {
-  return <Layer {...props} className={cx(styles.drawer, roomy && styles.roomy)} />;
+export function Drawer({
+  roomy,
+  source,
+  ...props
+}: LayerProps & {
+  roomy?: boolean;
+  /** What the form edits. It is locked when that comes from the setup file. */
+  source?: { section: SetupSection; id?: number };
+}) {
+  const t = useT();
+  const className = cx(styles.drawer, roomy && styles.roomy);
+  const setup = useSetupFile(source?.id !== undefined);
+  if (!source || !fileOf(setup, source.section, source.id)) {
+    return <Layer {...props} className={className} />;
+  }
+  return (
+    <Layer {...props} className={className} footer={<Button onClick={props.onClose}>{t("action.close")}</Button>}>
+      <FromFile {...source} />
+      <fieldset disabled className={lock.fields}>
+        {props.children}
+      </fieldset>
+    </Layer>
+  );
 }
 
 /** The usual footer of a drawer that holds a form with the id `form`. */
@@ -54,18 +80,19 @@ export function DrawerButtons({
   form,
   busy,
   onCancel,
-  submitLabel = "Save"
+  submitLabel
 }: {
   form: string;
   busy?: boolean;
   onCancel: () => void;
   submitLabel?: string;
 }) {
+  const t = useT();
   return (
     <>
-      <Button onClick={onCancel}>Cancel</Button>
+      <Button onClick={onCancel}>{t("action.cancel")}</Button>
       <Button variant="primary" type="submit" form={form} busy={busy}>
-        {submitLabel}
+        {submitLabel ?? t("action.save")}
       </Button>
     </>
   );
@@ -77,7 +104,7 @@ export function ConfirmDialog({
   onConfirm,
   title,
   children,
-  confirmLabel = "Delete",
+  confirmLabel,
   busy
 }: {
   open: boolean;
@@ -88,6 +115,7 @@ export function ConfirmDialog({
   confirmLabel?: string;
   busy?: boolean;
 }) {
+  const t = useT();
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <AlertDialog.Portal>
@@ -98,9 +126,9 @@ export function ConfirmDialog({
           </div>
           {children ? <div className={styles.body}>{children}</div> : null}
           <div className={styles.foot}>
-            <Button onClick={onClose}>Cancel</Button>
+            <Button onClick={onClose}>{t("action.cancel")}</Button>
             <Button variant="danger" busy={busy} onClick={onConfirm}>
-              {confirmLabel}
+              {confirmLabel ?? t("action.delete")}
             </Button>
           </div>
         </AlertDialog.Popup>

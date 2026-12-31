@@ -18,7 +18,7 @@ import { isTerminal, joinTarget, targetProblem } from "./service-state";
 import { type TargetDraft, TargetFields } from "./target-fields";
 
 const emptyTarget: TargetDraft = { scheme: "http", host: "", port: "", path: "", nodeID: null, mac: "", passHost: false, skipVerify: false };
-const emptyAccess: AccessDraft = { who: "account", sso: false, members: [], pin: "", hint: "", emails: [], certificate: "" };
+const emptyAccess: AccessDraft = { who: "account", sso: false, providers: [], members: [], pin: "", hint: "", emails: [], certificate: "" };
 const adminsOnly: Partial<AccessDraft> = { who: "members", members: ["role:admin"] };
 
 /** Containers use certificates of their own, nobody has signed them. */

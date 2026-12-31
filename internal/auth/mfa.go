@@ -226,6 +226,7 @@ func (s *Service) beginMFAChallenge(ctx context.Context, user *domain.User, meta
 		Token:      hashToken(challengeToken),
 		Scope:      mfaLoginScope,
 		ExpiresAt:  now.Add(10 * time.Minute),
+		ProviderID: meta.ProviderID,
 		RemoteAddr: meta.RemoteAddr,
 		UserAgent:  meta.UserAgent,
 	}
@@ -300,6 +301,7 @@ func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta R
 		}
 	}
 	s.observeAuth("mfa", "success")
+	meta.ProviderID = item.ProviderID
 	return s.completeSuccessfulLogin(ctx, user, meta)
 }
 
@@ -363,9 +365,9 @@ func (s *Service) MFARequiredForUser(ctx context.Context, user *domain.User) boo
 	if user == nil || user.Role != domain.RoleAdmin {
 		return false
 	}
-	settings, _ := s.settings.Get(ctx)
-	if settings == nil {
-		return false
+	settings, err := s.settings.Get(ctx)
+	if err != nil {
+		return !errors.Is(err, store.ErrNotFound)
 	}
 	return settings.RequireMFAForAdmins
 }

@@ -4,6 +4,7 @@ import (
 	stdhttp "net/http"
 	"slices"
 
+	"portlyn/internal/access"
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
 	"portlyn/internal/lockdown"
@@ -87,23 +88,23 @@ func (s *Server) writeLockdown(w stdhttp.ResponseWriter, r *stdhttp.Request, sta
 }
 
 func opensWithoutAccount(item domain.Service) bool {
-	policy, method, config, _ := proxy.EffectiveAccessForService(item)
-	demand := domain.ClientCertDemand(method, config)
-	if method == domain.AccessMethodPIN || method == domain.AccessMethodEmailCode || demand == domain.ClientCertOnly || demand == domain.ClientCertAccepted {
+	terms, _ := access.Of(item)
+	switch terms.Method {
+	case domain.AccessMethodPIN, domain.AccessMethodEmailCode, domain.AccessMethodClientCert:
 		return true
 	}
-	return policy.AccessMode == domain.AccessModePublic && method != domain.AccessMethodOIDCOnly || hasRule(item, domain.AccessRuleAllow)
+	return terms.CertificateDemand() == domain.ClientCertAccepted || !terms.AsksToSignIn() || hasRule(item, domain.AccessRuleAllow)
 }
 
 func hasRule(item domain.Service, action string) bool {
 	return slices.ContainsFunc(proxy.EffectiveRulesForService(item), func(rule domain.AccessRule) bool { return rule.Action == action })
 }
 
-// effectiveAccess is what the proxy asks of visitors at this moment.
-func (s *Server) effectiveAccess(item domain.Service) (domain.AccessPolicy, string, domain.JSONObject, *domain.ServiceGroup) {
-	policy, method, config, group := proxy.EffectiveAccessForService(item)
+// termsNow are what the proxy asks of visitors at this moment.
+func (s *Server) termsNow(item domain.Service) (access.Terms, *domain.ServiceGroup) {
+	terms, group := access.Of(item)
 	if s.lockdown.Closes(item.StaysOpen) {
-		policy, method, config = proxy.AccountsOnly(policy, method, config)
+		terms = terms.ForAccounts()
 	}
-	return policy, method, config, group
+	return terms, group
 }

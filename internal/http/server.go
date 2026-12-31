@@ -28,6 +28,7 @@ import (
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
+	"portlyn/internal/locale"
 	"portlyn/internal/lockdown"
 	"portlyn/internal/networks"
 	"portlyn/internal/observability"
@@ -104,6 +105,12 @@ type Server struct {
 	lockdown         *lockdown.Switch
 	wakeSender       func(context.Context, wake.Order) (wake.Answer, error)
 	containers       *containerBook
+	invitations      *store.InvitationStore
+	accessRequests   *store.AccessRequestStore
+	dashboard        dashboardAddress
+	traffic          *store.TrafficStore
+	blocking         sync.Mutex
+	setup            setupControl
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -185,7 +192,10 @@ func NewServer(
 		joins:            store.NewJoinStore(db),
 		containers:       newContainerBook(store.NewContainerStore(db)),
 		terminals:        store.NewTerminalStore(db),
+		traffic:          store.NewTrafficStore(db),
 		countryUploads:   store.NewCountryDatabaseStore(db),
+		invitations:      store.NewInvitationStore(db),
+		accessRequests:   store.NewAccessRequestStore(db),
 		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
 		nodes:            nodeStore,
@@ -279,6 +289,7 @@ func (s *Server) Router() stdhttp.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Post("/auth/login", s.handleLogin)
 		r.Post("/auth/break-glass/login", s.handleBreakGlassLogin)
+		r.Post("/auth/rescue", s.handleRescue)
 		r.Post("/auth/request-otp", s.handleRequestOTP)
 		r.Post("/auth/verify-otp", s.handleVerifyOTP)
 		r.Post("/auth/verify-mfa", s.handleVerifyMFA)
@@ -290,6 +301,10 @@ func (s *Server) Router() stdhttp.Handler {
 		r.Get("/auth/oidc/callback", s.handleOIDCCallback)
 		r.Get("/auth/config", s.handleAuthConfig)
 		r.Get("/client-certificates/file", s.handleClientCertificateFile)
+		r.Post("/auth/invitation/open", s.handleOpenInvitation)
+		r.Post("/auth/invitation/accept", s.handleAcceptInvitation)
+		r.Post("/auth/invitation/passkey/begin", s.handleBeginInvitationPasskey)
+		r.Post("/auth/invitation/passkey/finish", s.handleFinishInvitationPasskey)
 		r.Post("/nodes/enroll", s.handleEnrollNode)
 		r.Post("/nodes/{id}/heartbeat", s.handleHeartbeatNode)
 		r.Post("/nodes/{id}/wg-bootstrap", s.handleNodeSelfBootstrap)
@@ -310,10 +325,14 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Use(auth.RejectAPIToken)
 				r.Post("/me/account-setup", s.handleCompleteAccountSetup)
 				r.Post("/me/password", s.handleChangeOwnPassword)
+				r.Put("/me/language", s.handleSetMyLanguage)
 				r.Get("/me/apps", s.handleMyApps)
 				r.Put("/me/apps/{id}/pin", s.handlePinMyApp)
 				r.Post("/me/apps/{id}/opened", s.handleOpenedMyApp)
 				r.Get("/me/mfa", s.handleGetMyMFAStatus)
+				r.Get("/me/connections", s.handleListMyConnections)
+				r.Post("/me/connections/{id}", s.handleConnectProvider)
+				r.Delete("/me/connections/{id}", s.handleDisconnectProvider)
 				r.Post("/me/mfa/setup", s.handleBeginMyMFASetup)
 				r.Post("/me/mfa/enable", s.handleEnableMyMFA)
 				r.Post("/me/mfa/disable", s.handleDisableMyMFA)
@@ -328,13 +347,25 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/me/passkeys/begin-registration", s.handleBeginPasskeyRegistration)
 				r.Post("/me/passkeys/finish-registration", s.handleFinishPasskeyRegistration)
 				r.Delete("/me/passkeys/{id}", s.handleDeletePasskey)
+
+				r.Get("/me/access-requests", s.handleListOwnAccessRequests)
+				r.Post("/me/access-requests", s.handleAskForAccess)
+				r.Get("/me/devices", s.handleListMyDevices)
+				r.Post("/me/devices", s.handleAddMyDevice)
+				r.Patch("/me/devices/{id}", s.handleRenameMyDevice)
+				r.Post("/me/devices/{id}/rotate", s.handleRotateMyDevice)
+				r.Delete("/me/devices/{id}", s.handleRemoveMyDevice)
 			})
 
 			r.Get("/services", s.handleListServices)
 
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRole(domain.RoleAdmin))
+				r.Use(s.setupLockMiddleware)
 				r.Use(s.nodeChangeMiddleware)
+				r.Get("/setup-file", s.handleGetSetup)
+				r.Get("/setup-file/export", s.handleExportSetup)
+				r.Post("/setup-file/apply", s.handleApplySetup)
 				r.Get("/nodes", s.handleListNodes)
 				r.Get("/nodes/{id}", s.handleGetNode)
 				r.Get("/domains", s.handleListDomains)
@@ -351,6 +382,13 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/services/{id}/uptime", s.handleServiceUptime)
 				r.Post("/services/{id}/explain", s.handleExplainServiceAccess)
 				r.Get("/access-logs", s.handleListAccessLogs)
+				r.Get("/access-logs/export", s.handleExportAccessLogs)
+				r.Get("/traffic", s.handleTraffic)
+				r.Get("/traffic/refused", s.handleTrafficRefused)
+				r.Post("/blocked-addresses", s.handleBlockAddress)
+				r.Delete("/blocked-addresses", s.handleUnblockAddress)
+				r.Get("/settings/request-log", s.handleGetRequestLogSettings)
+				r.Patch("/settings/request-log", s.handleUpdateRequestLogSettings)
 				r.Get("/audit-logs", s.handleListAuditLogs)
 				r.Get("/audit-logs/verify", s.handleVerifyAuditChain)
 				r.Get("/settings/auth", s.handleGetAuthSettings)
@@ -394,6 +432,16 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/users/{id}/sessions", s.handleListUserSessions)
 				r.Delete("/users/{id}/sessions/{sessionId}", s.handleRevokeUserSession)
 				r.Post("/users/{id}/sessions/revoke-all", s.handleRevokeAllUserSessions)
+				r.Get("/users/{id}/services", s.handleListUserServices)
+				r.Put("/services/{id}/people/{userId}", s.handleAddServicePerson)
+				r.Delete("/services/{id}/people/{userId}", s.handleRemoveServicePerson)
+				r.Get("/invitations", s.handleListInvitations)
+				r.Post("/invitations", s.handleCreateInvitation)
+				r.Post("/invitations/{id}/renew", s.handleRenewInvitation)
+				r.Delete("/invitations/{id}", s.handleDeleteInvitation)
+				r.Get("/access-requests", s.handleListAccessRequests)
+				r.Post("/access-requests/{id}/allow", s.handleAllowAccessRequest)
+				r.Post("/access-requests/{id}/refuse", s.handleRefuseAccessRequest)
 				r.Get("/groups", s.handleListGroups)
 				r.Get("/groups/{id}", s.handleGetGroup)
 				r.Post("/groups", s.handleCreateGroup)
@@ -488,6 +536,12 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/services/{id}/targets/{targetId}/wake", s.handleWakeTarget)
 				r.Get("/mac-address", s.handleFindMAC)
 
+				r.Get("/sign-in-providers", s.handleListSignInProviders)
+				r.Post("/sign-in-providers", s.handleCreateSignInProvider)
+				r.Put("/sign-in-providers/{id}", s.handleUpdateSignInProvider)
+				r.Delete("/sign-in-providers/{id}", s.handleDeleteSignInProvider)
+				r.Post("/sign-in-providers/{id}/test", s.handleTestSignInProvider)
+
 				r.Get("/audit-webhooks", s.handleListAuditWebhooks)
 				r.Post("/audit-webhooks", s.handleCreateAuditWebhook)
 				r.Patch("/audit-webhooks/{id}", s.handleUpdateAuditWebhook)
@@ -548,20 +602,25 @@ func (s *Server) handleMe(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		writeErrorRequest(w, r, stdhttp.StatusUnauthorized, "unauthorized", "missing auth context")
 		return
 	}
+	s.closeTemporaryHost(r, user)
 	dismissed := false
+	var providerID *uint
 	if session, ok := auth.SessionFromContext(r.Context()); ok && session != nil {
 		dismissed = session.BootstrapDismissed
+		providerID = session.ProviderID
 	}
 	response := struct {
 		*domain.User
-		BootstrapRequired  bool `json:"bootstrap_required"`
-		BootstrapDismissed bool `json:"bootstrap_dismissed"`
-		MFARequiredForRole bool `json:"mfa_required_for_role"`
+		BootstrapRequired  bool  `json:"bootstrap_required"`
+		BootstrapDismissed bool  `json:"bootstrap_dismissed"`
+		MFARequiredForRole bool  `json:"mfa_required_for_role"`
+		SignInProviderID   *uint `json:"sign_in_provider_id"`
 	}{
-		User:               user,
+		User:               s.withFreshLanguage(r.Context(), user),
 		BootstrapRequired:  s.auth.BootstrapRequired(r.Context(), user),
 		BootstrapDismissed: dismissed,
 		MFARequiredForRole: s.auth.MFARequiredForUser(r.Context(), user),
+		SignInProviderID:   providerID,
 	}
 	writeJSON(w, stdhttp.StatusOK, response)
 }
@@ -687,13 +746,16 @@ func (s *Server) loadNode(w stdhttp.ResponseWriter, r *stdhttp.Request) (*domain
 }
 
 func (s *Server) handleAuthConfig(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	writeJSON(w, stdhttp.StatusOK, s.auth.CurrentAuthConfig(r.Context()))
+	config := s.auth.CurrentAuthConfig(r.Context())
+	config["passkeys_here"] = s.passkeysHere(r)
+	writeJSON(w, stdhttp.StatusOK, config)
 }
 
 func (s *Server) requestMeta(r *stdhttp.Request) auth.RequestMetadata {
 	return auth.RequestMetadata{
 		RemoteAddr: s.clientIPForRequest(r),
 		UserAgent:  r.UserAgent(),
+		Language:   locale.Of(r),
 	}
 }
 

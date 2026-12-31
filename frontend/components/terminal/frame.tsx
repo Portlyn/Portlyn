@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { IconTile } from "@/components/ui/app-icon";
 import { Notice } from "@/components/ui/notice";
+import { useT } from "@/lib/language";
 import { type TerminalInfo, endingOf } from "./connection";
 import styles from "./terminal.module.css";
 
@@ -72,15 +73,16 @@ export function SessionFrame({
 }
 
 export function EndNotice({ reason, name, onAgain }: { reason: string; name: string; onAgain?: () => void }) {
+  const t = useT();
   const ending = endingOf(reason, name);
   return (
     <Notice
       tone={ending.calm ? "plain" : "bad"}
       action={
         ending.signIn ? (
-          <Button onClick={() => window.location.reload()}>Sign in</Button>
+          <Button onClick={() => window.location.reload()}>{t("signIn.button")}</Button>
         ) : onAgain ? (
-          <Button onClick={onAgain}>Connect again</Button>
+          <Button onClick={onAgain}>{t("terminal.connectAgain")}</Button>
         ) : undefined
       }
     >

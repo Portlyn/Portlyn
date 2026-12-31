@@ -3,14 +3,15 @@
 import { IconArrowDown, IconArrowLeft, IconArrowRight, IconArrowUp, IconKeyboard } from "@tabler/icons-react";
 import type { PointerEvent, ReactNode } from "react";
 
+import { type TextKey, useT } from "@/lib/language";
 import type { KeyName } from "./keys";
 import styles from "./terminal.module.css";
 
-const named: Array<{ key: KeyName; label: string; face: ReactNode }> = [
-  { key: "ArrowLeft", label: "Left", face: <IconArrowLeft /> },
-  { key: "ArrowUp", label: "Up", face: <IconArrowUp /> },
-  { key: "ArrowDown", label: "Down", face: <IconArrowDown /> },
-  { key: "ArrowRight", label: "Right", face: <IconArrowRight /> }
+const named: Array<{ key: KeyName; label: TextKey; face: ReactNode }> = [
+  { key: "ArrowLeft", label: "terminal.left", face: <IconArrowLeft /> },
+  { key: "ArrowUp", label: "terminal.up", face: <IconArrowUp /> },
+  { key: "ArrowDown", label: "terminal.down", face: <IconArrowDown /> },
+  { key: "ArrowRight", label: "terminal.right", face: <IconArrowRight /> }
 ];
 
 /** Keys that the keyboard of a phone does not have. Tapping them keeps it open. */
@@ -27,11 +28,12 @@ export function KeyBar({
   onText: (text: string) => void;
   onKeyboard?: () => void;
 }) {
+  const t = useT();
   const keep = (event: PointerEvent) => event.preventDefault();
   return (
-    <div className={styles.keys} role="toolbar" aria-label="Keys" onPointerDown={keep}>
+    <div className={styles.keys} role="toolbar" aria-label={t("terminal.keys")} onPointerDown={keep}>
       {onKeyboard ? (
-        <button type="button" aria-label="Keyboard" onClick={onKeyboard}>
+        <button type="button" aria-label={t("terminal.keyboard")} onClick={onKeyboard}>
           <IconKeyboard />
         </button>
       ) : null}
@@ -45,7 +47,7 @@ export function KeyBar({
         Ctrl
       </button>
       {named.map(({ key, label, face }) => (
-        <button key={key} type="button" aria-label={label} onClick={() => onKey(key)}>
+        <button key={key} type="button" aria-label={t(label)} onClick={() => onKey(key)}>
           {face}
         </button>
       ))}

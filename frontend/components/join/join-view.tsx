@@ -8,22 +8,22 @@ import { Button } from "@/components/ui/button";
 import { Form, TextField } from "@/components/ui/field";
 import { CopyLine, Notice } from "@/components/ui/notice";
 import { Status } from "@/components/ui/status";
-import { formatDateTime } from "@/lib/format";
-import { playersText } from "@/lib/games";
 import type { JoinView as View } from "@/lib/join";
+import { t, useSpeech, useT } from "@/lib/language";
 import type { AuthUISettings } from "@/lib/types";
 import styles from "./join.module.css";
 
 type Port = NonNullable<View["ports"]>[number];
 
 function PortStatus({ port }: { port: Port }) {
-  if (port.paused) return <Status tone="off">Paused by the owner</Status>;
-  if (port.refused) return <Status tone="bad">Your address is not allowed here</Status>;
+  const t = useT();
+  if (port.paused) return <Status tone="off">{t("join.paused")}</Status>;
+  if (port.refused) return <Status tone="bad">{t("join.refused")}</Status>;
   if (!port.status) return null;
-  if (!port.status.online) return <Status tone="bad">The server does not answer</Status>;
+  if (!port.status.online) return <Status tone="bad">{t("join.noAnswer")}</Status>;
   return (
     <Status tone="ok">
-      {port.status.max_players > 0 ? `${playersText(port.status)} playing` : "The server answers"}
+      {port.status.max_players > 0 ? t("join.playing", { players: port.status.players, max: port.status.max_players }) : t("join.online")}
       {port.status.version ? `, ${port.status.version}` : ""}
     </Status>
   );
@@ -31,9 +31,9 @@ function PortStatus({ port }: { port: Port }) {
 
 function addressNote(view: View) {
   if (!view.ipv4 && !view.ipv6) {
-    return "The server cannot see your address. Ask the owner to let you in.";
+    return t("join.unseen");
   }
-  return view.missing_ipv4 ? "Only your IPv6 address is known. If the game does not connect, turn IPv6 off and open this page again." : null;
+  return view.missing_ipv4 ? t("join.onlyIPv6") : null;
 }
 
 export function JoinView({
@@ -53,27 +53,28 @@ export function JoinView({
   join: (name: string) => Promise<void>;
   retry: () => void;
 }) {
+  const { t, date } = useSpeech();
   const [name, setName] = useState("");
   const [checked, setChecked] = useState(false);
-  const missing = name.trim() ? null : "Your name";
+  const missing = name.trim() ? null : t("invite.yourName");
 
   if (!view) {
     return (
-      <AuthFrame ui={ui} title="Joining did not work">
+      <AuthFrame ui={ui} title={t("join.failed")}>
         <Notice>{error}</Notice>
         <Button wide onClick={retry}>
-          Try again
+          {t("action.retry")}
         </Button>
       </AuthFrame>
     );
   }
 
-  const until = view.expires_at ? `Open until ${formatDateTime(view.expires_at)}` : null;
+  const until = view.expires_at ? t("join.until", { date: date(view.expires_at, "") }) : null;
   const look = { ui, icon: <AppIcon hints={[view.ports?.[0]?.game, view.name]} large />, branded: true };
 
   if (!view.joined) {
     return (
-      <AuthFrame {...look} title={`Join ${view.name}`} note={until}>
+      <AuthFrame {...look} title={t("join.title", { name: view.name })} note={until}>
         <Form
           onSubmit={() => {
             if (missing) {
@@ -84,7 +85,7 @@ export function JoinView({
           }}
         >
           <TextField
-            label="Your name"
+            label={t("invite.yourName")}
             name="nickname"
             autoComplete="nickname"
             maxLength={40}
@@ -96,7 +97,7 @@ export function JoinView({
           />
           {error ? <Notice>{error}</Notice> : null}
           <Button type="submit" variant="primary" wide busy={busy}>
-            Join
+            {t("join.button")}
           </Button>
         </Form>
       </AuthFrame>
@@ -110,8 +111,8 @@ export function JoinView({
       {error ? <Notice>{error}</Notice> : null}
       {ports.map((port) => (
         <section key={`${port.name} ${port.address}`} className={styles.port} aria-label={port.name}>
-          <div className={styles.label}>{ports.length > 1 ? port.name : "Type this into the game"}</div>
-          <CopyLine value={port.address} label="Copy address" />
+          <div className={styles.label}>{ports.length > 1 ? port.name : t("join.typeThis")}</div>
+          <CopyLine value={port.address} label={t("join.copyAddress")} />
           <PortStatus port={port} />
         </section>
       ))}

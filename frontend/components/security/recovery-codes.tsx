@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { saveFile } from "@/lib/api";
+import { useT } from "@/lib/language";
 import styles from "./security.module.css";
 
 function download(text: string) {
@@ -11,20 +12,21 @@ function download(text: string) {
 }
 
 export function RecoveryCodes({ codes }: { codes: string[] }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   const text = `${codes.join("\n")}\n`;
   return (
     <div className={styles.setup}>
-      <ul className={styles.codes} aria-label="Recovery codes">
+      <ul className={styles.codes} aria-label={t("recovery.title")}>
         {codes.map((code) => (
           <li key={code}>{code}</li>
         ))}
       </ul>
       <div className={styles.buttons}>
-        <Button onClick={() => download(text)}>Download</Button>
+        <Button onClick={() => download(text)}>{t("action.download")}</Button>
         {typeof navigator !== "undefined" && navigator.clipboard ? (
           <Button onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>
-            {copied ? "Copied" : "Copy"}
+            {copied ? t("action.copied") : t("action.copy")}
           </Button>
         ) : null}
       </div>

@@ -3,6 +3,7 @@ package dnsprovider
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -159,6 +160,11 @@ var types = []Type{
 }
 
 func Types() []Type { return types }
+
+// Shown is true for fields that are no secret.
+func (t Type) Shown(key string) bool {
+	return slices.ContainsFunc(t.Fields, func(field Field) bool { return field.Key == key && !field.Secret })
+}
 
 func TypeOf(name string) (Type, bool) {
 	for _, item := range types {

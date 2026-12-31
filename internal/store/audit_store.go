@@ -221,6 +221,8 @@ func sanitizeAuditLog(item *domain.AuditLog) {
 	item.RemoteAddr = valid(item.RemoteAddr)
 	item.UserAgent = valid(item.UserAgent)
 	item.Details = valid(item.Details)
+	// PostgreSQL keeps microseconds, a finer time would not match its hash anymore.
+	item.Timestamp = item.Timestamp.Truncate(time.Microsecond)
 }
 
 func VerifyAuditHashChain(key []byte, items []domain.AuditLog) error {

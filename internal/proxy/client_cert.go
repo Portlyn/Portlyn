@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	"portlyn/internal/clientcert"
-	"portlyn/internal/domain"
 )
 
 const (
@@ -25,10 +24,6 @@ func (m *Manager) SetClientCertificates(checker ClientCertChecker) {
 	m.clientCerts = checker
 }
 
-func (r Route) clientCertDemand() string {
-	return domain.ClientCertDemand(r.EffectiveMethod, r.EffectiveMethodConfig)
-}
-
 // AsksForClientCert tells whether a service on the host takes certificates.
 func (m *Manager) AsksForClientCert(ctx context.Context, host string) bool {
 	routes, err := m.resolveRoutesForHost(ctx, host)
@@ -36,7 +31,7 @@ func (m *Manager) AsksForClientCert(ctx context.Context, host string) bool {
 		return false
 	}
 	for _, route := range routes {
-		if route.clientCertDemand() != "" {
+		if route.Terms.CertificateDemand() != "" {
 			return true
 		}
 	}
@@ -51,41 +46,24 @@ func clientCertName(r *http.Request) string {
 	return name
 }
 
-// checkClientCert returns the result when the certificate stands for a sign-in,
-// and the reason when it refused the request.
-func (m *Manager) checkClientCert(w http.ResponseWriter, r **http.Request, route Route) (opened *clientcert.Result, refused string) {
-	demand := route.clientCertDemand()
-	if demand == "" {
-		return nil, ""
+func withClientCertName(r *http.Request, result clientcert.Result) *http.Request {
+	if result.Certificate == nil {
+		return r
 	}
-	req := *r
-	// A browser may reuse a connection for another host with the same server
-	// certificate. That one was never asked, or for something else.
-	if !m.endsAtProxy(req) && req.TLS != nil && req.TLS.ServerName != "" && normalizeHost(req.TLS.ServerName) != normalizeHost(req.Host) {
-		writeProxyError(w, http.StatusMisdirectedRequest, misdirected, "this connection was made for another host")
-		return nil, misdirected
-	}
-	result := m.clientCertOf(req)
-	if result.Certificate != nil {
-		*r = req.WithContext(context.WithValue(req.Context(), clientCertKey{}, result.Certificate.Name))
-	}
-	switch {
-	case demand == domain.ClientCertAccepted:
-		if result.Reason != "" || route.EffectivePolicy.AccessMode == domain.AccessModeRestricted && !AllowedByRestrictedPolicy(result.User, result.GroupIDs, route.EffectivePolicy) {
-			return nil, ""
-		}
-		return &result, ""
-	case result.Reason == "" && demand == domain.ClientCertOnly:
-		return &result, ""
-	case result.Reason == "":
-		return nil, ""
-	case demand == domain.ClientCertOnly && m.openedBySharedLink(req, route):
-		return nil, ""
-	}
+	return r.WithContext(context.WithValue(r.Context(), clientCertKey{}, result.Certificate.Name))
+}
+
+// madeForAnotherHost is about a connection that the browser uses again, because
+// another host has the same server certificate. It was never asked for a client
+// certificate, or for something else.
+func (m *Manager) madeForAnotherHost(r *http.Request) bool {
+	return !m.endsAtProxy(r) && r.TLS != nil && r.TLS.ServerName != "" && normalizeHost(r.TLS.ServerName) != normalizeHost(r.Host)
+}
+
+func refuseCertificate(w http.ResponseWriter, r *http.Request, route Route, reason string) {
 	// The next try needs a new connection, only then the browser is asked again.
 	w.Header().Set("Connection", "close")
-	refuse(w, req, http.StatusForbidden, result.Reason, "this service needs a valid client certificate", certificatePage(route, result.Reason, req.TLS != nil))
-	return nil, result.Reason
+	refuse(w, r, http.StatusForbidden, reason, "this service needs a valid client certificate", certificatePage(route, reason, r.TLS != nil))
 }
 
 // endsAtProxy tells whether the connection was made by a proxy in front. Its name
@@ -109,16 +87,16 @@ func (m *Manager) clientCertOf(r *http.Request) clientcert.Result {
 }
 
 func certificatePage(route Route, reason string, encrypted bool) visitorPage {
-	page := visitorPage{Title: route.ServiceName + " needs a certificate", Text: "The certificate of this device is not valid here.", Retry: true}
+	page := visitorPage{Title: say("page.needsCertificate", "service", route.ServiceName), Text: say("page.certificateInvalid"), Retry: true}
 	switch {
 	case reason == certBehindProxy:
-		page.Text = "Certificates do not get through the proxy in front of this page."
+		page.Text = say("page.certificateBehindProxy")
 	case !encrypted:
-		page.Text = "Open this page with https."
+		page.Text = say("page.openWithHTTPS")
 	case reason == clientcert.Missing:
-		page.Text = "Install the certificate for this device, then try again."
+		page.Text = say("page.installCertificate")
 	case reason == clientcert.Expired:
-		page.Text = "The certificate of this device has expired."
+		page.Text = say("page.certificateExpired")
 	}
 	return page
 }

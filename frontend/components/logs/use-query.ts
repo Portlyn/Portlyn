@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, apiFetch } from "@/lib/api";
 
@@ -24,5 +24,6 @@ export function useQuery<T>(url: string, fallback: string) {
       });
   }, [url, fallback, attempt]);
 
-  return { data, error, reload: () => setAttempt((count) => count + 1) };
+  const reload = useCallback(() => setAttempt((count) => count + 1), []);
+  return { data, error, reload };
 }

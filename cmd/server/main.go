@@ -19,7 +19,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"portlyn/internal/accesslog"
 	"portlyn/internal/acme"
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
@@ -61,6 +60,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "rescue":
+			if err := runRescue(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "rescue:", err)
+				os.Exit(1)
+			}
+			return
 		case "init":
 			if err := runInitWizard(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, "init failed:", err)
@@ -73,6 +78,12 @@ func main() {
 		case "settings":
 			if err := runSettingsSubcommand(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, "settings:", err)
+				os.Exit(1)
+			}
+			return
+		case "export", "apply", "import":
+			if err := runSetupSubcommand(os.Args[1], os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, os.Args[1]+":", err)
 				os.Exit(1)
 			}
 			return
@@ -177,6 +188,7 @@ func main() {
 		logger.Error("failed to migrate database", "error", err)
 		os.Exit(1)
 	}
+	cfg = firstStart(cfg, db, logger)
 
 	userStore := store.NewUserStore(db)
 	groupStore := store.NewGroupStore(db)
@@ -241,6 +253,7 @@ func main() {
 		logger.Error("failed to seed app settings", "error", err)
 		os.Exit(1)
 	}
+	useStoredAddress(context.Background(), &cfg, appSettingsStore)
 	if drifts, err := appSettingsStore.DetectEnvDrift(context.Background(), cfg); err != nil {
 		logger.Warn("env drift detection failed", "error", err)
 	} else {
@@ -292,6 +305,12 @@ func main() {
 	authService.SetAPITokenStore(store.NewAPITokenStore(db))
 	authService.SetVisitStore(store.NewVisitStore(db))
 	authService.SetServiceKeyStore(store.NewServiceKeyStore(db))
+	signInProviderStore := store.NewSignInProviderStore(db, cfg.DataEncryptionSecrets())
+	if _, err := signInProviderStore.EncryptSecrets(context.Background()); err != nil {
+		logger.Error("failed to encrypt the secrets of sign-in providers", "error", err)
+		os.Exit(1)
+	}
+	authService.SetSignInProviderStore(signInProviderStore)
 	if err := authService.SeedInitialAdmin(context.Background(), cfg.AdminEmail, cfg.AdminPassword); err != nil {
 		logger.Error("failed to seed admin user", "error", err)
 		os.Exit(1)
@@ -388,19 +407,14 @@ func main() {
 	}
 
 	tunnelManager := tunnel.NewManager(nodeStore, clientStore, appSettingsStore)
+	tunnelManager.SetPeople(userStore)
 	tunnelServer := tunnel.NewServer(tunnel.ServerOptions{})
 	tunnelManager.AttachServer(tunnelServer)
 	if err := tunnelManager.Sync(context.Background()); err != nil {
 		logger.Warn("tunnel: start server", "error", err)
 	}
 
-	accessLog, err := accesslog.New(accesslog.Options{
-		Capacity:     cfg.AccessLogBuffer,
-		FilePath:     cfg.AccessLogPath,
-		MaxFileBytes: int64(cfg.AccessLogMaxSizeMB) << 20,
-		MaxFiles:     cfg.AccessLogMaxFiles,
-		Logger:       logger,
-	})
+	accessLog, trafficCounter, err := openRequestLog(cfg, db, appSettingsStore, logger)
 	if err != nil {
 		logger.Error("failed to open access log", "error", err)
 		os.Exit(1)
@@ -508,6 +522,7 @@ func main() {
 		healthChecks...,
 	)
 	server.SetAccessLog(accessLog)
+	server.ApplyDashboardAddress(context.Background())
 
 	if migrated, err := server.MigrateDNSProviderSecrets(context.Background()); err != nil {
 		logger.Error("failed to migrate dns provider secrets", "error", err)
@@ -528,6 +543,7 @@ func main() {
 	server.SetAccessControl(networkBook, lock)
 	countryDatabase.Start(rootCtx)
 	server.SetWebhookDispatcher(webhookDispatcher)
+	server.FollowDashboardAddress(rootCtx)
 	if redisClient != nil {
 		server.SetNodeRateLimiter(rate.NewRedisLimiter(redisClient, "portlyn:node:ratelimit"))
 	}
@@ -565,6 +581,7 @@ func main() {
 	terminals := webterm.New(webterm.Options{Store: store.NewTerminalStore(db), Audit: auditLogger, Logger: logger, Dial: proxyManager.TerminalDialer(!cfg.AllowPrivateUpstreams)})
 	terminals.Start(rootCtx)
 	proxyManager.SetTerminals(terminals)
+	trafficCounter.Start(rootCtx, portForwards.Totals)
 	proxyManager.Start(rootCtx)
 	go server.RunNodeSync(rootCtx)
 	updateChecker := updatecheck.New(updatecheck.Options{
@@ -598,6 +615,7 @@ func main() {
 		crowdSecClient.Start(rootCtx)
 	}
 	exposureScanner.Start(rootCtx)
+	server.FollowSetupFile(rootCtx, cfg.SetupFile)
 	server.StartMonitoring(rootCtx, store.NewMonitorStore(db))
 	server.StartContainers(rootCtx)
 
@@ -679,6 +697,13 @@ func main() {
 		}()
 	}
 
+	if err := (deviceServices{
+		cfg: cfg, manager: tunnelManager, server: tunnelServer, acme: acmeManager, settings: appSettingsStore,
+		routes: routingStore, proxy: server.ProxyHandler(), https: httpsListener != nil, logger: logger,
+	}).start(); err != nil {
+		logger.Warn("tunnel: serve devices", "error", err)
+	}
+
 	acmeManager.Start(rootCtx, cfg.ACMELeader)
 	go func() {
 		if cfg.ACMELeader {
@@ -698,25 +723,33 @@ func main() {
 	acmeManager.Stop()
 	terminals.Shutdown()
 	auditSink.Close()
-	accessLog.Close()
+	saveTraffic(trafficCounter, logger)
 	if redisClient != nil {
 		_ = redisClient.Close()
 	}
 
+	closeRequestLog := func() {
+		accessLog.Close()
+		saveTraffic(trafficCounter, logger)
+	}
 	if err := apiServer.Shutdown(shutdownCtx); err != nil {
+		closeRequestLog()
 		logger.Error("api shutdown failed", "error", err)
 		os.Exit(1)
 	}
 	if err := proxyServer.Shutdown(shutdownCtx); err != nil {
+		closeRequestLog()
 		logger.Error("proxy shutdown failed", "error", err)
 		os.Exit(1)
 	}
 	if proxyHTTPSServer != nil {
 		if err := proxyHTTPSServer.Shutdown(shutdownCtx); err != nil {
+			closeRequestLog()
 			logger.Error("https proxy shutdown failed", "error", err)
 			os.Exit(1)
 		}
 	}
+	closeRequestLog()
 }
 
 func printUsage() {
@@ -727,7 +760,7 @@ func printUsageTo(w io.Writer) {
 	fmt.Fprintln(w, `portlyn `+version+`
 
 Usage:
-  portlyn               start the server (requires .env)
+  portlyn               start the server
   portlyn init          setup wizard (generates .env and admin user; --non-interactive for CI)
   portlyn doctor        validate the full environment and list every issue with a fix hint
   portlyn config check  alias for 'portlyn doctor'
@@ -737,6 +770,10 @@ Usage:
   portlyn audit compact prune high-volume access rows and re-chain security events (flags: --yes, --no-vacuum)
   portlyn backup [file] write everything into one encrypted file
   portlyn restore <file> bring a backup back, also on another machine or database
+  portlyn rescue        print a one-time link that lets a locked out admin back in (flag: --email)
+  portlyn export        write the setup as a file without secrets (flags: --output, --url, --token)
+  portlyn apply <file>  make the hub match a file or folder (flags: --dry-run, --prune, --url, --token)
+  portlyn import <from> <file> turn a Pangolin blueprint ('pangolin') or a Nginx Proxy Manager database ('npm') into a setup file
   portlyn migrate       apply pending schema migrations ('status' to list, 'down <id>' to roll one back)
   portlyn update        download, verify and install the latest release (flags: --check, --version, --no-restart, --unit)
   portlyn verify-release verify a release signature in-process (--checksums, --bundle, --asset, --asset-name, --tag)

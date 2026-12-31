@@ -1,9 +1,22 @@
 ---
 title: Quickstart
-description: Run Portlyn on your own machine in one command, no domain and no TLS.
+description: Run Portlyn with one command, no domain and no TLS.
 sidebar:
   order: 1
 ---
+
+With Docker:
+
+```bash
+docker run -d --name portlyn --restart unless-stopped \
+  -p 80:80 -p 443:443 -p 51820:51820/udp \
+  -v portlyn:/data ghcr.io/portlyn/portlyn:1
+docker logs portlyn
+```
+
+Open the link from the log and create your account. More about it under [Install on a server](/start/install/#one-container).
+
+## Without Docker
 
 Grab a binary from the [releases page](https://github.com/portlyn/Portlyn/releases/latest) (or build with `go build ./cmd/server`), then:
 

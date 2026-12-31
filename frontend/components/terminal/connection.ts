@@ -1,3 +1,5 @@
+import { t } from "@/lib/language";
+
 export interface TerminalInfo {
   id: number;
   name: string;
@@ -42,30 +44,28 @@ export interface Ending {
 
 export function endingOf(reason: string, name: string): Ending {
   const texts: Record<string, Ending> = {
-    exited: { text: "Session ended", calm: true },
-    closed: { text: "Disconnected", calm: true },
-    ended_by_admin: { text: "An admin ended this session." },
-    access_removed: { text: "You no longer have access.", signIn: true },
-    idle: { text: "Ended after 30 minutes without input." },
-    hub_stopped: { text: "Portlyn was restarted.", resume: true },
-    connection_lost: { text: "Connection lost.", resume: true },
-    too_many_sessions: { text: "Too many open sessions. Close another one first." },
-    target_unreachable: { text: `${name} does not answer.` },
-    target_refused: { text: `Nothing runs at the address of ${name}.` },
-    target_blocked: { text: "Portlyn is not allowed to connect to this address." },
-    target_waking: { text: `${name} is waking up. Try again in a moment.`, resume: true },
-    node_offline: { text: `The node of ${name} is offline.` },
-    wrong_protocol: { text: `No SSH server answers at the address of ${name}.` },
-    login_failed: { text: "Wrong user name, password or key." },
-    login_timeout: { text: "Signing in took too long." },
-    key_unreadable: { text: "This is not a private key in OpenSSH or PEM format." },
-    passphrase_wrong: { text: "Wrong passphrase." },
-    shell_refused: { text: `${name} does not open a shell for this user.` },
-    host_key_unknown: { text: "An admin has to connect first and confirm this machine." },
-    host_key_changed: {
-      text: `${name} identifies itself with another key than before. An admin has to check the machine and forget the old key on the page of this service.`
-    },
-    host_key_declined: { text: "Not connected", calm: true }
+    exited: { text: t("terminal.ended"), calm: true },
+    closed: { text: t("terminal.disconnected"), calm: true },
+    ended_by_admin: { text: t("terminal.endedByAdmin") },
+    access_removed: { text: t("terminal.accessRemoved"), signIn: true },
+    idle: { text: t("terminal.idle") },
+    hub_stopped: { text: t("terminal.restarted"), resume: true },
+    connection_lost: { text: t("terminal.connectionLost"), resume: true },
+    too_many_sessions: { text: t("terminal.tooMany") },
+    target_unreachable: { text: t("terminal.unreachable", { name }) },
+    target_refused: { text: t("terminal.nothingThere", { name }) },
+    target_blocked: { text: t("terminal.blocked") },
+    target_waking: { text: t("terminal.waking", { name }), resume: true },
+    node_offline: { text: t("terminal.nodeOffline", { name }) },
+    wrong_protocol: { text: t("terminal.noSSH", { name }) },
+    login_failed: { text: t("terminal.loginFailed") },
+    login_timeout: { text: t("terminal.loginTimeout") },
+    key_unreadable: { text: t("terminal.keyUnreadable") },
+    passphrase_wrong: { text: t("error.wrong_passphrase") },
+    shell_refused: { text: t("terminal.shellRefused", { name }) },
+    host_key_unknown: { text: t("terminal.hostKeyUnknown") },
+    host_key_changed: { text: t("terminal.hostKeyChanged", { name }) },
+    host_key_declined: { text: t("connection.none"), calm: true }
   };
-  return texts[reason] ?? { text: "The connection failed." };
+  return texts[reason] ?? { text: t("terminal.failed") };
 }

@@ -12,6 +12,8 @@ export const eventLabels: Record<string, string> = {
   update_available: "New version of Portlyn",
   backup_failed: "Backup failed",
   backup_recovered: "Backup works again",
+  traffic_limit_near: "Monthly traffic limit is close",
+  traffic_limit_reached: "Monthly traffic limit reached",
   lockdown_started: "Lockdown started",
   lockdown_ended: "Lockdown ended",
   target_down: "Service moved to another target",
@@ -43,7 +45,7 @@ export const formatLabels: Record<AuditWebhook["format"], string> = {
   ntfy: "ntfy"
 };
 
-const outages = Object.keys(eventLabels).slice(0, 9);
+const outages = Object.keys(eventLabels).slice(0, 11);
 
 export type Topic = "outages" | "usual" | "all" | "own";
 

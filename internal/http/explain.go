@@ -40,7 +40,7 @@ type explainResponse struct {
 }
 
 // explanation collects the checks in the order in which the proxy makes them:
-// settings, limits, pause and maintenance, lockdown, rules and hours, then the
+// settings, devices only, limits, pause and maintenance, lockdown, rules and hours, then the
 // ways in.
 // The first one that refuses decides.
 type explanation struct {
@@ -89,6 +89,10 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 		e.check("settings", "deny_invalid_settings", false, "", "The settings are not valid: "+err.Error()+".")
 	}
 
+	device := s.deviceAt(r.Context(), client)
+	if item.DevicesOnly {
+		e.check("devices_only", "deny_devices_only", device != nil, "Client IP belongs to a connected device.", "Only connected devices may open this service.")
+	}
 	s.explainNames(r.Context(), e, client)
 	s.explainNetwork(e, item, client)
 	if !item.Enabled {
@@ -113,7 +117,7 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 		rule = ""
 	}
 	if rule != domain.AccessRuleAllow && rule != domain.AccessRuleDeny {
-		s.explainWaysIn(r.Context(), e, item, req, rule, closed, at)
+		s.explainWaysIn(r.Context(), e, item, req, visitNow{rule: rule, closed: closed, at: at, device: device})
 	}
 
 	response := explainResponse{ServiceID: item.ID, Allowed: e.decision == "", Decision: e.decision, Steps: e.steps}
@@ -235,4 +239,12 @@ func (s *Server) explainRules(e *explanation, item *domain.Service, client netip
 		e.add("access_rules", "info", label+" requires login.")
 	}
 	return rule.Action
+}
+
+func (s *Server) deviceAt(ctx context.Context, client netip.Addr) *domain.Client {
+	if s.tunnel == nil || !client.IsValid() {
+		return nil
+	}
+	device, _ := s.tunnel.DeviceAt(ctx, client)
+	return device
 }

@@ -48,7 +48,7 @@ func (s *NodeStore) EnrollWithToken(ctx context.Context, node *domain.Node, toke
 			}
 		}
 		if node.ID == 0 {
-			if err := tx.Create(node).Error; err != nil {
+			if err := createOrAdopt(tx, node); err != nil {
 				return err
 			}
 		} else if err := updateNode(tx, node); err != nil {

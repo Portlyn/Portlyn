@@ -57,22 +57,26 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Access modes: `public`, `authenticated`, `restricted`
 - Access methods per route: session, OIDC SSO, PIN, email code, shared link, device certificate
 - Keys per service for mobile apps and scripts, limited to paths and reading if needed, and ready rules for the mobile apps of Jellyfin, Immich, Nextcloud, Home Assistant and others
-- User groups and service groups for reusable policy and rules
+- User groups and service groups for reusable policy and rules, and single people per service
 - Rules by address, country, network operator, path and method
 - Named networks that can follow the public address of a node
 - Lockdown that closes everything public at once
+- People who are not let in can ask for access, an admin answers with one click
 - Access windows with timezone aware weekday and time ranges
 - IP allow and block lists, country allow and block lists and blocked network operators, per service and port. The country database loads and updates itself
 - CrowdSec LAPI integration with periodic decisions pull and usage metrics for `cscli metrics`
 
 ### Identity
 
+- Invitations by link, QR code or email. The person sets a password or a passkey
 - Local password authentication with bcrypt
-- OIDC SSO with role claim mapping and allowed email domains
+- Single sign-on with several providers: Google, Microsoft Entra ID, GitHub, Authentik, Authelia, Keycloak, Pocket ID, Zitadel, Kanidm or any other with OpenID Connect
+- Test sign-in that shows the claims, groups and admin rights from claims, approval of new accounts
 - TOTP MFA with recovery codes
 - WebAuthn passkeys parallel to TOTP, registration and login
 - Shared links per service with an end and a number of people, and a list of who is in
 - Email code based one time passwords for routes that do not require accounts
+- Pages and emails for visitors in English, German, French, Spanish, Italian, Dutch, Polish and Portuguese
 - Optional mandatory MFA for admins with a bootstrap wizard that cannot be skipped before enrollment
 
 ### Certificates
@@ -95,12 +99,16 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Per service routing through a tunnel node by setting `node_id` on the service
 - Nodes report their local networks, one click shares a LAN with your devices
 - Roaming clients with a WireGuard config and QR code for the official WireGuard app
+- Devices sign their person in, open services by name in the tunnel, and can be limited to nodes, networks and ports
 
 ### Audit and operations
 
 - Hash chained audit log with previous hash verification and optional retention (`AUDIT_RETENTION_DAYS`)
+- Request log with search, live view and CSV export, kept in daily files for as long as you choose
+- Traffic per service, port and country, with alerts for a monthly limit
 - Webhook fan out to Slack, Discord, ntfy, and generic JSON, signed with HMAC-SHA256
 - Per service exposure scanner with DNS, TLS, header, redirect, and auth posture checks
+- The whole setup as a YAML file: export, dry run, apply, follow a file from Git, import from Pangolin and Nginx Proxy Manager
 - Access tester and per request decision trace for troubleshooting policy denials
 
 ### Supply chain
@@ -111,12 +119,24 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 
 ## Installation
 
-One line install on Linux (downloads, verifies checksum + Cosign signature, creates a system user, installs the systemd unit):
+One container, no variables:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/portlyn/Portlyn/main/scripts/install-hub.sh \
-  | sudo PORTLYN_DOMAIN=portlyn.example.com PORTLYN_ADMIN_EMAIL=admin@example.com sh
+docker run -d --name portlyn --restart unless-stopped \
+  -p 80:80 -p 443:443 -p 51820:51820/udp \
+  -v portlyn:/data ghcr.io/portlyn/portlyn:1
+docker logs portlyn
 ```
+
+The log shows a link. Open it to create the first account or to restore a backup. The same as a Compose file: [docker-compose.single.yml](docker-compose.single.yml).
+
+Without Docker, one line on Linux (downloads, verifies checksum + Cosign signature, creates a system user, installs the systemd unit). It ends with the same link:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/portlyn/Portlyn/main/scripts/install-hub.sh | sudo sh
+```
+
+Locked out? `portlyn rescue` on the server, or `docker exec portlyn portlyn rescue`, prints a one-time link that sets a new password.
 
 Or install the single binary manually:
 
@@ -124,17 +144,16 @@ Or install the single binary manually:
 curl -L https://github.com/portlyn/Portlyn/releases/latest/download/portlyn-linux-amd64 -o portlyn
 chmod +x portlyn
 sudo mv portlyn /usr/local/bin/portlyn
-sudo portlyn init
 sudo portlyn
 ```
 
-`portlyn init` generates secrets, writes a `.env` file, prepares the data directory, and creates the admin account. Use `portlyn init --non-interactive` for scripted installs, and `portlyn doctor` to validate the whole environment in one pass.
+It keeps its data in the current folder and prints the same link. For scripted installs, `portlyn init --non-interactive` writes a `.env` file with secrets and the admin account, and `portlyn doctor` validates the whole environment in one pass.
 
 Just want to try it locally (no domain, no TLS, no root)? `PORTLYN_DOMAIN=localhost ./portlyn init --non-interactive && ./portlyn` → dashboard on `http://localhost:8000`.
 
 For production installs, verify the SHA-256 checksum and the Sigstore signature of the binary before running it. The full verification procedure is in [docs/INSTALL.md](docs/INSTALL.md).
 
-Docker Compose with the published image:
+Docker Compose with PostgreSQL, Loki and Grafana:
 
 ```bash
 git clone https://github.com/portlyn/Portlyn.git
@@ -186,7 +205,7 @@ Detailed steps for release verification with Cosign, node agent enrollment, conf
 - [Backup and restore](docs/BACKUP-RESTORE.md)
 - [HA deployment notes](docs/HA-DEPLOYMENT.md)
 - [Secret rotation](docs/SECRET-ROTATION.md)
-- [Break glass recovery](docs/RECOVERY-BREAKGLASS.md)
+- [Getting back in](docs/RECOVERY-BREAKGLASS.md)
 - [OpenAPI specification](openapi.yaml)
 - [Changelog](CHANGELOG.md)
 

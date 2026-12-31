@@ -27,6 +27,8 @@ import { TerminalPanel } from "@/components/services/terminal-panel";
 import { UptimePanel } from "@/components/services/uptime-panel";
 import { useContainerOf } from "@/components/services/use-containers";
 import { Crumbs } from "@/components/shell/crumbs";
+import { FromFile } from "@/components/setup-file/from-file";
+import { TrafficPanel } from "@/components/traffic/traffic-panel";
 import { ConfirmDialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
 import { LoadingPage } from "@/components/ui/empty";
 import { LoadError } from "@/components/ui/notice";
@@ -184,6 +186,7 @@ function ServiceDetail({ id }: { id: number }) {
       >
         {service.error ? <LoadError message={service.error} onRetry={service.reload} /> : null}
         <MaintenanceNotice service={item} busy={busy} onEnd={() => void save({ delivery: { maintenance: { on: false } } })} />
+        <FromFile section="services" id={id} />
         <ServiceTitle
           service={item}
           onEdit={labelled?.fixed.includes("name") ? undefined : () => layer.show("address")}
@@ -201,6 +204,7 @@ function ServiceDetail({ id }: { id: number }) {
         {terminal ? null : <KeysPanel service={item} busy={busy} onRules={(rules) => void save({ access_rules: rules })} />}
         {redirect || terminal ? null : <MorePanel service={item} onEdit={() => layer.show("more")} />}
         {redirect || item.kind === "vnc" ? null : <UptimePanel serviceID={item.id} />}
+        <TrafficPanel serviceID={item.id} />
         <RecentRequests serviceID={item.id} />
       </Columns>
 
@@ -209,6 +213,7 @@ function ServiceDetail({ id }: { id: number }) {
         onClose={layer.close}
         title={layer.item === "target" && redirect ? "Redirect" : layer.item ? titles[layer.item] : ""}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={layer.close} />}
+        source={{ section: "services", id }}
       >
         {form}
       </Drawer>

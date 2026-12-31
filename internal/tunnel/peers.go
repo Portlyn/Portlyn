@@ -45,34 +45,32 @@ func (m *Manager) buildPeerState(ctx context.Context) ([]PeerSpec, []ForwardRule
 		specs = append(specs, PeerSpec{PublicKey: pub, PresharedKey: strings.TrimSpace(node.WGPresharedKey), AllowedIPs: allowed})
 		nodeRanges[node.ID] = parsePrefixes(allowed)
 	}
+	clients, err := m.usableClients(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	var rules []ForwardRule
-	if m.clients != nil {
-		clients, err := m.clients.List(ctx)
+	for _, client := range clients {
+		ip := strings.TrimSpace(client.WGTunnelIP)
+		specs = append(specs, PeerSpec{PublicKey: strings.TrimSpace(client.WGPublicKey), AllowedIPs: []string{ip + "/32"}})
+		clientAddr, err := netip.ParseAddr(ip)
 		if err != nil {
-			return nil, nil, err
+			continue
 		}
-		for _, client := range clients {
-			pub := strings.TrimSpace(client.WGPublicKey)
-			ip := strings.TrimSpace(client.WGTunnelIP)
-			if pub == "" || ip == "" || !client.Enabled {
+		ports, err := ParsePorts(client.Ports)
+		if err != nil {
+			continue
+		}
+		clientPrefix := []netip.Prefix{netip.PrefixFrom(clientAddr, clientAddr.BitLen())}
+		for _, nodeID := range parseUintCSV(client.AllowedNodeIDs) {
+			ranges := chosenNetworks(client, nodeRanges[nodeID])
+			if len(ranges) == 0 {
 				continue
 			}
-			specs = append(specs, PeerSpec{PublicKey: pub, AllowedIPs: []string{ip + "/32"}})
-			clientAddr, err := netip.ParseAddr(ip)
-			if err != nil {
-				continue
-			}
-			clientPrefix := []netip.Prefix{netip.PrefixFrom(clientAddr, clientAddr.BitLen())}
-			for _, nodeID := range parseUintCSV(client.AllowedNodeIDs) {
-				ranges := chosenNetworks(client, nodeRanges[nodeID])
-				if len(ranges) == 0 {
-					continue
-				}
-				rules = append(rules,
-					ForwardRule{Sources: clientPrefix, Destinations: ranges},
-					ForwardRule{Sources: ranges, Destinations: clientPrefix},
-				)
-			}
+			rules = append(rules,
+				ForwardRule{Sources: clientPrefix, Destinations: ranges, Ports: ports},
+				ForwardRule{Sources: ranges, Destinations: clientPrefix, Ports: ports, Reply: true},
+			)
 		}
 	}
 	return specs, rules, nil
@@ -80,21 +78,14 @@ func (m *Manager) buildPeerState(ctx context.Context) ([]PeerSpec, []ForwardRule
 
 func (m *Manager) ClientSourcesForNode(ctx context.Context, nodeID uint) ([]string, error) {
 	out := make([]string, 0)
-	if m.clients == nil {
-		return out, nil
-	}
-	clients, err := m.clients.List(ctx)
+	clients, err := m.usableClients(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, client := range clients {
-		ip := strings.TrimSpace(client.WGTunnelIP)
-		if ip == "" || strings.TrimSpace(client.WGPublicKey) == "" || !client.Enabled {
-			continue
-		}
 		for _, id := range parseUintCSV(client.AllowedNodeIDs) {
 			if id == nodeID {
-				out = append(out, ip)
+				out = append(out, strings.TrimSpace(client.WGTunnelIP))
 				break
 			}
 		}

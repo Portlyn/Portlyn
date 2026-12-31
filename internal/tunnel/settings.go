@@ -30,6 +30,10 @@ type SettingsChange struct {
 	CIDR           *string
 	ServerTunnelIP *string
 	ConfigPath     *string
+	DNSEnabled     *bool
+	DNSResolver    *string
+	// DevicesPerPerson is how many devices people may add themselves, 0 turns it off.
+	DevicesPerPerson *int
 }
 
 // sharedNetwork is meant for providers, some people use it for tunnels.
@@ -66,9 +70,8 @@ func (m *Manager) UpdateSettings(ctx context.Context, change SettingsChange) (*d
 	if err != nil {
 		return nil, err
 	}
-	moved := next.TunnelCIDR != current.TunnelCIDR || next.TunnelServerTunnelIP != current.TunnelServerTunnelIP
 	var addresses addressPlan
-	if moved {
+	if networkMoved(current, &next) {
 		for _, node := range nodes {
 			if err := CheckSubnets(node.AdvertisedSubnets, next.TunnelCIDR); err != nil {
 				return nil, err
@@ -78,8 +81,8 @@ func (m *Manager) UpdateSettings(ctx context.Context, change SettingsChange) (*d
 			return nil, err
 		}
 	}
-	running := m.server != nil && m.server.Started()
-	if next.TunnelEnabled && m.server != nil && !(running && current.TunnelListenPort == next.TunnelListenPort) {
+	state := m.stateLocked()
+	if next.TunnelEnabled && state.attached && !(state.running && current.TunnelListenPort == next.TunnelListenPort) {
 		if err := checkPort(next.TunnelListenPort); err != nil {
 			return nil, err
 		}
@@ -93,13 +96,7 @@ func (m *Manager) UpdateSettings(ctx context.Context, change SettingsChange) (*d
 	if err := m.assignAddresses(ctx, addresses.after); err != nil {
 		return nil, undo(err)
 	}
-	if running && next.TunnelEnabled && (moved || domain.TunnelEndpoint(&next) != domain.TunnelEndpoint(current)) {
-		connected := make([]string, 0, len(nodes))
-		for _, node := range nodes {
-			connected = append(connected, node.WGTunnelIP)
-		}
-		m.tellLocked(ctx, CommandRefresh, connected...)
-	}
+	m.tellMovedLocked(ctx, current, &next, nodes)
 	if err := m.applyLocked(ctx, &next); err != nil {
 		return nil, undo(err)
 	}
@@ -131,6 +128,15 @@ func (change SettingsChange) applyTo(settings *domain.AppSettings) {
 	if change.ConfigPath != nil {
 		settings.TunnelConfigPath = strings.TrimSpace(*change.ConfigPath)
 	}
+	if change.DNSEnabled != nil {
+		settings.TunnelDNSEnabled = *change.DNSEnabled
+	}
+	if change.DNSResolver != nil {
+		settings.TunnelDNSResolver = strings.TrimSpace(*change.DNSResolver)
+	}
+	if change.DevicesPerPerson != nil {
+		settings.DevicesPerPerson = *change.DevicesPerPerson
+	}
 }
 
 func validateSettings(settings *domain.AppSettings) error {
@@ -151,6 +157,16 @@ func validateSettings(settings *domain.AppSettings) error {
 	ip, err := netip.ParseAddr(settings.TunnelServerTunnelIP)
 	if err != nil || !network.Contains(ip) || ip == network.Masked().Addr() || !network.Contains(ip.Next()) {
 		return &SettingError{"tunnel_network_server", "the address of this server must lie in the network of the tunnel"}
+	}
+	if settings.TunnelDNSResolver == "" {
+		return nil
+	}
+	resolver, err := ResolverAddress(settings.TunnelDNSResolver)
+	if err != nil {
+		return err
+	}
+	if resolver.Addr() == ip {
+		return &SettingError{"tunnel_dns_invalid", "the DNS server must not be this server itself"}
 	}
 	return nil
 }
@@ -239,4 +255,20 @@ func (m *Manager) applyLocked(ctx context.Context, settings *domain.AppSettings)
 		return m.startErr
 	}
 	return m.applyPeersLocked(ctx)
+}
+
+// ResolverAddress reads the address of a DNS server, with or without a port.
+func ResolverAddress(value string) (netip.AddrPort, error) {
+	value = strings.TrimSpace(value)
+	address, err := netip.ParseAddrPort(value)
+	if err != nil {
+		var addr netip.Addr
+		if addr, err = netip.ParseAddr(strings.Trim(value, "[]")); err == nil {
+			address = netip.AddrPortFrom(addr, 53)
+		}
+	}
+	if err != nil || address.Port() == 0 || address.Addr().IsUnspecified() || address.Addr().IsMulticast() {
+		return netip.AddrPort{}, &SettingError{"tunnel_dns_invalid", "the DNS server must be an address such as 192.168.1.53"}
+	}
+	return address, nil
 }

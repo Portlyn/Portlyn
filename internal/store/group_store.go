@@ -70,9 +70,23 @@ func (s *GroupStore) ListMembers(ctx context.Context, groupID uint) ([]domain.Us
 	return users, err
 }
 
+// ListEmailsByHand leaves out members that a sign-in provider put into the group.
+func (s *GroupStore) ListEmailsByHand(ctx context.Context, groupID uint) ([]string, error) {
+	var emails []string
+	err := s.db.WithContext(ctx).Table("users").
+		Joins("join group_memberships on group_memberships.user_id = users.id").
+		Where("group_memberships.group_id = ? AND group_memberships.provider_id IS NULL", groupID).
+		Order("users.email").Pluck("users.email", &emails).Error
+	return emails, err
+}
+
 func (s *GroupStore) AddMember(ctx context.Context, groupID, userID uint) error {
 	membership := &domain.GroupMembership{GroupID: groupID, UserID: userID}
-	return s.db.WithContext(ctx).Where(domain.GroupMembership{GroupID: groupID, UserID: userID}).FirstOrCreate(membership).Error
+	db := s.db.WithContext(ctx).Where(domain.GroupMembership{GroupID: groupID, UserID: userID})
+	if err := db.FirstOrCreate(membership).Error; err != nil || membership.ProviderID == nil {
+		return err
+	}
+	return s.db.WithContext(ctx).Model(membership).Update("provider_id", nil).Error
 }
 
 func (s *GroupStore) RemoveMember(ctx context.Context, groupID, userID uint) error {
@@ -89,5 +103,11 @@ func (s *GroupStore) RemoveMember(ctx context.Context, groupID, userID uint) err
 func (s *GroupStore) ListGroupIDsForUser(ctx context.Context, userID uint) ([]uint, error) {
 	var ids []uint
 	err := s.db.WithContext(ctx).Model(&domain.GroupMembership{}).Where("user_id = ?", userID).Pluck("group_id", &ids).Error
+	return ids, err
+}
+
+func (s *GroupStore) ListGroupIDsByHand(ctx context.Context, userID uint) ([]uint, error) {
+	var ids []uint
+	err := s.db.WithContext(ctx).Model(&domain.GroupMembership{}).Where("user_id = ? AND provider_id IS NULL", userID).Pluck("group_id", &ids).Error
 	return ids, err
 }

@@ -78,12 +78,12 @@ func TestExpectedEndIsReadable(t *testing.T) {
 	now := time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC)
 	for end, want := range map[string]string{
 		"2027-01-04T11:30:00Z": "Expected back at 12:30 CET",
-		"2027-01-05T11:30:00Z": "Expected back Tuesday at 12:30 CET",
-		"2027-02-01T11:30:00Z": "Expected back on 1 February at 12:30 CET",
+		"2027-01-05T11:30:00Z": "Expected back on Tuesday at 12:30 CET",
+		"2027-02-01T11:30:00Z": "Expected back on 2027-02-01 at 12:30 CET",
 		"2027-01-04T09:00:00Z": "",
 	} {
 		until, _ := time.Parse(time.RFC3339, end)
-		if got := maintenancePage(Route{Standby: standby{Maintenance: domain.Maintenance{Until: &until, Timezone: "Europe/Berlin"}}}, now).Note; got != want {
+		if got := maintenancePage(Route{Standby: standby{Maintenance: domain.Maintenance{Until: &until, Timezone: "Europe/Berlin"}}}, now).Note.in("en"); got != want {
 			t.Errorf("%s: %q, want %q", end, got, want)
 		}
 	}
@@ -118,7 +118,7 @@ func TestPagesFollowTheSignInPage(t *testing.T) {
 	req := requestFrom("http://app.example.com/", "203.0.113.5:1")
 	source := &lookSource{auth: &auth.Service{}, look: look, until: time.Now().Add(time.Hour)}
 	rec := record(func(w http.ResponseWriter) {
-		writeVisitorPage(w, source.attach(req), http.StatusForbidden, visitorPage{Title: "Closed"})
+		writeVisitorPage(w, source.attach(req), http.StatusForbidden, visitorPage{Title: verbatim("Closed")})
 	})
 	page := rec.Body.String()
 	for _, part := range []string{`src="https://cdn.example.com/logo.svg"`, `alt="Our home"`, "body{background:#ffffff}", "button{background:#00aa55}", "color-scheme:light"} {

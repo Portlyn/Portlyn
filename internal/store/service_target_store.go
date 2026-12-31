@@ -42,10 +42,19 @@ func loadTargetsOf(db *gorm.DB, service *domain.Service) error {
 	return db.Preload("Node").Where("service_id = ?", service.ID).Order("position asc, id asc").Find(&service.Targets).Error
 }
 
-// UpdateWithTargets saves the service and makes its list of targets the only one.
+// UpdateWithTargets saves the service and makes its list of targets the only
+// one. Like Update it leaves out who is let in directly.
 func (s *ServiceStore) UpdateWithTargets(ctx context.Context, item *domain.Service) error {
+	return s.updateWithTargets(ctx, item, "Domain", "ServiceGroups.*", "Node", "AllowedUsers")
+}
+
+func (s *ServiceStore) UpdateWithTargetsAndPeople(ctx context.Context, item *domain.Service) error {
+	return s.updateWithTargets(ctx, item, "Domain", "ServiceGroups.*", "Node")
+}
+
+func (s *ServiceStore) updateWithTargets(ctx context.Context, item *domain.Service, omit ...string) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Omit("Domain", "ServiceGroups.*", "Node").Save(item).Error; err != nil {
+		if err := tx.Omit(omit...).Save(item).Error; err != nil {
 			return err
 		}
 		return saveTargets(tx, item)

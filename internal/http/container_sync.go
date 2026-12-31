@@ -297,7 +297,7 @@ func labelAccess(access string) map[string]any {
 	return map[string]any{
 		"access_mode": mode, "auth_policy": policy, "access_method": domain.AccessMethodSession,
 		"access_method_config": domain.JSONObject{}, "use_group_policy": false,
-		"allowed_roles": domain.JSONStringSlice{}, "allowed_groups": domain.JSONUintSlice{}, "allowed_service_groups": domain.JSONUintSlice{},
+		"allowed_roles": domain.JSONStringSlice{}, "allowed_groups": domain.JSONUintSlice{}, "allowed_service_groups": domain.JSONUintSlice{}, "allowed_users": domain.JSONUintSlice{},
 	}
 }
 
@@ -320,7 +320,7 @@ func (c *containerSync) differences(service *domain.Service, link *domain.Servic
 		columns["name"] = wish.name
 	}
 	access := labelAccess(wish.access)
-	if decides(fixedAccess) && (service.AccessMode != access["access_mode"] || service.AccessMethod != domain.AccessMethodSession || len(service.AccessMethodConfig) > 0 || service.UseGroupPolicy) {
+	if decides(fixedAccess) && (service.AccessMode != access["access_mode"] || service.AccessMethod != domain.AccessMethodSession || len(service.AccessMethodConfig) > 0 || len(service.AllowedUsers) > 0 || service.UseGroupPolicy) {
 		for column, value := range access {
 			columns[column] = value
 		}

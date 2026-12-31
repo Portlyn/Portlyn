@@ -1,5 +1,7 @@
 "use client";
 
+import { ProviderChoice } from "@/components/access/provider-choice";
+import { usePeople } from "@/components/access/use-people";
 import { Choices, Switch, TextField } from "@/components/ui/field";
 import { MultiSelect, Select, TagsField } from "@/components/ui/select";
 import type { TagParseResult } from "@/lib/access-rules";
@@ -13,7 +15,7 @@ function parseMail(raw: string): TagParseResult {
 
 const options: Array<{ value: Who; label: string; hint?: string }> = [
   { value: "account", label: "Everyone with an account" },
-  { value: "members", label: "Only some groups" },
+  { value: "members", label: "Only some people or groups" },
   { value: "email", label: "People with a code by email" },
   { value: "pin", label: "People who know a PIN" },
   { value: "certificate", label: "Devices with a certificate" },
@@ -32,7 +34,8 @@ export function WhoFields({
   errors,
   pinExists,
   inheritLabel,
-  accountOnly
+  accountOnly,
+  inheritLimited
 }: {
   draft: AccessDraft;
   onChange: (next: Partial<AccessDraft>) => void;
@@ -43,8 +46,15 @@ export function WhoFields({
   inheritLabel?: string;
   /** SSH and VNC are never open to people without an account. */
   accountOnly?: boolean;
+  /** The service group only lets some in, so naming more people makes a difference. */
+  inheritLimited?: boolean;
 }) {
   const offered = accountOnly ? options.filter(({ value }) => value === "account" || value === "members") : options;
+  const people = usePeople();
+  const isPerson = (entry: string) => entry.startsWith("user:");
+  const named = draft.members.filter(isPerson);
+  const personOptions = [...people].map(([id, name]) => ({ value: `user:${id}`, label: name }));
+  const nameOf = (value: string) => (isPerson(value) ? `Person ${value.slice(5)}` : value);
   return (
     <>
       <Choices<Who>
@@ -53,22 +63,37 @@ export function WhoFields({
         onChange={(who) => onChange({ who })}
         options={inheritLabel ? [{ value: "inherit", label: inheritLabel }, ...offered] : offered}
       />
+      {draft.who === "inherit" && (inheritLimited || named.length > 0) ? (
+        <MultiSelect
+          label="And these people"
+          placeholder="Nobody else"
+          options={personOptions}
+          nameOf={nameOf}
+          values={named}
+          onChange={(next) => onChange({ members: [...draft.members.filter((entry) => !isPerson(entry)), ...next] })}
+        />
+      ) : null}
       {draft.who === "members" || draft.who === "certificate" ? (
         <MultiSelect
-          label="Groups"
+          label="People and groups"
           placeholder={draft.who === "members" ? "Choose" : "Every certificate"}
           options={[
             { value: "role:admin", label: "Admins" },
             { value: "role:viewer", label: "Viewers" },
-            ...groups.map((group) => ({ value: `group:${group.id}`, label: group.name }))
+            ...groups.map((group) => ({ value: `group:${group.id}`, label: group.name })),
+            ...personOptions
           ]}
+          nameOf={nameOf}
           values={draft.members}
           onChange={(members) => onChange({ members })}
           error={errors.members}
         />
       ) : null}
       {draft.who === "account" || draft.who === "members" ? (
-        <Switch label="Only through single sign-on" checked={draft.sso} onChange={(sso) => onChange({ sso })} />
+        <>
+          <Switch label="Only through single sign-on" checked={draft.sso} onChange={(sso) => onChange({ sso })} />
+          {draft.sso ? <ProviderChoice values={draft.providers} onChange={(providers) => onChange({ providers })} /> : null}
+        </>
       ) : null}
       {draft.who === "email" ? (
         <TagsField

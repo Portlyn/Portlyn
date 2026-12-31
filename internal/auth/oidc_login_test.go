@@ -2,206 +2,388 @@ package auth
 
 import (
 	"context"
-	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
+	"reflect"
+	"strings"
 	"testing"
-	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/golang-jwt/jwt/v5"
-	"golang.org/x/oauth2"
+	"gorm.io/gorm"
 
-	"portlyn/internal/config"
+	"portlyn/internal/access"
+	"portlyn/internal/auth/providertest"
 	"portlyn/internal/domain"
 	"portlyn/internal/store"
 )
 
-// provider signs in everybody as lena and puts the claims of the test into the token.
-type provider struct {
-	service *Service
-	users   *store.UserStore
-	claims  map[string]any
-	nonce   string
+type providerSetup struct {
+	*providertest.Provider
+	service  *Service
+	users    *store.UserStore
+	db       *gorm.DB
+	settings *domain.SignInProvider
 }
 
-func newProvider(t *testing.T, cfg config.OIDCConfig) *provider {
+func setUpProvider(t *testing.T, settings domain.SignInProvider) *providerSetup {
 	t.Helper()
-	service, users := newStoreBackedService(t)
-	p := &provider{service: service, users: users, claims: map[string]any{}}
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
+	service, users, db := newServiceWithDatabase(t)
+	service.fallbackFrontendBaseURL = "https://portlyn.example.com"
+	service.fallbackOIDC.ManageRoles = true
+	p := &providerSetup{Provider: providertest.New(t), service: service, users: users, db: db, settings: &settings}
+	settings.Name, settings.Enabled, settings.IssuerURL = "Home", true, p.URL
+	settings.ClientID, settings.ClientSecret = providertest.ClientID, providertest.ClientSecret
+	if settings.Kind == "" {
+		settings.Kind = domain.ProviderKindOther
 	}
-	const issuer = "https://id.example.com"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		claims := jwt.MapClaims{"iss": issuer, "sub": "lena", "aud": "portlyn", "exp": time.Now().Add(time.Minute).Unix(), "nonce": p.nonce, "email": "lena@example.com", "email_verified": true}
-		for name, value := range p.claims {
-			claims[name] = value
-		}
-		raw, _ := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "opaque", "token_type": "Bearer", "id_token": raw})
-	}))
-	t.Cleanup(server.Close)
-
-	cfg.Enabled, cfg.ClientID, cfg.IssuerURL, cfg.AllowEmailLinking, cfg.ManageRoles = true, "portlyn", issuer, true, true
-	service.fallbackOIDC = cfg
-	current := service.currentOIDCConfig(context.Background())
-	cacheKey, err := json.Marshal(current)
-	if err != nil {
-		t.Fatal(err)
-	}
-	service.oidcCacheKey = string(cacheKey)
-	service.oidcCache = &OIDCAuthenticator{
-		cfg:         current,
-		oauthConfig: oauth2.Config{ClientID: "portlyn", Endpoint: oauth2.Endpoint{AuthURL: issuer + "/auth", TokenURL: server.URL}},
-		verifier:    oidc.NewVerifier(issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, &oidc.Config{ClientID: "portlyn"}),
-		stateSecret: service.oidcStateSecret,
-		httpClient:  server.Client(),
-	}
+	p.save(t)
 	return p
 }
 
-func (p *provider) start(t *testing.T, cookies ...*http.Cookie) (string, *http.Cookie) {
+func (p *providerSetup) save(t *testing.T) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/oidc/start", nil)
-	for _, cookie := range cookies {
-		req.AddCookie(cookie)
-	}
-	rec := httptest.NewRecorder()
-	raw, err := p.service.StartOIDC(rec, req, "/services", true)
-	if err != nil {
+	if err := p.service.signInProviders.Save(context.Background(), p.settings); err != nil {
 		t.Fatal(err)
 	}
-	target, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.nonce = target.Query().Get("nonce")
-	return target.Query().Get("state"), rec.Result().Cookies()[0]
 }
 
-func (p *provider) finish(state string, cookies ...*http.Cookie) (*LoginResult, error) {
+func (p *providerSetup) user(t *testing.T, user domain.User) *domain.User {
+	t.Helper()
+	user.Active = true
+	if user.Role == "" {
+		user.Role = domain.RoleViewer
+	}
+	if user.AuthProvider == "" {
+		user.AuthProvider = domain.AuthProviderLocal
+	}
+	if err := p.users.Create(context.Background(), &user); err != nil {
+		t.Fatal(err)
+	}
+	return &user
+}
+
+func (p *providerSetup) group(t *testing.T, name string) uint {
+	t.Helper()
+	group := &domain.Group{Name: name}
+	if err := p.service.groups.Create(context.Background(), group); err != nil {
+		t.Fatal(err)
+	}
+	return group.ID
+}
+
+type starter func(w http.ResponseWriter, r *http.Request) (string, error)
+
+func (p *providerSetup) signingIn(w http.ResponseWriter, r *http.Request) (string, error) {
+	return p.service.StartSignIn(w, r, p.settings.ID, "/services", true)
+}
+
+func (p *providerSetup) start(t *testing.T, begin starter, cookies ...*http.Cookie) (code, state string, browser *http.Cookie) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	address, err := begin(rec, requestWith(cookies...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, state = p.Visit(t, address)
+	return code, state, rec.Result().Cookies()[0]
+}
+
+func requestWith(cookies ...*http.Cookie) *http.Request {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/oidc/callback", nil)
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
 	}
-	result, _, _, err := p.service.CompleteOIDC(req, "code", state, RequestMetadata{RemoteAddr: "203.0.113.5", UserAgent: "Firefox"}, true)
-	return result, err
+	return req
 }
 
-func (p *provider) signIn(t *testing.T) *LoginResult {
+func (p *providerSetup) finish(code, state string, cookies ...*http.Cookie) (*ProviderAnswer, error) {
+	return p.service.FinishSignIn(requestWith(cookies...), code, state, RequestMetadata{RemoteAddr: "203.0.113.5", UserAgent: "Firefox"}, true)
+}
+
+func (p *providerSetup) signIn(t *testing.T) (*LoginResult, error) {
 	t.Helper()
-	state, cookie := p.start(t)
-	result, err := p.finish(state, cookie)
+	code, state, browser := p.start(t, p.signingIn)
+	answer, err := p.finish(code, state, browser)
+	return answer.Login, err
+}
+
+func (p *providerSetup) mustSignIn(t *testing.T) *LoginResult {
+	t.Helper()
+	result, err := p.signIn(t)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return result
 }
 
+func everybody() domain.SignInProvider {
+	return domain.SignInProvider{Newcomers: domain.NewcomersEverybody, RequireVerifiedEmail: true}
+}
+
 func TestSingleSignOnBelongsToTheBrowserThatStartedIt(t *testing.T) {
-	p := newProvider(t, config.OIDCConfig{})
-	_, victim := p.start(t)
-	state, cookie := p.start(t)
+	p := setUpProvider(t, everybody())
+	_, _, victim := p.start(t, p.signingIn)
+	code, state, cookie := p.start(t, p.signingIn)
 	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode || cookie.Name != "__Host-portlyn_oidc" || cookie.Path != "/" || cookie.Domain != "" {
 		t.Fatalf("unsafe cookie: %+v", cookie)
 	}
-	if _, err := p.finish(state); !errors.Is(err, ErrOIDCStateRejected) {
+	if _, err := p.finish(code, state); !errors.Is(err, ErrOIDCStateRejected) {
 		t.Fatalf("a browser without the cookie: %v", err)
 	}
-	if _, err := p.finish(state, victim); !errors.Is(err, ErrOIDCStateRejected) {
+	if _, err := p.finish(code, state, victim); !errors.Is(err, ErrOIDCStateRejected) {
 		t.Fatalf("a browser with a sign-in of its own: %v", err)
 	}
-	result, err := p.finish(state, cookie)
+	answer, err := p.finish(code, state, cookie)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Session.RemoteAddr != "203.0.113.5" || result.Session.UserAgent != "Firefox" {
-		t.Fatalf("session without address or browser: %+v", result.Session)
+	session := answer.Login.Session
+	if session.RemoteAddr != "203.0.113.5" || session.UserAgent != "Firefox" || session.ProviderID == nil || *session.ProviderID != p.settings.ID {
+		t.Fatalf("incomplete session: %+v", session)
 	}
 }
 
 func TestSingleSignOnWorksInTwoTabs(t *testing.T) {
-	p := newProvider(t, config.OIDCConfig{})
-	first, cookie := p.start(t)
-	nonce := p.nonce
-	second, renewed := p.start(t, cookie)
-	if _, err := p.finish(second, renewed); err != nil {
+	p := setUpProvider(t, everybody())
+	_, first, cookie := p.start(t, p.signingIn)
+	code, second, renewed := p.start(t, p.signingIn, cookie)
+	if cookie.Value != renewed.Value {
+		t.Fatal("the second tab took the sign-in away from the first one")
+	}
+	if _, err := parseState(first, renewed.Value, p.service.oidcStateSecret); err != nil {
 		t.Fatal(err)
 	}
-	p.nonce = nonce
-	if _, err := p.finish(first, renewed); err != nil {
+	if _, err := p.finish(code, second, renewed); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestSingleSignOnAndAdminRights(t *testing.T) {
-	ctx := context.Background()
-	mapping := config.OIDCConfig{AdminRoleClaimPath: "groups", AdminRoleValue: "admins"}
+func TestWhoGetsAnAccount(t *testing.T) {
 	cases := map[string]struct {
-		cfg        config.OIDCConfig
-		role       string
-		groups     []string
-		otherAdmin bool
-		want       string
+		settings domain.SignInProvider
+		claims   map[string]any
+		want     error
 	}{
-		"no mapping keeps an admin":                {cfg: config.OIDCConfig{AdminRoleClaimPath: "groups"}, role: domain.RoleAdmin, otherAdmin: true, want: domain.RoleAdmin},
-		"mapping takes the rights away":            {cfg: mapping, role: domain.RoleAdmin, otherAdmin: true, want: domain.RoleViewer},
-		"mapping keeps the last admin":             {cfg: mapping, role: domain.RoleAdmin, want: domain.RoleAdmin},
-		"mapping gives rights":                     {cfg: mapping, role: domain.RoleViewer, groups: []string{"admins"}, want: domain.RoleAdmin},
-		"no mapping never gives rights":            {cfg: config.OIDCConfig{AdminRoleClaimPath: "groups"}, role: domain.RoleViewer, groups: []string{"", "admins"}, want: domain.RoleViewer},
-		"mapping keeps an admin who still matches": {cfg: mapping, role: domain.RoleAdmin, groups: []string{"admins"}, want: domain.RoleAdmin},
+		"nobody":               {settings: domain.SignInProvider{Newcomers: domain.NewcomersNobody}, want: ErrOIDCNoAccount},
+		"unknown rule":         {settings: domain.SignInProvider{}, want: ErrOIDCNoAccount},
+		"everybody":            {settings: everybody()},
+		"own domain":           {settings: domain.SignInProvider{Newcomers: domain.NewcomersDomains, EmailDomains: domain.JSONStringSlice{"example.com"}}},
+		"other domain":         {settings: domain.SignInProvider{Newcomers: domain.NewcomersDomains, EmailDomains: domain.JSONStringSlice{"example.org"}}, want: ErrOIDCEmailBlocked},
+		"domain without email": {settings: domain.SignInProvider{Newcomers: domain.NewcomersDomains, EmailDomains: domain.JSONStringSlice{"example.com"}}, claims: map[string]any{"email": ""}, want: ErrOIDCEmailBlocked},
+		"no email":             {settings: domain.SignInProvider{Newcomers: domain.NewcomersEverybody}, claims: map[string]any{"email": ""}, want: ErrOIDCNoEmail},
+		"not verified":         {settings: everybody(), claims: map[string]any{"email_verified": false}, want: ErrOIDCEmailUnverified},
+		"verified as a text":   {settings: everybody(), claims: map[string]any{"email_verified": "true"}},
+		"waits":                {settings: domain.SignInProvider{Newcomers: domain.NewcomersEverybody, ApproveNewcomers: true}, want: ErrAwaitingApproval},
 	}
 	for name, tt := range cases {
 		t.Run(name, func(t *testing.T) {
-			p := newProvider(t, tt.cfg)
-			p.claims["groups"] = tt.groups
-			lena := &domain.User{Email: "lena@example.com", PasswordHash: "x", Role: tt.role, Active: true, AuthProvider: domain.AuthProviderLocal}
-			if err := p.users.Create(ctx, lena); err != nil {
-				t.Fatal(err)
+			p := setUpProvider(t, tt.settings)
+			for claim, value := range tt.claims {
+				p.Claims[claim] = value
 			}
-			if tt.otherAdmin {
-				if err := p.users.Create(ctx, &domain.User{Email: "root@example.com", Role: domain.RoleAdmin, Active: true, AuthProvider: domain.AuthProviderLocal}); err != nil {
-					t.Fatal(err)
-				}
+			if _, err := p.signIn(t); !errors.Is(err, tt.want) {
+				t.Fatalf("got %v, want %v", err, tt.want)
 			}
-			// The first sign-in links the account by email, the second one finds it by its subject.
-			for _, step := range []string{"first", "second"} {
-				p.signIn(t)
-				stored, err := p.users.GetByID(ctx, lena.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if stored.Role != tt.want || stored.AuthProvider != domain.AuthProviderOIDC {
-					t.Fatalf("%s sign-in: role %s, provider %s", step, stored.Role, stored.AuthProvider)
+			user, err := p.users.GetByEmail(context.Background(), "lena@example.com")
+			switch {
+			case tt.want == nil && (err != nil || !user.Active || user.AwaitingApproval || user.Role != domain.RoleViewer):
+				t.Fatalf("account %+v, %v", user, err)
+			case errors.Is(tt.want, ErrAwaitingApproval) && (err != nil || user.Active || !user.AwaitingApproval):
+				t.Fatalf("account that waits: %+v, %v", user, err)
+			case tt.want != nil && !errors.Is(tt.want, ErrAwaitingApproval) && err == nil:
+				t.Fatalf("refused, but there is an account: %+v", user)
+			}
+			if errors.Is(tt.want, ErrAwaitingApproval) {
+				if _, err := p.signIn(t); !errors.Is(err, ErrAwaitingApproval) {
+					t.Fatalf("second try: %v", err)
 				}
 			}
 		})
 	}
 }
 
-func TestRightsTakenAwayBySingleSignOnEndAtOnce(t *testing.T) {
+func TestExistingAccountsAreOnlyTakenOverWhenAllowed(t *testing.T) {
 	ctx := context.Background()
-	p := newProvider(t, config.OIDCConfig{AdminRoleClaimPath: "groups", AdminRoleValue: "admins"})
-	p.service.cacheTTL = time.Minute
-	if err := p.users.Create(ctx, &domain.User{Email: "root@example.com", Role: domain.RoleAdmin, Active: true, AuthProvider: domain.AuthProviderLocal}); err != nil {
+	for name, tt := range map[string]struct {
+		link, verified bool
+		want           error
+	}{
+		"allowed":      {link: true, verified: true},
+		"not allowed":  {verified: true, want: ErrOIDCLinkDenied},
+		"not verified": {link: true, want: ErrOIDCLinkDenied},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := setUpProvider(t, domain.SignInProvider{Newcomers: domain.NewcomersEverybody, LinkByEmail: tt.link})
+			p.Claims["email_verified"] = tt.verified
+			lena := p.user(t, domain.User{Email: "lena@example.com", PasswordHash: "x", DisplayName: "Mum"})
+			if _, err := p.signIn(t); !errors.Is(err, tt.want) {
+				t.Fatalf("got %v, want %v", err, tt.want)
+			}
+			if tt.want != nil {
+				return
+			}
+			p.Claims["email"] = "new@example.com"
+			result := p.mustSignIn(t)
+			stored, err := p.users.GetByID(ctx, lena.ID)
+			if err != nil || result.User.ID != lena.ID || stored.Email != "lena@example.com" || stored.DisplayName != "Mum" || stored.PasswordHash != "x" {
+				t.Fatalf("the account changed: %+v, %v", stored, err)
+			}
+			// Somebody else gets the address at the provider.
+			p.Claims["sub"], p.Claims["email"] = "stranger", "lena@example.com"
+			if _, err := p.signIn(t); !errors.Is(err, ErrOIDCLinkDenied) {
+				t.Fatalf("a second person came into the account: %v", err)
+			}
+		})
+	}
+}
+
+func TestTheListOfDomainsAlsoKeepsKnownPeopleOut(t *testing.T) {
+	ctx := context.Background()
+	p := setUpProvider(t, domain.SignInProvider{Newcomers: domain.NewcomersEverybody, LinkByEmail: true})
+	made := p.mustSignIn(t).User
+	p.settings.Newcomers, p.settings.EmailDomains = domain.NewcomersDomains, domain.JSONStringSlice{"example.org"}
+	p.save(t)
+	if _, err := p.signIn(t); !errors.Is(err, ErrOIDCEmailBlocked) {
+		t.Fatalf("an account that the provider made: %v", err)
+	}
+	p.Claims["email"] = ""
+	if _, err := p.signIn(t); !errors.Is(err, ErrOIDCEmailBlocked) {
+		t.Fatalf("without an address: %v", err)
+	}
+
+	max := p.user(t, domain.User{Email: "max@example.com", PasswordHash: "x"})
+	p.Claims["sub"], p.Claims["email"] = "max", "max@example.com"
+	if _, err := p.signIn(t); !errors.Is(err, ErrOIDCEmailBlocked) {
+		t.Fatalf("an account with the same address: %v", err)
+	}
+	if err := p.service.signInProviders.Connect(ctx, &domain.UserIdentity{UserID: max.ID, ProviderID: p.settings.ID, Subject: "max"}); err != nil {
 		t.Fatal(err)
 	}
-	p.claims["groups"] = []string{"admins"}
-	laptop := p.signIn(t)
-	if user, _, _, err := p.service.AuthenticateAccessToken(ctx, laptop.Token); err != nil || user.Role != domain.RoleAdmin {
-		t.Fatalf("not an admin before: %v %v", user, err)
+	if got := p.mustSignIn(t).User.ID; got != max.ID || got == made.ID {
+		t.Fatalf("the owner connected account %d, but got %d", max.ID, got)
 	}
-	p.claims["groups"] = []string{}
-	p.signIn(t)
-	if user, _, _, err := p.service.AuthenticateAccessToken(ctx, laptop.Token); err != nil || user.Role != domain.RoleViewer {
-		t.Fatalf("the other browser keeps the rights: %v %v", user, err)
+}
+
+func TestAccountsFromAProviderFollowIt(t *testing.T) {
+	p := setUpProvider(t, everybody())
+	id := p.mustSignIn(t).User.ID
+	p.user(t, domain.User{Email: "taken@example.com"})
+	for _, step := range []struct{ email, want string }{{"new@example.com", "new@example.com"}, {"taken@example.com", "new@example.com"}, {"", "new@example.com"}} {
+		p.Claims["email"], p.Claims["name"] = step.email, "Lena M."
+		p.mustSignIn(t)
+		stored, err := p.users.GetByID(context.Background(), id)
+		if err != nil || stored.Email != step.want || stored.DisplayName != "Lena M." {
+			t.Fatalf("after %q: %+v, %v", step.email, stored, err)
+		}
+	}
+}
+
+func TestSingleSignOnAndAdminRights(t *testing.T) {
+	ctx := context.Background()
+	admins := domain.JSONStringSlice{"admins"}
+	cases := map[string]struct {
+		values     domain.JSONStringSlice
+		role       string
+		groups     []string
+		otherAdmin bool
+		want       string
+	}{
+		"no mapping keeps an admin":                {role: domain.RoleAdmin, otherAdmin: true, want: domain.RoleAdmin},
+		"mapping takes the rights away":            {values: admins, role: domain.RoleAdmin, otherAdmin: true, want: domain.RoleViewer},
+		"mapping keeps the last admin":             {values: admins, role: domain.RoleAdmin, want: domain.RoleAdmin},
+		"mapping gives rights":                     {values: admins, role: domain.RoleViewer, groups: []string{"admins"}, want: domain.RoleAdmin},
+		"no mapping never gives rights":            {role: domain.RoleViewer, groups: []string{"", "admins"}, want: domain.RoleViewer},
+		"mapping keeps an admin who still matches": {values: admins, role: domain.RoleAdmin, groups: []string{"admins"}, want: domain.RoleAdmin},
+	}
+	for name, tt := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := setUpProvider(t, domain.SignInProvider{LinkByEmail: true, GroupsClaim: "groups", AdminValues: tt.values})
+			p.Claims["groups"] = tt.groups
+			lena := p.user(t, domain.User{Email: "lena@example.com", PasswordHash: "x", Role: tt.role})
+			if tt.otherAdmin {
+				p.user(t, domain.User{Email: "root@example.com", Role: domain.RoleAdmin})
+			}
+			// The first sign-in connects the account by email, the second one finds it by its subject.
+			for _, step := range []string{"first", "second"} {
+				p.mustSignIn(t)
+				stored, err := p.users.GetByID(ctx, lena.ID)
+				if err != nil || stored.Role != tt.want {
+					t.Fatalf("%s sign-in: %+v, %v", step, stored, err)
+				}
+			}
+		})
+	}
+}
+
+func TestGroupsFromAProviderLeaveOthersAlone(t *testing.T) {
+	ctx := context.Background()
+	p := setUpProvider(t, domain.SignInProvider{LinkByEmail: true, GroupsClaim: "groups"})
+	family, friends, byHand := p.group(t, "Family"), p.group(t, "Friends"), p.group(t, "By hand")
+	p.settings.GroupMappings = domain.GroupMappingList{
+		{GroupID: family, Values: domain.JSONStringSlice{"fam", "family"}}, {GroupID: friends, Values: domain.JSONStringSlice{"friends"}},
+		{GroupID: byHand, Values: domain.JSONStringSlice{"family"}}, {GroupID: 999, Values: domain.JSONStringSlice{"family"}},
+	}
+	p.save(t)
+	lena := p.user(t, domain.User{Email: "lena@example.com"})
+	if err := p.service.groups.AddMember(ctx, byHand, lena.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		claim any
+		want  []uint
+	}{
+		{[]string{"family", "friends"}, []uint{family, friends, byHand}},
+		{[]string{"friends"}, []uint{friends, byHand}},
+		{nil, []uint{byHand}},
+	} {
+		p.Claims["groups"] = step.claim
+		p.mustSignIn(t)
+		got, err := p.service.groups.ListGroupIDsForUser(ctx, lena.ID)
+		if err != nil || !reflect.DeepEqual(sorted(got), step.want) {
+			t.Fatalf("claim %v: groups %v, want %v, %v", step.claim, got, step.want, err)
+		}
+	}
+	if !strings.Contains(p.Scopes, "groups") {
+		t.Fatalf("the groups were not asked for: %s", p.Scopes)
+	}
+}
+
+func TestSecondFactorRemembersTheProvider(t *testing.T) {
+	ctx := context.Background()
+	p := setUpProvider(t, everybody())
+	id := p.mustSignIn(t).User.ID
+	setup, err := p.service.BeginTOTPSetup(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.service.EnableTOTP(ctx, id, generateTOTP(setup.Secret, testNow())); err != nil {
+		t.Fatal(err)
+	}
+	result := p.mustSignIn(t)
+	if !result.MFARequired {
+		t.Fatal("the second factor was skipped")
+	}
+	result, err = p.service.CompleteMFA(ctx, result.MFAToken, setup.RecoveryCodes[0], RequestMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := domain.JSONObject{"provider_ids": []any{float64(p.settings.ID)}}
+	accepted := func(session *domain.Session, config domain.JSONObject) bool {
+		terms := access.Given(domain.Service{}, domain.AccessPolicy{}, domain.AccessMethodOIDCOnly, config)
+		return terms.Decide(access.Proofs{Account: func() (access.Person, bool) {
+			return access.Person{User: result.User, Providers: access.ProvidersOf(session)}, true
+		}}).Allowed()
+	}
+	if !accepted(result.Session, config) {
+		t.Fatal("a session with a second factor does not count as single sign-on")
+	}
+	if accepted(result.Session, domain.JSONObject{"provider_ids": []any{float64(p.settings.ID + 1)}}) {
+		t.Fatal("a service that wants another provider let the session in")
+	}
+	if accepted(&domain.Session{}, nil) {
+		t.Fatal("a session that began with a password counts as single sign-on")
+	}
+	if accepted(nil, nil) {
+		t.Fatal("an API token counts as single sign-on")
 	}
 }
