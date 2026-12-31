@@ -17,6 +17,9 @@ type networkSettingsResponse struct {
 	CrowdSecActive        bool   `json:"crowdsec_active"`
 	CrowdSecIPDecisions   int    `json:"crowdsec_ip_decisions"`
 	CrowdSecRangeRules    int    `json:"crowdsec_range_decisions"`
+
+	CrowdSecLastSync *time.Time `json:"crowdsec_last_sync,omitempty"`
+	CrowdSecError    string     `json:"crowdsec_error,omitempty"`
 }
 
 type updateNetworkSettingsRequest struct {
@@ -47,6 +50,11 @@ func (s *Server) networkSettingsPayload() (networkSettingsResponse, error) {
 		ips, ranges := s.crowdsec.Stats()
 		resp.CrowdSecIPDecisions = ips
 		resp.CrowdSecRangeRules = ranges
+		last, problem := s.crowdsec.LastSync()
+		if !last.IsZero() {
+			resp.CrowdSecLastSync = &last
+		}
+		resp.CrowdSecError = problem
 	}
 	return resp, nil
 }
@@ -134,7 +142,7 @@ func (s *Server) applyNetworkSecurity(geoipPath string, crowdsecEnabled bool, cr
 		}
 	}
 	if s.crowdsec != nil {
-		s.crowdsec.Stop()
+		s.crowdsec.Disable()
 		if crowdsecEnabled && strings.TrimSpace(crowdsecURL) != "" && strings.TrimSpace(crowdsecKey) != "" {
 			interval := time.Duration(pollSeconds) * time.Second
 			s.crowdsec.Configure(crowdsecURL, crowdsecKey, interval)

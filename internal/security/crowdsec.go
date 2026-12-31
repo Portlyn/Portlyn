@@ -24,13 +24,13 @@ type CrowdSec struct {
 	apiKey     string
 	httpClient *http.Client
 	interval   time.Duration
-	startup    bool
 	logger     *slog.Logger
 	version    string
 	startedAt  time.Time
 
 	syncMu      sync.RWMutex
 	lastSuccess time.Time
+	lastError   string
 	synced      bool
 
 	decisionsMu     sync.RWMutex
@@ -119,6 +119,27 @@ func (c *CrowdSec) Configure(apiURL, apiKey string, interval time.Duration) {
 	}
 }
 
+// Disable stops the updates and forgets everything, so nobody stays blocked.
+func (c *CrowdSec) Disable() {
+	c.Stop()
+	c.mu.Lock()
+	c.apiURL, c.apiKey = "", ""
+	c.mu.Unlock()
+	c.syncMu.Lock()
+	c.lastSuccess, c.lastError, c.synced = time.Time{}, "", false
+	c.syncMu.Unlock()
+	c.decisionsMu.Lock()
+	c.ipDecisions, c.prefixDecisions = make(map[string]decisionEntry), nil
+	c.decisionsMu.Unlock()
+}
+
+// LastSync returns when decisions last arrived and what went wrong since.
+func (c *CrowdSec) LastSync() (time.Time, string) {
+	c.syncMu.RLock()
+	defer c.syncMu.RUnlock()
+	return c.lastSuccess, c.lastError
+}
+
 func (c *CrowdSec) Enabled() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -137,7 +158,6 @@ func (c *CrowdSec) Start(ctx context.Context) {
 	}
 	innerCtx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
-	c.startup = true
 	c.startedAt = time.Now().UTC()
 	c.mu.Unlock()
 
@@ -159,9 +179,11 @@ func (c *CrowdSec) Stop() {
 
 func (c *CrowdSec) loop(ctx context.Context) {
 	defer c.wg.Done()
+	// Until the full list has arrived once, changes alone would leave gaps.
+	complete := true
 	if err := c.fetchOnce(ctx, true); err != nil {
+		complete = false
 		c.mu.Lock()
-		c.startup = false
 		logger := c.logger
 		c.mu.Unlock()
 		if logger != nil {
@@ -175,7 +197,9 @@ func (c *CrowdSec) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := c.fetchOnce(ctx, false); err != nil {
+			err := c.fetchOnce(ctx, !complete)
+			complete = complete || err == nil
+			if err != nil {
 				c.mu.RLock()
 				logger := c.logger
 				c.mu.RUnlock()
@@ -188,6 +212,21 @@ func (c *CrowdSec) loop(ctx context.Context) {
 }
 
 func (c *CrowdSec) fetchOnce(ctx context.Context, startup bool) error {
+	err := c.fetch(ctx, startup)
+	if ctx.Err() != nil {
+		return err
+	}
+	c.syncMu.Lock()
+	defer c.syncMu.Unlock()
+	if err != nil {
+		c.lastError = err.Error()
+		return err
+	}
+	c.lastSuccess, c.lastError, c.synced = time.Now().UTC(), "", true
+	return nil
+}
+
+func (c *CrowdSec) fetch(ctx context.Context, startup bool) error {
 	c.mu.RLock()
 	apiURL := c.apiURL
 	apiKey := c.apiKey
@@ -210,6 +249,9 @@ func (c *CrowdSec) fetchOnce(ctx context.Context, startup bool) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized {
+		return errors.New("the bouncer key is not accepted")
+	}
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("crowdsec: status %d", resp.StatusCode)
 	}
@@ -217,11 +259,12 @@ func (c *CrowdSec) fetchOnce(ctx context.Context, startup bool) error {
 	if err := json.NewDecoder(resp.Body).Decode(&stream); err != nil {
 		return err
 	}
+	if startup {
+		c.decisionsMu.Lock()
+		c.ipDecisions, c.prefixDecisions = make(map[string]decisionEntry), nil
+		c.decisionsMu.Unlock()
+	}
 	c.apply(stream)
-	c.syncMu.Lock()
-	c.lastSuccess = time.Now().UTC()
-	c.synced = true
-	c.syncMu.Unlock()
 	return nil
 }
 

@@ -5,6 +5,7 @@ import { type SettingsForm, wholeNumber } from "@/components/settings/use-settin
 import { PasswordField, Switch, TextField } from "@/components/ui/field";
 import { Facts, Panel, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
+import { formatRelative } from "@/lib/format";
 
 export interface NetworkSettings {
   geoip_db_path: string;
@@ -16,6 +17,8 @@ export interface NetworkSettings {
   crowdsec_active: boolean;
   crowdsec_ip_decisions: number;
   crowdsec_range_decisions: number;
+  crowdsec_last_sync?: string;
+  crowdsec_error?: string;
 }
 
 export function toNetworkForm(settings: NetworkSettings) {
@@ -29,10 +32,10 @@ export function toNetworkForm(settings: NetworkSettings) {
 }
 
 function CrowdsecState({ settings }: { settings: NetworkSettings }) {
-  if (settings.crowdsec_active) {
-    return `Blocks ${settings.crowdsec_ip_decisions} addresses and ${settings.crowdsec_range_decisions} networks`;
-  }
-  return settings.crowdsec_enabled ? <Status tone="warn">On, but not connected</Status> : "Off";
+  if (!settings.crowdsec_enabled) return "Off";
+  if (settings.crowdsec_error) return <Status tone="bad">{`Not connected, ${settings.crowdsec_error}`}</Status>;
+  if (!settings.crowdsec_last_sync) return <Status tone="wait">Connecting</Status>;
+  return `Blocks ${settings.crowdsec_ip_decisions} addresses and ${settings.crowdsec_range_decisions} networks, updated ${formatRelative(settings.crowdsec_last_sync)}`;
 }
 
 export function NetworkArea({
