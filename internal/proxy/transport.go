@@ -183,10 +183,11 @@ func (m *Manager) sentPortlynCredential(r *http.Request) bool {
 	return slices.ContainsFunc(r.Header.Values("Authorization"), m.isPortlynAuthorization)
 }
 
-// isPortlynAuthorization also holds for expired tokens and odd spellings of the scheme.
+// isPortlynAuthorization also holds for expired tokens, odd spellings of the
+// scheme and several credentials that were joined into one header.
 func (m *Manager) isPortlynAuthorization(value string) bool {
-	parts := strings.Fields(value)
-	return m.auth != nil && len(parts) > 0 && m.auth.IsPortlynCredential(parts[len(parts)-1])
+	parts := strings.FieldsFunc(value, func(c rune) bool { return strings.ContainsRune(" \t,;=\"", c) })
+	return m.auth != nil && slices.ContainsFunc(parts, m.auth.IsPortlynCredential)
 }
 
 func stripPortlynCookies(headers http.Header) {
