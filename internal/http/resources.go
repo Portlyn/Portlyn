@@ -96,6 +96,9 @@ func (s *Server) certInfoForService(ctx context.Context, item domain.Service) ac
 
 func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service) serviceHealthInfo {
 	checkedAt := time.Now().UTC()
+	if !item.Enabled {
+		return serviceHealthInfo{Status: "paused", Reason: "paused", CheckedAt: checkedAt}
+	}
 	if item.LastDeployedAt == nil {
 		return serviceHealthInfo{Status: "pending", Reason: "not_deployed", CheckedAt: checkedAt}
 	}
@@ -288,7 +291,7 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
-	if err := validateAccessRules(item.AccessRules); err != nil {
+	if err := validateServiceSettings(*item); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
@@ -462,10 +465,6 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 	if req.AccessRules != nil {
 		item.AccessRules = toAccessRules(*req.AccessRules)
-		if err := validateAccessRules(item.AccessRules); err != nil {
-			writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
-			return
-		}
 	}
 	if req.LoginHosts != nil {
 		hosts, err := domain.NormalizeLoginHosts(*req.LoginHosts)
@@ -486,6 +485,10 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 			return
 		}
 		item.NodeID = nodeID
+	}
+	if err := validateServiceSettings(*item); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
 	}
 
 	if err := s.services.Update(r.Context(), item); err != nil {
@@ -688,6 +691,14 @@ func toAccessRules(values []accessRuleRequest) domain.AccessRuleList {
 		})
 	}
 	return out
+}
+
+// validateServiceSettings refuses what would leave the service unreachable.
+func validateServiceSettings(item domain.Service) error {
+	if err := validateAccessRules(item.AccessRules); err != nil {
+		return err
+	}
+	return proxy.ValidateService(item)
 }
 
 func validateAccessRules(rules domain.AccessRuleList) error {

@@ -88,7 +88,8 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 		s.explainLogin(r.Context(), e, item, rule, strings.TrimSpace(req.UserEmail))
 	}
 	if len(item.AccessWindows) > 0 {
-		e.check("access_window", "deny_access_window", windowMatchesAt(item.AccessWindows, at),
+		open, _ := proxy.AccessWindowsOpen(item.AccessWindows, at)
+		e.check("access_window", "deny_access_window", open,
 			"Current time falls inside an access window.", "No access window matches the requested time.")
 	}
 

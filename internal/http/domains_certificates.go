@@ -3,6 +3,7 @@ package http
 import (
 	stdhttp "net/http"
 	"portlyn/internal/domain"
+	"portlyn/internal/proxy"
 	"portlyn/internal/store"
 	"strconv"
 	"strings"
@@ -30,6 +31,10 @@ func (s *Server) handleCreateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		Notes:       req.Notes,
 		IPAllowlist: normalizeStringList(req.IPAllowlist),
 		IPBlocklist: normalizeStringList(req.IPBlocklist),
+	}
+	if err := proxy.ValidateService(domain.Service{IPAllowlist: item.IPAllowlist, IPBlocklist: item.IPBlocklist}); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
 	}
 	if err := s.domains.Create(r.Context(), item); err != nil {
 		s.internalError(w, err)
@@ -92,6 +97,10 @@ func (s *Server) handleUpdateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		item.IPBlocklist = normalizeStringList(*req.IPBlocklist)
 	}
 
+	if err := proxy.ValidateService(domain.Service{IPAllowlist: item.IPAllowlist, IPBlocklist: item.IPBlocklist}); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
 	if err := s.domains.Update(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return

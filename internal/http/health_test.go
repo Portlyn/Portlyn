@@ -154,6 +154,7 @@ func TestEvaluateServiceHealthReturnsPendingWhenServiceNotDeployed(t *testing.T)
 
 	health := server.evaluateServiceHealth(context.Background(), domain.Service{
 		Name:      "Genusswerk",
+		Enabled:   true,
 		TargetURL: "http://host.docker.internal:333",
 	})
 
@@ -165,12 +166,21 @@ func TestEvaluateServiceHealthReturnsPendingWhenServiceNotDeployed(t *testing.T)
 	}
 }
 
+func TestAPausedServiceIsNotAProblem(t *testing.T) {
+	now := time.Now()
+	health := (&Server{}).evaluateServiceHealth(context.Background(), domain.Service{Name: "off", TargetURL: "http://127.0.0.1:333", LastDeployedAt: &now})
+	if health.Status != "paused" || health.Error != "" {
+		t.Fatalf("%+v", health)
+	}
+}
+
 func TestEvaluateServiceHealthReturnsUnhealthyWhenTargetIsDown(t *testing.T) {
 	server := &Server{}
 	now := time.Now()
 
 	health := server.evaluateServiceHealth(context.Background(), domain.Service{
 		Name:           "Genusswerk",
+		Enabled:        true,
 		TargetURL:      "http://127.0.0.1:333",
 		LastDeployedAt: &now,
 	})

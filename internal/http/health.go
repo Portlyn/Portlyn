@@ -43,7 +43,6 @@ type HealthEnvelope struct {
 	ProxyTLS  string            `json:"proxy_tls"`
 	Livez     StatusCondition   `json:"livez"`
 	Readyz    []StatusCondition `json:"readyz"`
-	Services  []StatusCondition `json:"services,omitempty"`
 	Cluster   []StatusCondition `json:"cluster,omitempty"`
 	Summary   map[string]int    `json:"summary"`
 	Warnings  []string          `json:"warnings,omitempty"`
@@ -229,20 +228,21 @@ func (s *Server) writeHealth(w http.ResponseWriter, r *http.Request, kind string
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
+	// Both addresses are open to everyone and decide whether a load balancer
+	// keeps this hub. The apps behind it have no place in either.
 	ready := s.evaluateReadiness(ctx)
-	services := s.evaluateServiceStatus(ctx)
-	cluster := append(s.evaluateClusterStatus(ctx), s.evaluateForwarderStatus()...)
-	summary := summarizeConditions(append(append([]StatusCondition{}, ready...), append(services, cluster...)...))
+	var cluster []StatusCondition
+	if kind == "health" {
+		cluster = append(s.evaluateClusterStatus(ctx), s.evaluateForwarderStatus()...)
+	}
+	summary := summarizeConditions(append(append([]StatusCondition{}, ready...), cluster...))
 	status := overallHealthLevel(summary)
 	statusCode := http.StatusOK
-	if kind == "readiness" && summary[HealthLevelError] > 0 {
-		statusCode = http.StatusServiceUnavailable
-	}
-	if kind == "health" && summary[HealthLevelError] > 0 {
+	if summarizeConditions(ready)[HealthLevelError] > 0 {
 		statusCode = http.StatusServiceUnavailable
 	}
 
-	for _, condition := range append(append(append([]StatusCondition{}, ready...), services...), cluster...) {
+	for _, condition := range append(append([]StatusCondition{}, ready...), cluster...) {
 		if s.metrics != nil {
 			s.metrics.SetHealthState(condition.Scope, condition.Name, condition.Level)
 		}
@@ -265,7 +265,6 @@ func (s *Server) writeHealth(w http.ResponseWriter, r *http.Request, kind string
 			CheckedAt: time.Now().UTC(),
 		},
 		Readyz:    ready,
-		Services:  services,
 		Cluster:   cluster,
 		Summary:   summary,
 		RequestID: requestIDFromRequest(r),
@@ -338,6 +337,8 @@ func (s *Server) evaluateServiceStatus(ctx context.Context) []StatusCondition {
 		health := healthByID[item.ID]
 		level := HealthLevelOK
 		switch health.Status {
+		case "paused":
+			continue
 		case "pending", "degraded":
 			level = HealthLevelWarn
 		case "unhealthy":
