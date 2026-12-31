@@ -1,11 +1,11 @@
 package http
 
 import (
+	"context"
 	"errors"
 	stdhttp "net/http"
 
 	"portlyn/internal/auth"
-	"portlyn/internal/store"
 )
 
 func (s *Server) handleRequestOTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -14,7 +14,7 @@ func (s *Server) handleRequestOTP(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 
-	result, err := s.auth.RequestOTP(r.Context(), req.Email, s.requestMeta(r))
+	result, deliver, err := s.auth.RequestOTP(r.Context(), req.Email, s.requestMeta(r))
 	if err != nil {
 		_ = s.audit.LogRequest(r.Context(), r, nil, "otp_request_failed", "auth", nil, map[string]any{"email": req.Email})
 		switch {
@@ -22,18 +22,32 @@ func (s *Server) handleRequestOTP(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 			writeError(w, stdhttp.StatusNotFound, "otp_disabled", "otp login is disabled")
 		case errors.Is(err, auth.ErrSMTPNotConfigured):
 			writeError(w, stdhttp.StatusConflict, "smtp_not_configured", "smtp is not configured for otp delivery")
-		case errors.Is(err, auth.ErrSMTPDeliveryFailed):
-			writeError(w, stdhttp.StatusBadGateway, "smtp_delivery_failed", "otp email could not be delivered")
-		case errors.Is(err, store.ErrNotFound), errors.Is(err, auth.ErrInactiveUser), errors.Is(err, auth.ErrRateLimited):
-			writeJSON(w, stdhttp.StatusOK, map[string]any{"message": "if the account exists, a code has been issued"})
 		default:
 			s.internalError(w, err)
 		}
 		return
 	}
-
-	_ = s.audit.LogRequest(r.Context(), r, nil, "otp_requested", "auth", nil, map[string]any{"email": req.Email, "expires_at": result.ExpiresAt})
+	if deliver == nil {
+		_ = s.audit.LogRequest(r.Context(), r, nil, "otp_request_failed", "auth", nil, map[string]any{"email": req.Email, "reason": "unknown, inactive or limited"})
+	} else {
+		_ = s.audit.LogRequest(r.Context(), r, nil, "otp_requested", "auth", nil, map[string]any{"email": req.Email, "expires_at": result.ExpiresAt})
+		s.deliverCode(r, deliver, "otp_request_failed", "auth", nil, map[string]any{"email": req.Email})
+	}
 	writeJSON(w, stdhttp.StatusOK, result)
+}
+
+// deliverCode does not wait, neither the time nor a failure may show up in the answer.
+func (s *Server) deliverCode(r *stdhttp.Request, deliver auth.CodeDelivery, action, resourceType string, resourceID *uint, details map[string]any) {
+	ctx := context.WithoutCancel(r.Context())
+	go func() {
+		err := deliver(ctx)
+		if err == nil {
+			return
+		}
+		s.logger.Error("code could not be sent", "error", err)
+		details["reason"] = "email could not be sent"
+		_ = s.audit.LogRequest(ctx, r, nil, action, resourceType, resourceID, details)
+	}()
 }
 
 func (s *Server) handleVerifyOTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -98,6 +112,8 @@ func (s *Server) handleOIDCCallback(w stdhttp.ResponseWriter, r *stdhttp.Request
 		switch {
 		case errors.Is(err, auth.ErrOIDCDisabled):
 			writeError(w, stdhttp.StatusNotFound, "oidc_disabled", "sso is disabled")
+		case errors.Is(err, auth.ErrOIDCStateRejected):
+			writeError(w, stdhttp.StatusUnauthorized, "oidc_state_rejected", "this sign-in took too long or was started in another browser, start it again")
 		case errors.Is(err, auth.ErrOIDCEmailBlocked):
 			writeError(w, stdhttp.StatusForbidden, "email_domain_not_allowed", "email domain is not allowed for sso")
 		case errors.Is(err, auth.ErrOIDCEmailUnverified):
@@ -112,8 +128,6 @@ func (s *Server) handleOIDCCallback(w stdhttp.ResponseWriter, r *stdhttp.Request
 			writeError(w, stdhttp.StatusUnauthorized, "oidc_failed", "sso login failed")
 		}
 		return
-		case errors.Is(err, auth.ErrOIDCStateRejected):
-			writeError(w, stdhttp.StatusUnauthorized, "oidc_state_rejected", "this sign-in took too long or was started in another browser, start it again")
 	}
 
 	_ = s.audit.LogRequest(r.Context(), r, &result.User.ID, "sso_login_succeeded", "auth", nil, details)
@@ -127,7 +141,6 @@ func (s *Server) handleOIDCCallback(w stdhttp.ResponseWriter, r *stdhttp.Request
 		})
 		return
 	}
-	secure := s.requestSecure(r)
 	s.auth.SetSessionCookie(w, result.Token, secure)
 	s.auth.SetRefreshCookie(w, result.RefreshToken, secure)
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"token": s.responseAuthToken(result.Token), "user": result.User, "next": next})
@@ -149,6 +162,7 @@ func (s *Server) handleRefreshSession(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		}
 		return
 	}
+	secure := s.requestSecure(r)
 	s.auth.SetSessionCookie(w, result.Token, secure)
 	s.auth.SetRefreshCookie(w, result.RefreshToken, secure)
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"token": s.responseAuthToken(result.Token), "user": result.User})
@@ -206,6 +220,10 @@ func (s *Server) handleLogoutSession(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	secure := s.requestSecure(r)
 	s.auth.ClearSessionCookie(w, secure)
 	s.auth.ClearRefreshCookie(w, secure)
+	if err := s.auth.Logout(r.Context(), s.auth.SessionTokenFromRequest(r), s.auth.RefreshTokenFromRequest(r)); err != nil {
+		s.internalError(w, err)
+		return
+	}
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"ok": true})
 }
 
@@ -215,7 +233,3 @@ func (s *Server) responseAuthToken(token string) string {
 	}
 	return ""
 }
-	if err := s.auth.Logout(r.Context(), s.auth.SessionTokenFromRequest(r), s.auth.RefreshTokenFromRequest(r)); err != nil {
-		s.internalError(w, err)
-		return
-	}

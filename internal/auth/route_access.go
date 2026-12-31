@@ -242,28 +242,31 @@ func (s *Service) SessionTokenFromRequest(r *http.Request) string {
 	return strings.TrimSpace(bearerTokenFromHeader(r.Header.Get("Authorization")))
 }
 
-// RequestRouteEmailCode behaves the same for addresses without access, only no
-// email goes out. The answer must not tell who is allowed in.
-func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, email string, allowed bool, meta RequestMetadata, includeCode bool) (*RouteEmailCodeResult, error) {
+// RequestRouteEmailCode behaves the same for addresses without access, only the
+// delivery is nil. The answer must not tell who is allowed in.
+func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, email string, allowed bool, meta RequestMetadata, includeCode bool) (*RouteEmailCodeResult, CodeDelivery, error) {
 	otpCfg := s.currentOTPConfig(ctx)
 	if !otpCfg.Enabled {
-		return nil, ErrOTPDisabled
+		return nil, nil, ErrOTPDisabled
+	}
+	if !s.canSendCodes(ctx) {
+		return nil, nil, ErrSMTPNotConfigured
 	}
 	email = strings.ToLower(strings.TrimSpace(email))
 	now := time.Now().UTC()
 	if s.isRateLimited(ctx, "route-email:"+strconv.FormatUint(uint64(serviceID), 10)+":"+email, now) {
-		return nil, ErrRateLimited
+		return nil, nil, ErrRateLimited
 	}
 	requests, err := s.loginTokens.CountRecentByEmailAndScope(ctx, email, domain.LoginTokenScopeRouteAccess, &serviceID, now.Add(-otpCfg.RequestWindow))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if requests >= int64(otpCfg.RequestLimit) {
-		return nil, ErrRateLimited
+		return nil, nil, ErrRateLimited
 	}
 	code, err := randomCode(8)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	item := &domain.LoginToken{
 		ServiceID:  &serviceID,
@@ -275,19 +278,18 @@ func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, ema
 		UserAgent:  meta.UserAgent,
 	}
 	if err := s.loginTokens.Create(ctx, item); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	result := &RouteEmailCodeResult{ExpiresAt: item.ExpiresAt}
 	if !allowed {
-		return result, nil
-	}
-	if err := s.sendOTPEmail(ctx, email, code, item.ExpiresAt, true); err != nil {
-		return nil, err
+		return result, nil, nil
 	}
 	if includeCode {
 		result.Code = code
 	}
-	return result, nil
+	return result, func(ctx context.Context) error {
+		return s.sendOTPEmail(ctx, email, code, item.ExpiresAt, true)
+	}, nil
 }
 
 func (s *Service) VerifyRouteEmailCode(ctx context.Context, serviceID uint, email, code string) error {

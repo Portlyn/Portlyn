@@ -187,7 +187,7 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 		return
 	}
 	refused := validateRouteEmailDomain(req.Email, config)
-	result, err := s.auth.RequestRouteEmailCode(r.Context(), service.ID, req.Email, refused == nil, s.requestMeta(r), s.cfg.AllowInsecureDevMode && s.cfg.OTP.ResponseIncludesCode)
+	result, deliver, err := s.auth.RequestRouteEmailCode(r.Context(), service.ID, req.Email, refused == nil, s.requestMeta(r), s.cfg.AllowInsecureDevMode && s.cfg.OTP.ResponseIncludesCode)
 	if err != nil {
 		_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_request_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email})
 		if errors.Is(err, auth.ErrRateLimited) {
@@ -200,10 +200,6 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 		}
 		if errors.Is(err, auth.ErrSMTPNotConfigured) {
 			writeError(w, stdhttp.StatusConflict, "smtp_not_configured", "smtp is not configured for email delivery")
-			return
-		}
-		if errors.Is(err, auth.ErrSMTPDeliveryFailed) {
-			writeError(w, stdhttp.StatusBadGateway, "smtp_delivery_failed", "route access email could not be delivered")
 			return
 		}
 		s.internalError(w, err)
@@ -223,6 +219,7 @@ func (s *Server) handleRouteVerifyEmailCode(w stdhttp.ResponseWriter, r *stdhttp
 	var req routeVerifyEmailCodeRequest
 	if !s.decodeAndValidate(w, r, &req) {
 		return
+	s.deliverCode(r, deliver, "route_email_code_request_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email})
 	}
 
 	service, err := s.services.GetByID(r.Context(), req.ServiceID)
