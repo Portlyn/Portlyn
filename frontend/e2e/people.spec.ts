@@ -23,7 +23,7 @@ test.describe("people", () => {
     await guest.getByLabel("Email").fill(`e2e-${Date.now()}@example.test`);
     await guest.getByLabel("Password", { exact: true }).fill("E2eGuestPassword!2026");
     await guest.getByRole("button", { name: "Create account" }).click();
-    await expect(guest).toHaveURL(/\/services/, { timeout: 15_000 });
+    await expect(guest).toHaveURL(/\/apps/, { timeout: 15_000 });
 
     await guest.context().clearCookies();
     await guest.goto("/login");
