@@ -263,6 +263,11 @@ func TestAgentFollowsTheHubWithinASecond(t *testing.T) {
 	if got := node.saved().ServerEndpoint; got != fmt.Sprintf("127.0.0.1:%d", hub.port) {
 		t.Fatalf("the node still uses %s", got)
 	}
+	wakePort := fmt.Sprintf("http://10.42.0.2:%d/find", domain.NodeWakePort)
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: hub.tunnel.DialContext, DisableKeepAlives: true}}
+	if resp, err := client.Post(wakePort, "application/json", strings.NewReader(`{"host":"127.0.0.1"}`)); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("the node does not take orders to wake machines: %v %v", resp, err)
+	}
 
 	hub.tell(tunnel.CommandRemoved)
 	eventually(t, "the node to stop", 3*time.Second, func() bool { return node.saved().Removed })
