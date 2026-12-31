@@ -2499,7 +2499,7 @@ paths:
         - { in: query, name: status, schema: { type: string }, description: "Exact code or a class like 4xx" }
         - { in: query, name: ip, schema: { type: string }, description: Client IP prefix }
         - { in: query, name: q, schema: { type: string }, description: "Words that all appear in the address, browser, user email, device, key, service name or request ID" }
-        - { in: query, name: outcome, schema: { type: string }, description: "proxied, refused, sign_in, not_found or degraded. denied stands for refused and sign_in together" }
+        - { in: query, name: outcome, schema: { type: string }, description: "proxied, refused, sign_in, not_found, degraded or closed. denied stands for refused and sign_in together" }
         - { in: query, name: country, schema: { type: string }, description: "Country codes, separated by commas" }
         - { in: query, name: asn, schema: { type: string }, description: "Network operators, like 3320 or AS3320, separated by commas" }
         - { in: query, name: since, schema: { type: string, format: date-time } }
@@ -2516,7 +2516,19 @@ paths:
               schema:
                 type: object
                 properties:
-                  items: { type: array, items: { type: object } }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                      properties:
+                        outcome: { type: string }
+                        reason: { type: string }
+                        way: { type: string, enum: [public, rule, certificate, key, link, pin, email_code, account, device], description: What let the visitor in. Missing when nothing did. }
+                        user_email: { type: string }
+                        device: { type: string }
+                        key_name: { type: string }
+                        client_cert: { type: string }
                   enabled: { type: boolean }
                   next: { type: string }
                   newest: { type: string }

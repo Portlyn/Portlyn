@@ -6,7 +6,7 @@ import type { AccessLogEntry } from "@/lib/types";
 import { formatDuration, formatExact } from "./format";
 import styles from "./logs.module.css";
 import { RefusalFix } from "./refusal-fix";
-import { requestResult } from "./request-result";
+import { requestResult, ways } from "./request-result";
 
 export function RequestDetail({ entry }: { entry: AccessLogEntry }) {
   return (
@@ -33,6 +33,7 @@ export function RequestDetail({ entry }: { entry: AccessLogEntry }) {
         entry.remote_addr ? ["Client", entry.remote_addr] : null,
         entry.country || entry.asn ? ["Comes from", <PlaceValue key="place" place={entry} />] : null,
         entry.peer_addr && entry.peer_addr !== entry.remote_addr ? ["Through proxy", entry.peer_addr] : null,
+        entry.way ? ["Let in by", ways[entry.way] ?? entry.way] : null,
         entry.user_email ? ["User", entry.user_email] : null,
         entry.key_name ? ["Key", entry.key_name] : null,
         entry.client_cert ? ["Device certificate", entry.client_cert] : null,

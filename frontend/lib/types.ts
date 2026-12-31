@@ -133,6 +133,7 @@ export interface AccessLogEntry {
   service_name?: string;
   user_id?: number;
   user_email?: string;
+  way?: string;
   key_name?: string;
   device?: string;
   device_id?: number;

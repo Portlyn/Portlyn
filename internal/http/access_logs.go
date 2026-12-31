@@ -132,7 +132,7 @@ func (s *Server) handleExportAccessLogs(w stdhttp.ResponseWriter, r *stdhttp.Req
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="requests-%s.csv"`, time.Now().Format("20060102-150405")))
 	w.Header().Set("Cache-Control", "no-store")
 	out := csv.NewWriter(w)
-	_ = out.Write([]string{"Time (UTC)", "Service", "Method", "Host", "Path", "Status", "Result", "Reason", "Duration (ms)", "Bytes sent", "Bytes received", "Address", "Country", "Operator", "User", "Device", "Browser", "Came from", "Request ID"})
+	_ = out.Write([]string{"Time (UTC)", "Service", "Method", "Host", "Path", "Status", "Result", "Reason", "Duration (ms)", "Bytes sent", "Bytes received", "Address", "Country", "Operator", "Let in by", "User", "Device", "Key", "Device certificate", "Browser", "Came from", "Request ID"})
 	rows := 0
 	err := s.accessLog.Each(ctx, accessLogFilter(r), func(entry accesslog.Entry) bool {
 		_ = out.Write(exportRow(entry))
@@ -153,7 +153,7 @@ func exportRow(entry accesslog.Entry) []string {
 	row := []string{
 		entry.Time.UTC().Format(exportTimeFormat), entry.ServiceName, entry.Method, entry.Host, entry.Path, strconv.Itoa(entry.Status), entry.Result(), entry.Reason,
 		strconv.FormatInt(entry.LatencyMs, 10), strconv.Itoa(entry.Bytes), strconv.FormatInt(entry.BytesIn, 10), entry.RemoteAddr, entry.Country, entry.Operator,
-		entry.UserEmail, entry.Device, entry.UserAgent, entry.Referer, entry.RequestID,
+		entry.Way, entry.UserEmail, entry.Device, entry.KeyName, entry.ClientCert, entry.UserAgent, entry.Referer, entry.RequestID,
 	}
 	for i, value := range row {
 		// Visitors choose these texts, and a spreadsheet would run them as a formula.

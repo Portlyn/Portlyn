@@ -10,12 +10,25 @@ export const outcomeOptions = [
   { value: "closed", label: "Paused or maintenance" }
 ];
 
+/** What let the visitor in. */
+export const ways: Record<string, string> = {
+  public: "Open to anyone",
+  rule: "Access rule",
+  certificate: "Device certificate",
+  key: "Key",
+  link: "Shared link",
+  pin: "PIN",
+  email_code: "Code by email",
+  account: "Account",
+  device: "Device in the tunnel"
+};
+
 const reasons: Record<string, string> = {
   login_required: "Sent to sign in",
   paused: "Not sent, the service is paused",
   maintenance: "Shown the maintenance page",
   authz: "Refused, no access to this service",
-  restricted_policy: "Refused, the user is not in an allowed group",
+  restricted_policy: "Refused, the user is not among those let in",
   /** Entries from 1.7 and older do not say which. */
   network_policy: "Refused, address or country not allowed",
   access_rule_deny: "Refused by an access rule",

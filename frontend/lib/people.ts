@@ -32,7 +32,7 @@ export interface UserService {
   path: string;
   target_url: string;
   enabled: boolean;
-  through: "" | "public" | "account" | "pin" | "email_code" | "role" | "group" | "direct";
+  through: "" | "public" | "account" | "pin" | "email_code" | "certificate" | "role" | "group" | "direct";
   groups: string[];
   service_group: string;
   direct: boolean;
@@ -62,6 +62,7 @@ export function throughText(service: UserService, role: UserRole) {
     account: "Everyone with an account",
     pin: "With the PIN",
     email_code: "With a code by email",
+    certificate: "With a device certificate",
     role: role === "admin" ? "As an admin" : "As a viewer",
     group: `Through ${service.groups.join(", ")}`,
     direct: "Directly"
