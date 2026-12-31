@@ -14,6 +14,8 @@ type visitorPage struct {
 	Retry bool
 	// Submit is the label of a button that posts to the same address.
 	Submit string
+	// Refresh loads the page again after so many seconds.
+	Refresh int
 }
 
 const visitorPageStyle = `:root{color-scheme:dark}
@@ -23,6 +25,9 @@ h1{margin:0;font-size:20px;font-weight:600;line-height:26px;overflow-wrap:anywhe
 p{margin:4px 0 0;color:#a9a9b2;overflow-wrap:anywhere}
 a,button{display:block;box-sizing:border-box;width:100%;margin-top:20px;padding:10px;border:0;border-radius:6px;background:#2b2b2f;box-shadow:inset 0 0 0 1px rgb(255 255 255/8%);color:inherit;font:500 14px/20px system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
 button{background:#7a55b3;color:#fff}
+.wait{height:4px;margin-top:20px;border-radius:2px;background:linear-gradient(90deg,#2b2b2f 40%,#a88bdc 50%,#2b2b2f 60%) 0 0/300% 100%;animation:wait 1.6s linear infinite}
+@keyframes wait{from{background-position:100% 0}to{background-position:0 0}}
+@media(prefers-reduced-motion:reduce){.wait{animation:none}}
 a:focus-visible,button:focus-visible{outline:2px solid #a88bdc;outline-offset:2px}`
 
 var visitorPageTemplate = template.Must(template.New("visitor").Parse(`<!doctype html>
@@ -30,11 +35,13 @@ var visitorPageTemplate = template.Must(template.New("visitor").Parse(`<!doctype
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
+{{with .Refresh}}<meta http-equiv="refresh" content="{{.}}">{{end}}
 <title>{{.Title}}</title>
 <style>` + visitorPageStyle + `</style>
 <main>
 <h1>{{.Title}}</h1>
 {{with .Text}}<p>{{.}}</p>{{end}}
+{{if .Refresh}}<div class="wait"></div>{{end}}
 {{if .Retry}}<a href="">Try again</a>{{end}}
 {{with .Submit}}<form method="post"><button>{{.}}</button></form>{{end}}
 </main>

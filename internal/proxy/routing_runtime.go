@@ -113,6 +113,9 @@ func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Rout
 }
 
 func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
+	if len(config.Service.Targets) > 0 {
+		return m.routeWithTargets(config)
+	}
 	targetURL := config.TargetURL
 	nodeTarget, viaNode := domain.ResolveNodeTarget(config.Service, config.TargetURL)
 	if viaNode {
@@ -176,12 +179,19 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		}
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if try := attemptOf(r.Context()); try != nil {
+			try.err = err
+			return
+		}
 		if hangs(err) {
 			m.recordTargetFailure(effectiveTargetURL, err)
 		}
 		refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", visitorPage{Title: config.ServiceName + " is not answering", Text: "Try again in a few minutes.", Retry: true})
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
+		if try := attemptOf(resp.Request.Context()); try != nil {
+			return try.respond(resp)
+		}
 		m.recordTargetSuccess(effectiveTargetURL)
 		return nil
 	}
