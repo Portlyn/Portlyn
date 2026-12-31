@@ -68,6 +68,11 @@ function AuthProvider({ children }: { children: ReactNode }) {
     router.push("/login");
   }, [clearSession, router]);
 
+  const askToSignIn = useCallback(() => {
+    clearSession();
+    router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+  }, [clearSession, router]);
+
   const completeAuth = useCallback(
     (response: LoginResponse) => {
       setApiToken(response.token || null);
@@ -82,9 +87,9 @@ function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    setUnauthorizedHandler(handleLogout);
+    setUnauthorizedHandler(isPublicAuthRoute ? clearSession : askToSignIn);
     return () => setUnauthorizedHandler(null);
-  }, [handleLogout]);
+  }, [askToSignIn, clearSession, isPublicAuthRoute]);
 
   useEffect(() => {
     getCurrentUser()
@@ -92,15 +97,16 @@ function AuthProvider({ children }: { children: ReactNode }) {
         setUser(currentUser);
       })
       .catch(() => {
-        clearSession();
-        if (!isPublicAuthRoute) {
-          router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+        if (isPublicAuthRoute) {
+          clearSession();
+        } else {
+          askToSignIn();
         }
       })
       .finally(() => {
         setIsLoading(false);
       });
-  }, [clearSession, isPublicAuthRoute, router]);
+  }, [askToSignIn, clearSession, isPublicAuthRoute]);
 
   const login = useCallback(
     async (email: string, password: string) => {
