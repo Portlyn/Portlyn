@@ -3,6 +3,7 @@ package http
 import (
 	"errors"
 	stdhttp "net/http"
+	"slices"
 	"strings"
 
 	"portlyn/internal/auth"
@@ -132,6 +133,16 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 	s.auth.InvalidateUser(user.ID)
+	if (originalActive && !user.Active) || slices.Contains(fields, "password_hash") {
+		keep := uint(0)
+		if current, ok := auth.SessionFromContext(r.Context()); ok && current.UserID == user.ID {
+			keep = current.ID
+		}
+		if err := s.auth.RevokeOtherUserSessions(r.Context(), user.ID, keep); err != nil {
+			s.internalError(w, err)
+			return
+		}
+	}
 
 	if originalRole != user.Role {
 		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "role_change", "user", &user.ID, map[string]any{
