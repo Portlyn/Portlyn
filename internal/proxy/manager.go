@@ -124,16 +124,17 @@ type compiledAccessWindow struct {
 }
 
 type ManagerOptions struct {
-	LocalCacheTTL               time.Duration
-	LocalCacheCapacity          int
-	AdminHost                   string
-	TrustedProxyCIDRs           []string
-	BootstrapAdminEnabled       bool
-	BootstrapAdminAllowRemote   bool
-	AdminUITargetURL            string
-	AdminAPITargetURL           string
-	EmbeddedAdminUI             http.Handler
-	EmbeddedAdminUIScriptHashes []string
+	LocalCacheTTL             time.Duration
+	LocalCacheCapacity        int
+	AdminHost                 string
+	TrustedProxyCIDRs         []string
+	BootstrapAdminEnabled     bool
+	BootstrapAdminAllowRemote bool
+	AdminUITargetURL          string
+	AdminAPITargetURL         string
+	EmbeddedAdminUI           http.Handler
+	// EmbeddedAdminUIScriptHashes gives the hashes of the inline scripts of a page.
+	EmbeddedAdminUIScriptHashes func(address string) []string
 	TunnelDialer                TunnelDialer
 	Limits                      limits.Checker
 	Lockdown                    *lockdown.Switch
@@ -831,15 +832,18 @@ func (m *Manager) placeOf(address string) geoip.Place {
 
 // Without hashes the policy falls back to 'unsafe-inline' rather than serving a
 // UI that cannot boot.
-func withStaticSecurityHeaders(next http.Handler, scriptHashes []string) http.Handler {
-	scriptSrc := "script-src 'self' 'unsafe-inline'"
-	if len(scriptHashes) > 0 {
-		scriptSrc = "script-src 'self' " + strings.Join(scriptHashes, " ")
-	}
-	csp := "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; " + scriptSrc + "; connect-src 'self'"
+func withStaticSecurityHeaders(next http.Handler, scriptHashes func(address string) []string) http.Handler {
+	const before = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scripts := " 'unsafe-inline'"
+		if scriptHashes != nil {
+			scripts = ""
+			for _, hash := range scriptHashes(r.URL.Path) {
+				scripts += " " + hash
+			}
+		}
 		h := w.Header()
-		h.Set("Content-Security-Policy", csp)
+		h.Set("Content-Security-Policy", before+scripts+"; connect-src 'self'")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
