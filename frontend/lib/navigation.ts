@@ -54,6 +54,7 @@ export const sections: Section[] = [
     icon: "logs",
     pages: [
       { label: "Requests", href: "/access-log" },
+      { label: "Traffic", href: "/traffic" },
       { label: "Audit", href: "/audit-logs" }
     ],
     phone: true

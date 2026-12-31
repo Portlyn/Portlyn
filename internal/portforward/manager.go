@@ -68,6 +68,7 @@ type Manager struct {
 	mu      sync.RWMutex
 	runners map[uint]*runner
 	stopped bool
+	ended   ended
 }
 
 func New(opts Options) *Manager {
@@ -123,6 +124,7 @@ func (m *Manager) Sync(ctx context.Context) error {
 		item, ok := wanted[id]
 		if !ok || current.key != keyOf(item) {
 			current.close()
+			m.ended.add(id, current.status())
 			delete(m.runners, id)
 		}
 	}
@@ -145,6 +147,7 @@ func (m *Manager) stop() {
 	m.stopped = true
 	for id, current := range m.runners {
 		current.close()
+		m.ended.add(id, current.status())
 		delete(m.runners, id)
 	}
 }

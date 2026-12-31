@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"portlyn/internal/accesslog"
@@ -49,7 +50,12 @@ func (g *gate) person(t *testing.T, email, role string) *domain.User {
 }
 
 func TestDeviceSignsItsPersonIn(t *testing.T) {
-	recorder, err := accesslog.New(accesslog.Options{Capacity: 20})
+	counted := 0
+	recorder, err := accesslog.New(accesslog.Options{Capacity: 20, Observe: func(entry accesslog.Entry) {
+		if strings.HasPrefix(entry.RemoteAddr, "10.42.0.") {
+			counted++
+		}
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,12 +101,35 @@ func TestDeviceSignsItsPersonIn(t *testing.T) {
 			t.Errorf("%s: got %d, want %d", name, rec.Code, tc.want)
 		}
 	}
+	if counted != 13 {
+		t.Errorf("the totals saw %d of 13 requests through the tunnel", counted)
+	}
 	found := false
 	for _, entry := range recorder.List(accesslog.Filter{Query: "phone"}, 20) {
 		found = found || entry.Device == "Phone" && entry.UserEmail == lena.Email
 	}
 	if !found {
 		t.Error("the request log does not name the device")
+	}
+	for name, tc := range map[string]struct {
+		filter accesslog.Filter
+		want   string
+	}{
+		"device": {accesslog.Filter{DeviceID: 2}, "Printer"},
+		"person": {accesslog.Filter{UserID: root.ID}, "Laptop"},
+	} {
+		if got := recorder.List(tc.filter, 20); len(got) != 1 || got[0].Device != tc.want {
+			t.Errorf("filter by %s: %+v", name, got)
+		}
+	}
+	asks := 0
+	for _, entry := range recorder.List(accesslog.Filter{UserID: lena.ID, Outcome: accesslog.ResultSignIn}, 20) {
+		if entry.Device == "Phone" && entry.UserID == nil {
+			asks++
+		}
+	}
+	if asks == 0 {
+		t.Error("what her phone asked for without being signed in is not found under her name")
 	}
 
 	// The same address outside the tunnel says nothing.

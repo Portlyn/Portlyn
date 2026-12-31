@@ -36,7 +36,7 @@ export function RecentRequests({ serviceID }: { serviceID: number }) {
           onSelect={setSelected}
           detail={requestDetail}
           stacked
-          empty={data.enabled ? "No requests since the last restart." : "The request log is turned off."}
+          empty={data.enabled ? "No requests yet." : "The request log is turned off."}
         />
       ) : error ? null : (
         <LoadingRows />

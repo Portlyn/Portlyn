@@ -29,6 +29,8 @@ export const resources: Record<string, Resource> = {
   update: { label: "update", list: "/system" },
   app_settings: { label: "settings", list: "/settings" },
   network_settings: { label: "network protection", list: "/settings?area=network" },
+  request_log: { label: "request log", list: "/settings?area=requests" },
+  traffic: { label: "traffic", list: "/traffic" },
   tunnel_settings: { label: "tunnel settings", list: "/settings?area=tunnel" },
   security: { label: "encryption key" },
   proxy_request: { label: "request" }
@@ -90,6 +92,11 @@ const events: Record<string, string> = {
   update_available: "New version available",
   backup_failed: "Backup failed",
   backup_recovered: "Backup works again",
+  traffic_limit_near: "Monthly traffic limit is close",
+  traffic_limit_reached: "Monthly traffic limit reached",
+  request_log_export: "Exported requests",
+  block_address: "Blocked address",
+  unblock_address: "Unblocked address",
   import_pem: "Imported certificate",
   country_database_uploaded: "Uploaded country database",
   country_database_automatic: "Turned on automatic country database"

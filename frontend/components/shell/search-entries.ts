@@ -22,7 +22,8 @@ const otherWords: Record<string, string> = {
   "/system": "backup restore version update database health",
   "/audit-webhooks": "notifications webhook discord slack ntfy outage",
   "/audit-logs": "history changes activity",
-  "/access-log": "traffic visitors blocked",
+  "/access-log": "visitors blocked csv export",
+  "/traffic": "statistics visitors bandwidth volume countries",
   "/access-tester": "why denied check",
   "/ports": "game server minecraft tcp udp forward",
   "/clients": "vpn wireguard phone laptop",
@@ -33,6 +34,7 @@ const otherWords: Record<string, string> = {
   "/settings?area=sso": "oidc google authentik keycloak login",
   "/settings?area=email": "smtp mail",
   "/settings?area=network": "geoip country crowdsec block",
+  "/settings?area=requests": "privacy ip addresses retention bandwidth",
   "/settings?area=tunnel": "wireguard endpoint",
   "/settings?area=security": "mfa 2fa session password",
   "/settings?area=sign-in": "logo colours branding"

@@ -1,98 +1,113 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, apiFetch } from "@/lib/api";
-import type { AccessLogEntry } from "@/lib/types";
-import { entryKey, joinPages, mergeEntries, type RequestFilters, requestQueries } from "./request-search";
+import { type RequestFilters, type RequestPage, requestQuery, withNewer, withOlder } from "./request-search";
 
 const PAGE_SIZE = 200;
-const REFRESH_MS = 5000;
+/** The hub answers with the next request, or with nothing after this time. */
+const WAIT_SECONDS = 20;
+const PAUSE_MS = 1000;
+const RETRY_MS = 5000;
 
-interface Loaded {
-  items: AccessLogEntry[];
-  more: boolean;
-  enabled: boolean;
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = window.setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      window.clearTimeout(timer);
+      resolve();
+    });
+  });
+
+function visible(signal: AbortSignal) {
+  if (!document.hidden) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const check = () => {
+      if (!document.hidden) resolve();
+    };
+    document.addEventListener("visibilitychange", check, { signal });
+    signal.addEventListener("abort", () => resolve());
+  });
 }
 
-async function fetchPage(filters: RequestFilters, before?: string): Promise<Loaded> {
-  const answers = await Promise.all(
-    requestQueries(filters).map((query) => {
-      const params = new URLSearchParams({ limit: String(PAGE_SIZE), ...query });
-      if (before) params.set("before", before);
-      return apiFetch<{ items: AccessLogEntry[]; enabled: boolean }>(`/api/v1/access-logs?${params}`);
-    })
-  );
-  return {
-    ...joinPages(
-      answers.map((answer) => answer.items),
-      PAGE_SIZE
-    ),
-    enabled: answers[0].enabled
-  };
-}
-
-/** Puts new entries on top of a list that already reaches further back. */
-function refreshed(current: Loaded, page: Loaded): Loaded {
-  const known = new Set(current.items.map(entryKey));
-  const overlaps = page.items.some((entry) => known.has(entryKey(entry)));
-  return overlaps ? { ...current, items: mergeEntries(page.items, current.items) } : page;
-}
+const messageOf = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
 export function useRequests(filters: RequestFilters, live: boolean) {
-  const [data, setData] = useState<Loaded | null>(null);
+  const query = new URLSearchParams({ limit: String(PAGE_SIZE), ...requestQuery(filters) }).toString();
+  const [data, setData] = useState<(RequestPage & { query: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const extended = useRef(false);
-  const turn = useRef(0);
-  const generation = useRef(0);
-  const { search, outcome, service, host, ip, countries, operators } = filters;
 
-  const load = useCallback(async () => {
-    const mine = ++turn.current;
-    try {
-      const page = await fetchPage({ search, outcome, service, host, ip, countries, operators });
-      if (mine !== turn.current) return;
-      setData((current) => (current && extended.current ? refreshed(current, page) : page));
-      setError(null);
-    } catch (err) {
-      if (mine === turn.current) {
-        setError(err instanceof ApiError ? err.message : "The requests could not be loaded.");
+  const fetchPage = useCallback(
+    async (more = "", signal?: AbortSignal) => ({ ...(await apiFetch<RequestPage>(`/api/v1/access-logs?${query}${more}`, { signal })), query }),
+    [query]
+  );
+
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const page = await fetchPage("", signal);
+        if (signal?.aborted) return;
+        setData(page);
+        setError(null);
+      } catch (err) {
+        if (!signal?.aborted) setError(messageOf(err, "The requests could not be loaded."));
       }
-    }
-  }, [search, outcome, service, host, ip, countries, operators]);
+    },
+    [fetchPage]
+  );
 
   useEffect(() => {
-    extended.current = false;
-    generation.current += 1;
-    void load();
+    const abort = new AbortController();
+    void load(abort.signal);
+    return () => abort.abort();
   }, [load]);
 
+  const newest = data?.query === query ? data.newest : undefined;
   useEffect(() => {
-    if (!live) return;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void load();
-    }, REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [live, load]);
+    if (!live || !newest) return;
+    const abort = new AbortController();
+    const { signal } = abort;
+    const follow = async () => {
+      let after = newest;
+      while (!signal.aborted) {
+        await visible(signal);
+        if (signal.aborted) return;
+        try {
+          const page = await fetchPage(`&wait=${WAIT_SECONDS}&after=${encodeURIComponent(after)}`, signal);
+          if (signal.aborted) return;
+          setError(null);
+          if (page.items.length > 0) {
+            await pause(PAUSE_MS, signal);
+            if (!signal.aborted) setData((current) => (current?.query === query ? { ...withNewer(current, page), query } : current));
+            return;
+          }
+          after = page.newest ?? after;
+        } catch (err) {
+          if (signal.aborted) return;
+          setError(messageOf(err, "The requests could not be loaded."));
+          await pause(RETRY_MS, signal);
+        }
+      }
+    };
+    void follow();
+    return () => abort.abort();
+  }, [live, newest, query, fetchPage]);
 
   const loadOlder = async () => {
-    const last = data?.items[data.items.length - 1];
-    if (!last) return;
-    const mine = generation.current;
+    if (!data?.next) return;
     setLoadingOlder(true);
     try {
-      const page = await fetchPage(filters, last.time);
-      if (mine !== generation.current) return;
-      extended.current = true;
-      setData((current) => ({ ...page, items: mergeEntries(current?.items ?? [], page.items) }));
+      const page = await fetchPage(`&cursor=${encodeURIComponent(data.next)}`);
+      setData((current) => (current?.query === query && current.next === data.next ? { ...withOlder(current, page), query } : current));
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Older requests could not be loaded.");
+      setError(messageOf(err, "Older requests could not be loaded."));
     } finally {
       setLoadingOlder(false);
     }
   };
 
-  return { data, error, reload: load, loadOlder, loadingOlder };
+  return { data, error, reload: () => load(), loadOlder, loadingOlder, query };
 }

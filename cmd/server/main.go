@@ -19,7 +19,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"portlyn/internal/accesslog"
 	"portlyn/internal/acme"
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
@@ -383,13 +382,7 @@ func main() {
 		logger.Warn("tunnel: start server", "error", err)
 	}
 
-	accessLog, err := accesslog.New(accesslog.Options{
-		Capacity:     cfg.AccessLogBuffer,
-		FilePath:     cfg.AccessLogPath,
-		MaxFileBytes: int64(cfg.AccessLogMaxSizeMB) << 20,
-		MaxFiles:     cfg.AccessLogMaxFiles,
-		Logger:       logger,
-	})
+	accessLog, trafficCounter, err := openRequestLog(cfg, db, appSettingsStore, logger)
 	if err != nil {
 		logger.Error("failed to open access log", "error", err)
 		os.Exit(1)
@@ -515,6 +508,7 @@ func main() {
 	})
 	server.SetPortForwards(portForwards)
 	portForwards.Start(rootCtx)
+	trafficCounter.Start(rootCtx, portForwards.Totals)
 	proxyManager.Start(rootCtx)
 	go server.RunNodeSync(rootCtx)
 	updateChecker := updatecheck.New(updatecheck.Options{
@@ -653,25 +647,33 @@ func main() {
 	defer cancel()
 	acmeManager.Stop()
 	auditSink.Close()
-	accessLog.Close()
+	saveTraffic(trafficCounter, logger)
 	if redisClient != nil {
 		_ = redisClient.Close()
 	}
 
+	closeRequestLog := func() {
+		accessLog.Close()
+		saveTraffic(trafficCounter, logger)
+	}
 	if err := apiServer.Shutdown(shutdownCtx); err != nil {
+		closeRequestLog()
 		logger.Error("api shutdown failed", "error", err)
 		os.Exit(1)
 	}
 	if err := proxyServer.Shutdown(shutdownCtx); err != nil {
+		closeRequestLog()
 		logger.Error("proxy shutdown failed", "error", err)
 		os.Exit(1)
 	}
 	if proxyHTTPSServer != nil {
 		if err := proxyHTTPSServer.Shutdown(shutdownCtx); err != nil {
+			closeRequestLog()
 			logger.Error("https proxy shutdown failed", "error", err)
 			os.Exit(1)
 		}
 	}
+	closeRequestLog()
 }
 
 func printUsage() {

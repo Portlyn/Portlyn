@@ -729,6 +729,10 @@ type AppSettings struct {
 	RedirectHTTPToHTTPS       bool            `gorm:"column:redirect_http_to_https;not null;default:false" json:"redirect_http_to_https"`
 	ACMEEmail                 string          `gorm:"column:acme_email;size:255;not null;default:''" json:"acme_email"`
 	PublicAddresses           JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"public_addresses"`
+	RequestLogDisabled        bool            `gorm:"not null;default:false" json:"request_log_disabled"`
+	RequestLogDays            int             `gorm:"not null;default:7" json:"request_log_days"`
+	RequestLogAddresses       string          `gorm:"size:16;not null;default:'full'" json:"request_log_addresses"`
+	TrafficLimitGB            int             `gorm:"not null;default:0" json:"traffic_limit_gb"`
 	CreatedAt                 time.Time       `json:"created_at"`
 	UpdatedAt                 time.Time       `json:"updated_at"`
 }

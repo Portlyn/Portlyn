@@ -12,6 +12,7 @@ import { EmailServerArea } from "@/components/settings/email-server-area";
 import { GeneralArea } from "@/components/settings/general-area";
 import { HTTPSArea, toHTTPSForm } from "@/components/settings/https-area";
 import { NetworkArea, toNetworkForm } from "@/components/settings/network-area";
+import { RequestLogArea, toRequestLogForm } from "@/components/settings/request-log-area";
 import { SecurityArea } from "@/components/settings/security-area";
 import styles from "@/components/settings/settings.module.css";
 import { SignInArea } from "@/components/settings/sign-in-area";
@@ -34,11 +35,13 @@ function Settings() {
   const area = areas.find((item) => item.value === wanted)?.value ?? "general";
   const auth = useSettingsForm("/api/v1/settings/auth", toAuthForm);
   const network = useSettingsForm("/api/v1/settings/network", toNetworkForm);
+  const requests = useSettingsForm("/api/v1/settings/request-log", toRequestLogForm);
   const tunnel = useSettingsForm("/api/v1/tunnel/settings", toTunnelAreaForm);
   const https = useSettingsForm("/api/v1/settings/https", toHTTPSForm);
   const overview = useResource(() => apiFetch<SystemOverview>("/api/v1/system/overview"), "The state of the system could not be loaded.");
 
-  const source = area === "network" ? network : area === "tunnel" ? tunnel : area === "https" ? https : auth;
+  const forms: Partial<Record<Area, { error: string | null; reload: () => Promise<void> }>> = { network, requests, tunnel, https };
+  const source = forms[area] ?? auth;
   const views: Record<Area, () => ReactNode> = {
     general: () => auth.loaded && <GeneralArea {...auth.loaded} overview={overview.data} />,
     https: () => https.loaded && <HTTPSArea {...https.loaded} />,
@@ -54,6 +57,7 @@ function Settings() {
           <DevicesArea {...tunnel.loaded} />
         </>
       ),
+    requests: () => requests.loaded && <RequestLogArea {...requests.loaded} />,
     security: () => auth.loaded && <SecurityArea {...auth.loaded} overview={overview.data} />
   };
 

@@ -91,6 +91,7 @@ type Config struct {
 	UpdateCheck                     bool
 	UpdateCheckInterval             time.Duration
 	AccessLogPath                   string
+	RequestLogDir                   string
 	AccessLogMaxSizeMB              int
 	AccessLogMaxFiles               int
 	AuditBatchSize                  int
@@ -290,6 +291,7 @@ func load(createKeys bool) (Config, error) {
 	}
 
 	cfg.KeysMade = keysMade
+	cfg.RequestLogDir = filepath.Join(dataDir(), "requests")
 	if cfg.BackupDir == "" {
 		cfg.BackupDir = filepath.Join(dataDir(), "backups")
 	}

@@ -3,7 +3,8 @@ import type { AccessLogEntry } from "@/lib/types";
 
 export const outcomeOptions = [
   { value: "proxied", label: "Delivered" },
-  { value: "denied", label: "Refused" },
+  { value: "refused", label: "Refused" },
+  { value: "sign_in", label: "Sent to sign in" },
   { value: "not_found", label: "No service" },
   { value: "degraded", label: "Service paused" }
 ];

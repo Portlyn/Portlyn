@@ -89,6 +89,7 @@ export interface AccessLogEntry {
   status: number;
   latency_ms: number;
   bytes: number;
+  bytes_in?: number;
   remote_addr: string;
   peer_addr?: string;
   user_agent: string;
@@ -100,6 +101,8 @@ export interface AccessLogEntry {
   user_id?: number;
   user_email?: string;
   device?: string;
+  device_id?: number;
+  device_user_id?: number;
   access_rule?: string;
   country?: string;
   asn?: number;

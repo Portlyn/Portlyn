@@ -30,6 +30,8 @@ docker compose --env-file .env.docker exec portlyn /app/server backup /data/hub.
 docker compose --env-file .env.docker cp portlyn:/data/hub.backup .
 ```
 
+The request log is not in the backup. Copy the folder `requests` of the data directory if you want to keep it.
+
 ## Restore
 
 Stop the hub, restore, start it again. The data that was there before is kept as `before-restore-<time>.backup`.
