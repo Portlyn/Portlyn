@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	dialTimeout = 10 * time.Second
 	// quickDialTimeout applies where another target can take over.
 	quickDialTimeout = 3 * time.Second
 	targetCookie     = "portlyn_target_"
@@ -70,10 +71,11 @@ type dialFunc = func(ctx context.Context, network, address string) (net.Conn, er
 // elsewhere. The transport hands the values of the request on to the dial.
 func quickWhenSeveral(dial dialFunc) dialFunc {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		if attemptOf(ctx) == nil {
-			return dial(ctx, network, address)
+		limit := dialTimeout
+		if attemptOf(ctx) != nil {
+			limit = quickDialTimeout
 		}
-		ctx, cancel := context.WithTimeout(ctx, quickDialTimeout)
+		ctx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 		conn, err := dial(ctx, network, address)
 		if err != nil {

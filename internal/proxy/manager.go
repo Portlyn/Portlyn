@@ -180,7 +180,6 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: quickWhenSeveral((&net.Dialer{
-			Timeout:   10 * time.Second,
 			KeepAlive: 30 * time.Second,
 			Control:   makeDialControl(options.BlockPrivateUpstreams),
 		}).DialContext),
