@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"portlyn/internal/auth"
@@ -143,6 +144,9 @@ func TestSetupRoundTrip(t *testing.T) {
 	dry := applySetup(t, server, wholeSetup, SetupOptions{DryRun: true})
 	if dry.Applied || len(dry.Changes) == 0 {
 		t.Fatalf("dry run: %+v", dry)
+	}
+	if words := setupWords(dry); !strings.Contains(words, "  access_policy.access_mode: public\n") {
+		t.Fatalf("a new entry has nothing to compare with:\n%s", words)
 	}
 	if count, _ := server.services.Count(ctx); count != 0 {
 		t.Fatal("a dry run must not store anything")
@@ -352,6 +356,12 @@ func TestSetupFileLocksItsEntries(t *testing.T) {
 		}
 	}
 	status, body := setupCall(t, server, token, "GET", "/setup", "")
+	if server.setup.notes = nil; strings.Contains(body, "null") {
+		t.Fatalf("lists must never be null: %s", body)
+	}
+	if _, body := setupCall(t, server, token, "GET", "/setup", ""); !strings.Contains(body, `"notes":[]`) {
+		t.Fatalf("no notes: %s", body)
+	}
 	if status != 200 || !strings.Contains(body, `"file":"home.yaml"`) || !strings.Contains(body, `"auth_brand_name"`) {
 		t.Fatalf("status %d %s", status, body)
 	}
@@ -400,5 +410,34 @@ func TestApplySetupOverTheAPINeverReadsSecretsOfTheHub(t *testing.T) {
 	status, answer = setupCall(t, server, token, "GET", "/setup/export", "")
 	if status != 200 || !strings.HasPrefix(answer, "# yaml-language-server: $schema="+setup.SchemaURL) || !strings.Contains(answer, "setup@example.com") {
 		t.Fatalf("%d %s", status, answer)
+	}
+}
+
+func TestSetupWithSeveralHubsOnPostgres(t *testing.T) {
+	dsn := os.Getenv("PORTLYN_TEST_POSTGRES_URL")
+	if dsn == "" {
+		t.Skip("set PORTLYN_TEST_POSTGRES_URL to an empty database to run this test")
+	}
+	onPostgres := func(cfg *config.Config) { cfg.DatabaseDriver, cfg.DatabaseURL = "postgres", dsn }
+	hubs := []*Server{newSetupTestServer(t, onPostgres), newSetupTestServer(t, onPostgres)}
+	file := filepath.Join(t.TempDir(), "home.yaml")
+	if err := os.WriteFile(file, []byte(wholeSetup), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for _, hub := range hubs {
+		wg.Go(func() { hub.applySetupFile(context.Background(), file, nil) })
+	}
+	wg.Wait()
+	for _, hub := range hubs {
+		if hub.setup.problem != "" {
+			t.Error(hub.setup.problem)
+		}
+	}
+	if count, _ := hubs[0].services.Count(context.Background()); count != 2 {
+		t.Fatalf("%d services", count)
+	}
+	if _, err := hubs[0].ApplySetup(context.Background(), parseSetup(t, "service_groups: [{name: media}]"), SetupOptions{Prune: true}); err == nil {
+		t.Fatal("locked on one hub must be locked on all")
 	}
 }

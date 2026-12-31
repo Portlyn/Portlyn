@@ -85,6 +85,12 @@ export function DataTable<T>({
       </div>
       {items.map((item) => {
         const cell = main(item);
+        const title = (
+          <>
+            {cell.title}
+            <FileMark file={fileOf(setup, section, rowKey(item))} />
+          </>
+        );
         return (
           <div role="row" key={rowKey(item)} className={cx(styles.row, (cell.href || cell.onClick) && styles.linked)}>
             <div role="cell" className={cx(styles.cell, styles.main)}>
@@ -92,16 +98,15 @@ export function DataTable<T>({
               <span>
                 {cell.href ? (
                   <Link href={cell.href} className={styles.title} {...(cell.external && { target: "_blank", rel: "noreferrer" })}>
-                    {cell.title}
+                    {title}
                   </Link>
                 ) : cell.onClick ? (
                   <button type="button" className={styles.title} onClick={cell.onClick}>
-                    {cell.title}
+                    {title}
                   </button>
                 ) : (
-                  <span className={styles.title}>{cell.title}</span>
+                  <span className={styles.title}>{title}</span>
                 )}
-                <FileMark file={fileOf(setup, section, rowKey(item))} />
                 {cell.sub ? <span className={styles.sub}>{cell.sub}</span> : null}
               </span>
             </div>

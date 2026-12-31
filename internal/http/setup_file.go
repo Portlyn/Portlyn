@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"portlyn/internal/setup"
@@ -136,7 +135,7 @@ func (s *Server) readSetupStatus(ctx context.Context) (setupStatus, error) {
 	if s.setup.file != "" {
 		checked := s.setup.checked
 		out.File, out.Checked, out.Problem = s.setup.file, &checked, s.setup.problem
-		out.Notes = slices.Concat(out.Notes, s.setup.notes)
+		out.Notes = append(out.Notes, s.setup.notes...)
 	}
 	return out, nil
 }

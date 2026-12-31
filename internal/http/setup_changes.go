@@ -80,7 +80,13 @@ func (r *setupRun) changes() []SetupChange {
 			delete(before, item.id)
 			if !existed {
 				fields := compareFields(kind.defaults, item.fields, nil)
-				add(setupCreate, item, slices.DeleteFunc(fields, func(field SetupFieldChange) bool { return field.Name == kind.key }))
+				fields = slices.DeleteFunc(fields, func(field SetupFieldChange) bool { return field.Name == kind.key })
+				for i := range fields {
+					if fields[i].To != "" {
+						fields[i].From = ""
+					}
+				}
+				add(setupCreate, item, fields)
 			} else if fields := compareFields(old.fields, item.fields, r.secrets[setupEntryKey(kind.section, item.id)]); len(fields) > 0 {
 				add(setupChange, item, fields)
 			}
