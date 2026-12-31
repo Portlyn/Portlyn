@@ -157,13 +157,20 @@ func TestOwnDeviceOpensServicesThroughTheTunnel(t *testing.T) {
 		t.Fatalf("her devices: %+v", mine)
 	}
 	path := fmt.Sprintf("/me/devices/%d", mine.Devices[0].ID)
-	if asOtto(http.MethodPatch, path, `{"name":"Mine"}`, nil) != http.StatusNotFound || asOtto(http.MethodDelete, path, "", nil) != http.StatusNotFound {
+	if asOtto(http.MethodPatch, path, `{"name":"Mine"}`, nil) != http.StatusNotFound || asOtto(http.MethodPost, path+"/rotate", "", nil) != http.StatusNotFound || asOtto(http.MethodDelete, path, "", nil) != http.StatusNotFound {
 		t.Fatal("somebody else can change her device")
 	}
 	if asLena(http.MethodPatch, path, `{"name":"Phone Lena"}`, nil) != http.StatusOK {
 		t.Fatal("she cannot rename her device")
 	}
 
+	old := phone
+	if status := asLena(http.MethodPost, path+"/rotate", "", &phone); status != http.StatusOK || configValue(phone.ConfigText, "Address") != configValue(old.ConfigText, "Address") {
+		t.Fatalf("new config: %d", status)
+	}
+	if status, err := open(hub.join(old.ConfigText, ""), "wiki.example.test"); err == nil {
+		t.Errorf("the replaced config still got %d", status)
+	}
 	onPhone := hub.join(phone.ConfigText, "")
 	if status, err := open(onPhone, "wiki.example.test"); err != nil || status != http.StatusOK {
 		t.Fatalf("her phone is asked to sign in: %d, %v", status, err)

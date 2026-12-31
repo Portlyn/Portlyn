@@ -1058,6 +1058,26 @@ paths:
         "204": { description: Removed. The device is cut off at once. }
         "404": { description: Not found }
 
+  /me/devices/{id}/rotate:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Replace the config of a device of the current user
+      responses:
+        "200":
+          description: The new config, shown only once. The old one stops working at once.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  config_text: { type: string }
+        "404": { description: Not found }
+
   /sessions:
     get:
       summary: List the current user's active sessions

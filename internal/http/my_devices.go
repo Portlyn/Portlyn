@@ -128,6 +128,20 @@ func (s *Server) handleRenameMyDevice(w stdhttp.ResponseWriter, r *stdhttp.Reque
 	writeJSON(w, stdhttp.StatusOK, myDevice{ID: client.ID, Name: client.Name, CreatedAt: client.CreatedAt})
 }
 
+func (s *Server) handleRotateMyDevice(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	device, ok := s.loadMyDevice(w, r)
+	if !ok {
+		return
+	}
+	bundle, client, err := s.tunnel.RotateClient(r.Context(), device.ID)
+	if err != nil {
+		s.deviceError(w, err)
+		return
+	}
+	_ = s.audit.LogRequest(r.Context(), r, device.UserID, "rotate", "client", &client.ID, nil)
+	writeJSON(w, stdhttp.StatusOK, myDeviceConfigResponse{Name: client.Name, ConfigText: tunnel.RenderClientConfig(*bundle)})
+}
+
 func (s *Server) handleRemoveMyDevice(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	device, ok := s.loadMyDevice(w, r)
 	if !ok {
