@@ -336,7 +336,7 @@ func TestSetupFileLocksItsEntries(t *testing.T) {
 		{"PUT", "/services", `{"name":"Films","domain_id":` + itoa(services[0].DomainID) + `,"subdomain":"films","path":"/","target_url":"http://10.0.0.1","tls_mode":"offload","access_policy":{"access_mode":"public"}}`, 409},
 		{"PUT", "/domains", `{"name":"example.com","type":"root","notes":"x"}`, 409},
 		{"PATCH", "/users/" + user, `{"role":"viewer"}`, 409},
-		{"PATCH", "/users/" + user, `{"password":"another-password"}`, 200},
+		{"PATCH", "/users/" + user, `{"password":"another-password","role":"admin"}`, 200},
 		{"PATCH", "/service-groups/" + itoa(media[0].ID), `{"description":"x"}`, 409},
 		{"PATCH", "/service-groups/" + itoa(extra), `{"service_ids":[` + service + `]}`, 409},
 		{"POST", "/service-groups/" + itoa(extra) + "/services", `{"service_id":` + service + `}`, 409},

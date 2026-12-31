@@ -38,6 +38,7 @@ function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["
 
 const clusterTitles: Record<string, string> = {
   tls_disabled: "HTTPS is turned off",
+  setup_file_failed: "The setup file could not be applied",
   acme_last_error: "The last certificate request failed",
   redis_fallback: "Redis cannot be reached, limits only count on this server"
 };
@@ -119,7 +120,7 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
     .filter((item) => item.level !== "ok" && item.reason !== "offline_nodes")
     .map((item): Problem => {
       const known = clusterTitles[item.reason ?? ""];
-      const text = item.reason === "acme_last_error" || !known ? item.summary : undefined;
+      const text = item.reason === "acme_last_error" || item.reason === "setup_file_failed" || !known ? item.summary : undefined;
       return { key: `cluster-${item.name}`, tone: item.level === "error" ? "bad" : "warn", title: known ?? item.name, text, area: "Server" };
     });
   const settings = warnings.config

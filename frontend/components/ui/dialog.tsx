@@ -5,8 +5,11 @@ import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { IconX } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 
+import { FromFile } from "@/components/setup-file/from-file";
+import lock from "@/components/setup-file/setup-file.module.css";
 import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
+import { fileOf, type SetupSection, useSetupFile } from "@/lib/setup-file";
 import styles from "./dialog.module.css";
 
 interface LayerProps {
@@ -45,8 +48,28 @@ export function Dialog(props: LayerProps) {
   return <Layer {...props} className={styles.dialog} />;
 }
 
-export function Drawer({ roomy, ...props }: LayerProps & { roomy?: boolean }) {
-  return <Layer {...props} className={cx(styles.drawer, roomy && styles.roomy)} />;
+export function Drawer({
+  roomy,
+  source,
+  ...props
+}: LayerProps & {
+  roomy?: boolean;
+  /** What the form edits. It is locked when that comes from the setup file. */
+  source?: { section: SetupSection; id?: number };
+}) {
+  const className = cx(styles.drawer, roomy && styles.roomy);
+  const setup = useSetupFile(source?.id !== undefined);
+  if (!source || !fileOf(setup, source.section, source.id)) {
+    return <Layer {...props} className={className} />;
+  }
+  return (
+    <Layer {...props} className={className} footer={<Button onClick={props.onClose}>Close</Button>}>
+      <FromFile {...source} />
+      <fieldset disabled className={lock.fields}>
+        {props.children}
+      </fieldset>
+    </Layer>
+  );
 }
 
 /** The usual footer of a drawer that holds a form with the id `form`. */

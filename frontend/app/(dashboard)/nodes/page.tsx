@@ -143,6 +143,7 @@ export default function NodesPage() {
         </PanelHead>
         {found ? (
           <DataTable
+            section="nodes"
             items={found}
             rowKey={(node) => node.id}
             main={(node) => ({

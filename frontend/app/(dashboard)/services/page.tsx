@@ -147,6 +147,7 @@ function AdminServices() {
           </Empty>
         ) : (
           <DataTable
+            section="services"
             items={shown}
             rowKey={(service) => service.id}
             main={(service) => ({

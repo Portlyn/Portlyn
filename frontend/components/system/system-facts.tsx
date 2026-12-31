@@ -4,6 +4,7 @@ import { type Fact, Facts, Panel, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import { formatDateTime } from "@/lib/format";
 import type { BackupStatus, SystemOverview, TunnelSettings, UpdateStatus } from "@/lib/types";
+import { SetupPanel } from "@/components/setup-file/setup-panel";
 import { BackupPanel } from "./backup-panel";
 import { durationLabel, listenLabel, nameList, onOff, updateLabel, yesNo } from "./labels";
 import styles from "./system.module.css";
@@ -50,6 +51,7 @@ export function SystemFacts({ overview, tunnel, update, backups }: SystemFactsPr
           ]}
         />
         <BackupPanel backups={backups} />
+        <SetupPanel />
         <FactPanel
           title="Addresses"
           items={[

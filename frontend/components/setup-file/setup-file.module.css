@@ -1,0 +1,40 @@
+.mark {
+  width: 14px;
+  height: 14px;
+  margin-left: 6px;
+  vertical-align: -2px;
+  color: var(--text-3);
+}
+
+.fields {
+  all: unset;
+  display: contents;
+}
+
+.changes {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.changes ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+}
+
+.changes li {
+  overflow-wrap: anywhere;
+}
+
+.problem {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.input {
+  display: none;
+}

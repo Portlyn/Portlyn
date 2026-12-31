@@ -114,6 +114,7 @@ export default function DNSProvidersPage() {
         </PanelHead>
         {items ? (
           <DataTable
+            section="dns_providers"
             items={items}
             rowKey={(item) => item.id}
             main={(item) => ({
@@ -158,6 +159,7 @@ export default function DNSProvidersPage() {
         onClose={form.close}
         title={form.item?.name ?? "New DNS provider"}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel={form.item ? "Save" : "Create"} />}
+        source={{ section: "dns_providers", id: form.item?.id }}
       >
         <ProviderForm
           key={form.item?.id ?? "new"}

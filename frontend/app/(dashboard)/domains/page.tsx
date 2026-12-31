@@ -133,6 +133,7 @@ export default function DomainsPage() {
         </PanelHead>
         {shown ? (
           <DataTable
+            section="domains"
             items={shown}
             rowKey={(item) => item.id}
             main={(item) => ({
@@ -168,6 +169,7 @@ export default function DomainsPage() {
         onClose={form.close}
         title={form.item?.name ?? "New domain"}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel={form.item ? "Save" : "Create"} />}
+        source={{ section: "domains", id: form.item?.id }}
       >
         <DomainForm
           key={form.item?.id ?? "new"}

@@ -3,8 +3,10 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 
+import { FileMark } from "@/components/setup-file/from-file";
 import { EmptyRow } from "@/components/ui/empty";
 import { cx } from "@/lib/cx";
+import { fileOf, type SetupSection, useSetupFile } from "@/lib/setup-file";
 import styles from "./table.module.css";
 
 export interface Column<T> {
@@ -40,7 +42,8 @@ export function DataTable<T>({
   main,
   columns,
   actions,
-  empty
+  empty,
+  section
 }: {
   items: T[];
   rowKey: (item: T) => string | number;
@@ -50,7 +53,10 @@ export function DataTable<T>({
   columns: Column<T>[];
   actions?: (item: T) => ReactNode;
   empty: ReactNode;
+  /** Marks the rows that come from the setup file. */
+  section?: SetupSection;
 }) {
+  const setup = useSetupFile(section !== undefined);
   if (items.length === 0) {
     return <EmptyRow>{empty}</EmptyRow>;
   }
@@ -95,6 +101,7 @@ export function DataTable<T>({
                 ) : (
                   <span className={styles.title}>{cell.title}</span>
                 )}
+                <FileMark file={fileOf(setup, section, rowKey(item))} />
                 {cell.sub ? <span className={styles.sub}>{cell.sub}</span> : null}
               </span>
             </div>

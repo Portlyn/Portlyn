@@ -110,8 +110,16 @@ func (s *Server) setupAllows(w stdhttp.ResponseWriter, r *stdhttp.Request) bool 
 	section := setupKinds[kind].section
 	if section == setup.Users && r.Method == stdhttp.MethodPatch {
 		// The file only has the first password, so a new one can be set here.
-		if fields, ok := peekFields(w, r); ok && len(fields) == 1 && fields["password"] != nil {
-			return true
+		fields, ok := peekFields(w, r)
+		if user, err := s.users.GetByID(r.Context(), uint(id)); ok && err == nil && !isEmptyValue(fields["password"]) {
+			delete(fields, "password")
+			current := jsonMap(user)
+			for name, value := range fields {
+				ok = ok && sameValue(current[name], value)
+			}
+			if ok {
+				return true
+			}
 		}
 	}
 	if s.refuseLocked(w, r, section, uint(id)) {
