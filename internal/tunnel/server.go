@@ -120,16 +120,16 @@ func (s *Server) startLocked(cfg serverConfig) error {
 		return fmt.Errorf("tunnel: create tun: %w", err)
 	}
 	dev := device.NewDevice(tunDevice, conn.NewDefaultBind(), device.NewLogger(s.options.LogLevel, "portlyn-wg: "))
-	if err := dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", cfg.keyHex, cfg.port)); err != nil {
-		dev.Close()
-		return fmt.Errorf("tunnel: ipc set: %w", err)
+	err = dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", cfg.keyHex, cfg.port))
+	if err == nil {
+		err = dev.Up()
 	}
-	if err := dev.Up(); err != nil {
+	if err != nil {
 		dev.Close()
 		if errors.Is(err, syscall.EADDRINUSE) {
 			return portInUse(cfg.port)
 		}
-		return fmt.Errorf("tunnel: bring up: %w", err)
+		return fmt.Errorf("tunnel: start: %w", err)
 	}
 	netStack.SetInboundFilter(func(src, dst netip.Addr) bool {
 		return dst == cfg.ip || s.forwardAllowed(src, dst)
