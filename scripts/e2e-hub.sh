@@ -8,6 +8,8 @@ set -eu
 BINARY="${1:-./portlyn}"
 RUN_DIR="${2:-./.tmp/e2e}"
 ADMIN_EMAIL="${PORTLYN_TEST_ADMIN_EMAIL:-admin@example.test}"
+PORT="${PORTLYN_E2E_PORT:-8000}"
+API_PORT="${PORTLYN_E2E_API_PORT:-8080}"
 ADMIN_PASSWORD="${PORTLYN_TEST_ADMIN_PASSWORD:-ChangeMeStrongerPasswordPlease!}"
 
 BINARY="$(cd "$(dirname "$BINARY")" && pwd)/$(basename "$BINARY")"
@@ -25,14 +27,16 @@ cd "$RUN_DIR"
   --data-dir ./data
 
 printf 'REQUIRE_MFA_FOR_ADMINS=false\nAUTH_RATE_LIMIT_ATTEMPTS=1000\n' >> .env
+sed "s|^HTTP_ADDR=.*|HTTP_ADDR=:$API_PORT|; s|^PROXY_HTTP_ADDR=.*|PROXY_HTTP_ADDR=:$PORT|; s|^FRONTEND_BASE_URL=.*|FRONTEND_BASE_URL=http://localhost:$PORT|" .env > .env.ports
+mv .env.ports .env
 
 "$BINARY" > hub.log 2>&1 &
 echo "$!" > hub.pid
 
 i=0
 while [ "$i" -lt 60 ]; do
-  if curl -fsS -o /dev/null http://localhost:8000/login; then
-    echo "hub is up on http://localhost:8000"
+  if curl -fsS -o /dev/null http://localhost:$PORT/login; then
+    echo "hub is up on http://localhost:$PORT"
     exit 0
   fi
   i=$((i + 1))
