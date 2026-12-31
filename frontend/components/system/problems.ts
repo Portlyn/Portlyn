@@ -28,7 +28,7 @@ function listed(names: string[]) {
 function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["config"][number], now: number): Problem | null {
   const base = { key: `config-${code}`, area: "Settings", href: "/settings?area=network" };
   if (code === "country_database_missing") {
-    return { ...base, tone: "bad", title: `Nobody can open ${listed(names ?? [])}`, text: "The country database is not loaded" };
+    return { ...base, tone: "bad", title: `${listed(names ?? [])} cannot be opened from the internet`, text: "The country database is not loaded" };
   }
   if (code === "country_database_outdated") {
     return { ...base, tone: "warn", title: "The country database is out of date", text: `Last update ${formatRelative(built_at, "", now)}` };

@@ -68,7 +68,7 @@ function PlaceLimits({ limits, onChange }: LimitProps) {
           <div>
             <strong>Countries and network operators</strong>
             {database.state === "off" && hasPlaceRules(limits) ? (
-              <Status tone="bad">Off, nobody gets in</Status>
+              <Status tone="bad">Off, nobody gets in from the internet</Status>
             ) : (
               <Status tone={state.tone}>{state.text}</Status>
             )}

@@ -75,7 +75,7 @@ it("turns the database on where countries are chosen", async () => {
 
 it("keeps rules editable while the database is off", async () => {
   await show({ enabled: false, state: "off" }, limitsOf({ allowed_countries: ["DE"] }));
-  expect(screen.getByText("Off, nobody gets in")).toBeInTheDocument();
+  expect(screen.getByText("Off, nobody gets in from the internet")).toBeInTheDocument();
   expect(screen.getByLabelText("Allowed countries")).toBeInTheDocument();
 });
 
@@ -100,16 +100,21 @@ it("adds the own network with one click", async () => {
 });
 
 it("warns before people shut themselves out", async () => {
-  const answers = { refused: "country_not_allowed" };
-  answer({ "POST /api/v1/geo/check": () => ({ ip: "203.0.113.7", country: "FR", ...answers }) });
+  answer({
+    "POST /api/v1/geo/check": () => {
+      const { allowed_countries } = requests[requests.length - 1][2] as { allowed_countries: string[] };
+      const refused = allowed_countries.length > 0 && !allowed_countries.includes("FR") ? "country_not_allowed" : undefined;
+      return { ip: "203.0.113.7", country: "FR", refused };
+    }
+  });
   const wanted = limitsOf({ allowed_countries: ["DE"] });
   expect(await ownRefusal(limitsOf(), wanted)).toMatchObject({
     text: "Your address is 203.0.113.7, and France is not in the allowed countries."
   });
   expect(requests[0][2]).toMatchObject({ allowed_countries: ["DE"], blocked_asns: [] });
+  const before = requests.length;
   expect(await ownRefusal(wanted, wanted)).toBeNull();
-  expect(requests).toHaveLength(1);
-
-  answers.refused = "";
-  expect(await ownRefusal(limitsOf(), wanted)).toBeNull();
+  expect(requests).toHaveLength(before);
+  expect(await ownRefusal(limitsOf(), limitsOf({ allowed_countries: ["DE", "FR"] }))).toBeNull();
+  expect(await ownRefusal(limitsOf({ allowed_countries: ["AT"] }), wanted)).toBeNull();
 });

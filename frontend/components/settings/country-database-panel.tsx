@@ -97,7 +97,7 @@ export function CountryDatabasePanel() {
       >
         <p>
           {database.used_by === 1 ? "One service or port has" : `${database.used_by} services and ports have`} rules for countries or operators. Nobody
-          gets in there while this is off.
+          gets in there from the internet while this is off.
         </p>
       </ConfirmDialog>
     </Panel>

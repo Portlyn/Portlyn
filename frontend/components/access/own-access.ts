@@ -7,17 +7,17 @@ export interface OwnRefusal {
   confirm: string;
 }
 
-/** What to confirm when new limits would refuse the person who saves them. */
+const check = (limits: Limits) =>
+  apiFetch<Place & { ip: string; refused?: string }>("/api/v1/geo/check", { method: "POST", body: JSON.stringify(limitFields(limits)) }).catch(() => null);
+
+/** What to confirm when new limits would refuse the person who saves them, unless the old ones did already. */
 export async function ownRefusal(before: Limits, after: Limits): Promise<OwnRefusal | null> {
   if (sameLimits(before, after)) return null;
-  const answer = await apiFetch<Place & { ip: string; refused?: string }>("/api/v1/geo/check", {
-    method: "POST",
-    body: JSON.stringify(limitFields(after))
-  }).catch(() => null);
+  const answer = await check(after);
   const reason = answer?.refused && refusalText({ ...answer, reason: answer.refused });
-  if (!answer || !reason) return null;
+  if (!answer || !reason || (await check(before))?.refused) return null;
   if (answer.refused === "no_country_database") {
-    return { title: "Nobody will get in", text: "The country database is not loaded.", confirm: "Save anyway" };
+    return { title: "Nobody will get in from the internet", text: "The country database is not loaded.", confirm: "Save anyway" };
   }
   return {
     title: "You will not get in yourself",

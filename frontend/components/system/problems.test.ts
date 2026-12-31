@@ -54,7 +54,7 @@ describe("problemsOf", () => {
       now
     );
     expect(problems.map(({ tone, title, text, href }) => [tone, title, text, href])).toEqual([
-      ["bad", "Nobody can open Photos, Notes, Minecraft and 1 more", "The country database is not loaded", "/settings?area=network"],
+      ["bad", "Photos, Notes, Minecraft and 1 more cannot be opened from the internet", "The country database is not loaded", "/settings?area=network"],
       ["warn", "The country database is out of date", "Last update 59 days ago", "/settings?area=network"]
     ]);
   });
