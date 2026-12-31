@@ -39,6 +39,7 @@ func TestClientAddressCannotBeInventedBehindATrustedProxy(t *testing.T) {
 		"proxy adds the port":       {[]string{"192.0.2.1, 203.0.113.7:4711"}, "203.0.113.7"},
 		"proxy adds port and IPv6":  {[]string{"192.0.2.1, [2001:db8::7]:4711"}, "2001:db8::7"},
 		"proxy does not know it":    {[]string{"192.0.2.1, unknown"}, "10.1.2.3"},
+		"another proxy, mapped":     {[]string{"203.0.113.7, ::ffff:10.9.9.9"}, "203.0.113.7"},
 		"another proxy in the line": {[]string{"192.0.2.1", "203.0.113.7, 10.9.9.9"}, "203.0.113.7"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "http://app.example.com/", nil)

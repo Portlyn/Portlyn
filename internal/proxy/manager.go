@@ -972,13 +972,15 @@ func clientIPFromForwardedChain(header string, trustedCIDRs []string) (netip.Add
 	return netip.Addr{}, false
 }
 
-// parseForwardedAddr also reads 192.0.2.1:4711, some proxies add the port.
+// parseForwardedAddr also reads 192.0.2.1:4711 and ::ffff:192.0.2.1, some
+// proxies write them like that.
 func parseForwardedAddr(value string) (netip.Addr, error) {
 	value = strings.TrimSpace(value)
 	if withPort, err := netip.ParseAddrPort(value); err == nil {
-		return withPort.Addr(), nil
+		return withPort.Addr().Unmap(), nil
 	}
-	return netip.ParseAddr(value)
+	addr, err := netip.ParseAddr(value)
+	return addr.Unmap(), err
 }
 
 func wantsHTML(r *http.Request) bool {

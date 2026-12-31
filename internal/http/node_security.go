@@ -62,7 +62,7 @@ func forwardedProtoHeader(r *http.Request) string {
 
 func nodeRateLimitClientKey(r *http.Request, trustForwarded bool, trustedCIDRs []string) string {
 	if trustForwarded {
-		if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), trustedCIDRs); ok {
+		if addr, ok := clientIPFromForwardedChain(strings.Join(r.Header.Values("X-Forwarded-For"), ","), trustedCIDRs); ok {
 			return addr.String()
 		}
 	}
