@@ -25,6 +25,8 @@ type setupKind struct {
 	// what they are called in the file, where they refer to it by name.
 	rename map[string]setupRef
 	skip   []string
+	// whole is set when an update needs every field and not only the changed ones.
+	whole bool
 	// later are fields that only an update accepts.
 	later    []setupField
 	defaults map[string]any
@@ -45,7 +47,14 @@ type setupField struct {
 	ref  *setupRef
 }
 
-var setupPolicyRefs = map[string]string{"allowed_groups": setup.Groups, "allowed_service_groups": setup.ServiceGroups}
+// setupInnerRefs are the references inside of other fields.
+var setupInnerRefs = map[string]setupRef{
+	"allowed_groups":         {"allowed_groups", setup.Groups},
+	"allowed_service_groups": {"allowed_service_groups", setup.ServiceGroups},
+	"allowed_users":          {"allowed_users", setup.Users},
+	"provider_ids":           {"providers", setup.SignInProviders},
+	"group_id":               {"group", setup.Groups},
+}
 
 var setupKinds = []setupKind{
 	{
@@ -71,6 +80,13 @@ var setupKinds = []setupKind{
 		create: func(s *Server) stdhttp.HandlerFunc { return s.handleCreateGroup },
 		update: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateGroup },
 		remove: func(s *Server) stdhttp.HandlerFunc { return s.handleDeleteGroup },
+	},
+	{
+		section: setup.SignInProviders, word: "sign-in provider", api: "sign-in-providers", key: "name", request: signInProviderRequest{}, whole: true,
+		defaults: map[string]any{"enabled": true, "newcomers": domain.NewcomersNobody, "require_verified_email": true},
+		create:   func(s *Server) stdhttp.HandlerFunc { return s.handleCreateSignInProvider },
+		update:   func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateSignInProvider },
+		remove:   func(s *Server) stdhttp.HandlerFunc { return s.handleDeleteSignInProvider },
 	},
 	{
 		section: setup.DNSProviders, word: "DNS provider", api: "dns-providers", key: "name", request: createDNSProviderRequest{},
@@ -190,7 +206,7 @@ func (g setupSettingGroup) name(field string) string {
 
 // setupSettings are the requests that change settings.
 var setupSettings = []setupSettingGroup{
-	{path: "/api/v1/settings/auth", request: updateAuthSettingsRequest{}, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateAuthSettings }},
+	{path: "/api/v1/settings/auth", request: updateAuthSettingsRequest{}, live: moveDashboardSetup, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateAuthSettings }},
 	{path: "/api/v1/settings/alerts", request: updateAlertSettingsRequest{}, prefix: "alert_", handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateAlertSettings }},
 	{path: "/api/v1/settings/network", request: updateNetworkSettingsRequest{}, live: replaySettings((*Server).handleUpdateNetworkSettings), handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateNetworkSettings }},
 	{path: "/api/v1/tunnel/settings", request: updateTunnelSettingsRequest{}, prefix: "tunnel_", plain: []string{"devices_per_person"}, live: switchTunnel, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateTunnelSettings }},

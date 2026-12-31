@@ -132,6 +132,8 @@ type setupRun struct {
 	after  *setupState
 	marks  *store.SetupFileStore
 	locked []domain.SetupFileEntry
+	// passwordsOff waits until the providers are there.
+	passwordsOff bool
 
 	ids      map[string]map[string]uint
 	seen     map[string]map[uint]bool
@@ -184,7 +186,7 @@ func (r *setupRun) learn(kind *setupKind, name string, id uint) {
 
 func nameKey(section, name string) string {
 	name = strings.TrimSpace(name)
-	if section == setup.Users || section == setup.Domains {
+	if section == setup.Users || section == setup.Domains || section == setup.SignInProviders {
 		return strings.ToLower(name)
 	}
 	return name
@@ -200,6 +202,9 @@ func (r *setupRun) do() error {
 			}
 			return err
 		}
+	}
+	if len(r.problems) == 0 && r.passwordsOff {
+		r.turnPasswordsOff()
 	}
 	if len(r.problems) == 0 && r.opts.Prune {
 		for i := len(setupKinds) - 1; i >= 0; i-- {

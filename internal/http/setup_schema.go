@@ -110,11 +110,17 @@ func schemaType(typ reflect.Type, tag string) map[string]any {
 		fields := requestFields(typ, func(*setupField) bool { return true })
 		properties, required := schemaFields(fields, nil), []string{}
 		for _, field := range fields {
-			if setupPolicyRefs[field.name] != "" {
-				properties[field.name] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+			name := field.name
+			if ref, ok := setupInnerRefs[name]; ok {
+				delete(properties, name)
+				name = ref.field
+				properties[name] = map[string]any{"type": "string"}
+				if field.typ.Kind() == reflect.Slice {
+					properties[name] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+				}
 			}
 			if strings.HasPrefix(field.tag, "required") {
-				required = append(required, field.name)
+				required = append(required, name)
 			}
 		}
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": properties}

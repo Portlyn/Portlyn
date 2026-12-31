@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"slices"
 	"sort"
@@ -62,7 +63,9 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 	if err != nil {
 		return nil, err
 	}
+	userNames := map[uint]string{}
 	for _, item := range users {
+		userNames[item.ID] = item.Email
 		fields := jsonMap(item)
 		// People change their password, so the one in a file is only the first.
 		fields["password"] = storedSecret{same: func(string) bool { return true }}
@@ -75,17 +78,54 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 	groupNames := map[uint]string{}
 	for _, item := range groups {
 		groupNames[item.ID] = item.Name
-		members, err := s.groups.ListMembers(ctx, item.ID)
+		// Those a sign-in provider put there come and go with their sign-ins.
+		members, err := s.groups.ListEmailsByHand(ctx, item.ID)
 		if err != nil {
 			return nil, err
 		}
 		fields := jsonMap(item)
 		emails := make([]any, 0, len(members))
-		for _, member := range members {
-			emails = append(emails, member.Email)
+		for _, email := range members {
+			emails = append(emails, email)
 		}
 		fields["members"] = sorted(emails)
 		state.add(setup.Groups, item.ID, fields, item.IsSystemGroup)
+	}
+	signIn, err := s.auth.SignInProviders().List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	signInNames := map[uint]string{}
+	for _, item := range signIn {
+		signInNames[item.ID] = item.Name
+		fields := jsonMap(item)
+		if item.IssuerURL == auth.DefaultProviderAddress(item.Kind) {
+			delete(fields, "issuer_url")
+		}
+		if item.ClientSecret != "" {
+			fields["client_secret"] = plainSecret(item.ClientSecret)
+		}
+		mappings := []any{}
+		for _, mapping := range item.GroupMappings {
+			if group, ok := groupNames[mapping.GroupID]; ok {
+				mappings = append(mappings, map[string]any{"group": group, "values": texts(mapping.Values)})
+			}
+		}
+		fields["group_mappings"] = mappings
+		state.add(setup.SignInProviders, item.ID, fields, false)
+	}
+	methodConfig := func(method string, config domain.JSONObject) map[string]any {
+		out := accessConfigFields(method, config)
+		if ids := domain.ProviderIDs(domain.JSONObject{"provider_ids": out["provider_ids"]}); len(ids) > 0 {
+			names := make([]any, 0, len(ids))
+			for _, id := range ids {
+				// Without one that is gone, the service would accept every provider.
+				names = append(names, firstNonEmpty(signInNames[id], fmt.Sprintf("deleted provider %d", id)))
+			}
+			out["providers"] = sorted(names)
+		}
+		delete(out, "provider_ids")
+		return out
 	}
 	providers, err := s.dnsProviders.List(ctx)
 	if err != nil {
@@ -139,12 +179,13 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 			"allowed_roles":          texts(value.AllowedRoles),
 			"allowed_groups":         namesOf(value.AllowedGroups, groupNames),
 			"allowed_service_groups": namesOf(value.AllowedServiceGroups, serviceGroupNames),
+			"allowed_users":          namesOf(value.AllowedUsers, userNames),
 		}
 	}
 	for _, item := range serviceGroups {
 		fields := jsonMap(domain.ServiceGroup{Name: item.Name, Description: item.Description, AccessMethod: item.AccessMethod})
 		fields["default_access_policy"] = policy(item.DefaultAccessPolicy)
-		fields["access_method_config"] = accessConfigFields(item.AccessMethod, item.AccessMethodConfig)
+		fields["access_method_config"] = methodConfig(item.AccessMethod, item.AccessMethodConfig)
 		state.add(setup.ServiceGroups, item.ID, fields, false)
 	}
 	services, err := s.services.List(ctx)
@@ -162,9 +203,9 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 		fields["service_groups"] = namesOf(groups, serviceGroupNames)
 		fields["access_policy"] = policy(domain.AccessPolicy{
 			AccessMode: item.AccessMode, AllowedRoles: item.AllowedRoles,
-			AllowedGroups: item.AllowedGroups, AllowedServiceGroups: item.AllowedServiceGroups,
+			AllowedGroups: item.AllowedGroups, AllowedServiceGroups: item.AllowedServiceGroups, AllowedUsers: item.AllowedUsers,
 		})
-		fields["access_method_config"] = accessConfigFields(item.AccessMethod, item.AccessMethodConfig)
+		fields["access_method_config"] = methodConfig(item.AccessMethod, item.AccessMethodConfig)
 		state.add(setup.Services, item.ID, fields, false)
 		state.hosts = append(state.hosts, domain.ServiceHost(item))
 	}

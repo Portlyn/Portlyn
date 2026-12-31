@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"errors"
 	stdhttp "net/http"
 	"regexp"
@@ -151,7 +152,11 @@ func (s *Server) discoverProvider(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 		item.IssuerURL = before.IssuerURL
 		return true
 	}
-	err := s.auth.Discover(r.Context(), item)
+	discover := s.auth.Discover
+	if s.setup.rehearsal {
+		discover = func(_ context.Context, item *domain.SignInProvider) error { return s.auth.CheckProviderAddress(item) }
+	}
+	err := discover(r.Context(), item)
 	if err == nil {
 		return true
 	}
@@ -223,6 +228,9 @@ func (req *signInProviderRequest) applyTo(item *domain.SignInProvider) string {
 
 	item.Name, item.Kind, item.Enabled = req.Name, req.Kind, req.Enabled
 	item.IssuerURL, item.ClientID = strings.TrimSpace(req.IssuerURL), strings.TrimSpace(req.ClientID)
+	if item.IssuerURL == "" {
+		item.IssuerURL = auth.DefaultProviderAddress(item.Kind)
+	}
 	if req.ClientSecret != "" {
 		item.ClientSecret = req.ClientSecret
 	}

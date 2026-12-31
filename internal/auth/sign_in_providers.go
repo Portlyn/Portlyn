@@ -140,7 +140,16 @@ func (s *Service) clientFor(ctx context.Context, p *domain.SignInProvider) (*pro
 	}
 	client, err := newProviderClient(p, redirectURL, s.providerHTTP(s.allowsPrivate(p)), s.oidcStateSecret)
 	if err != nil {
-		return nil, err
+		// A setup file can bring an address that nobody compared with the provider yet.
+		found := *p
+		if s.Discover(ctx, &found) != nil || found.IssuerURL == p.IssuerURL {
+			return nil, err
+		}
+		p.IssuerURL = found.IssuerURL
+		if err := s.signInProviders.UpdateColumns(ctx, p.ID, map[string]any{"issuer_url": p.IssuerURL}); err != nil {
+			return nil, err
+		}
+		return s.clientFor(ctx, p)
 	}
 	s.providerClients.Store(p.ID, cachedProviderClient{key: key, client: client})
 	if client.endSession != p.EndSessionURL {

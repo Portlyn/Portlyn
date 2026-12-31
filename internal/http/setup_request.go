@@ -30,7 +30,7 @@ func (a *setupAnswer) WriteHeader(status int) { a.status = status }
 func (a *setupAnswer) Write(data []byte) (int, error) { return a.body.Write(data) }
 
 func (a *setupAnswer) result() (map[string]any, error) {
-	if a.status >= 500 {
+	if a.status == stdhttp.StatusInternalServerError {
 		return nil, errInternalSetup
 	}
 	if a.status >= 400 {
@@ -164,7 +164,15 @@ func (r *setupRun) addToRequest(kind *setupKind, field setupField, value any, ha
 			body[name] = emptyOf(field.typ)
 		}
 	default:
-		body[name] = value
+		// The hub keeps a secret that is not sent.
+		if _, stored := value.(storedSecret); stored {
+			return nil
+		}
+		inner, err := r.innerRefs(value)
+		if err != nil {
+			return err
+		}
+		body[name] = inner
 	}
 	return nil
 }
@@ -202,22 +210,83 @@ func (r *setupRun) idsOf(section string, value any) ([]uint, error) {
 }
 
 func (r *setupRun) policyRequest(value any) (map[string]any, error) {
-	fields, ok := value.(map[string]any)
-	if !ok {
+	if _, ok := value.(map[string]any); !ok {
 		return nil, errors.New("the access policy must be names with values")
 	}
-	out := map[string]any{}
-	for key, item := range fields {
-		section, isReference := setupPolicyRefs[key]
-		if !isReference {
-			out[key] = item
-			continue
+	out, err := r.innerRefs(value)
+	if err != nil {
+		return nil, err
+	}
+	return out.(map[string]any), nil
+}
+
+// innerRefs puts in the numbers of what the fields inside of a value name.
+func (r *setupRun) innerRefs(value any) (any, error) {
+	switch typed := value.(type) {
+	case []any:
+		out := make([]any, 0, len(typed))
+		for _, item := range typed {
+			inner, err := r.innerRefs(item)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, inner)
 		}
-		ids, err := r.idsOf(section, item)
-		if err != nil {
-			return nil, wrapField(key, err)
+		return out, nil
+	case map[string]any:
+		out := map[string]any{}
+		for key, item := range typed {
+			name, inner, err := r.innerRef(key, item)
+			if err != nil {
+				return nil, err
+			}
+			out[name] = inner
 		}
-		out[key] = ids
+		return out, nil
+	}
+	return value, nil
+}
+
+func (r *setupRun) innerRef(key string, value any) (string, any, error) {
+	for name, ref := range setupInnerRefs {
+		switch {
+		case ref.field == key && ref.section == setup.Users:
+			ids, err := r.peopleOf(value)
+			return name, ids, wrapInner(key, err)
+		case ref.field == key && name == "group_id":
+			id, err := r.idOf(ref.section, textOf(value))
+			return name, id, err
+		case ref.field == key:
+			ids, err := r.idsOf(ref.section, value)
+			return name, ids, wrapInner(key, err)
+		case name == key:
+			return "", nil, fmt.Errorf("unknown field %q", key)
+		}
+	}
+	inner, err := r.innerRefs(value)
+	return key, inner, err
+}
+
+func wrapInner(name string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return wrapField(name, err)
+}
+
+// peopleOf leaves out who has no account yet, that only keeps somebody out.
+func (r *setupRun) peopleOf(value any) ([]uint, error) {
+	emails, err := textList(value)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]uint, 0, len(emails))
+	for _, email := range emails {
+		if id := r.ids[setup.Users][nameKey(setup.Users, email)]; id != 0 {
+			out = append(out, id)
+		} else {
+			r.note(fmt.Sprintf("allowed_users: %s is not a user yet", email))
+		}
 	}
 	return out, nil
 }
@@ -230,7 +299,8 @@ func authPolicyOf(policy map[string]any) string {
 	case domain.AccessModeRestricted:
 		roles, _ := textList(policy["allowed_roles"])
 		groups, _ := policy["allowed_groups"].([]uint)
-		if len(groups) == 0 && len(roles) == 1 && roles[0] == domain.RoleAdmin {
+		people, _ := policy["allowed_users"].([]uint)
+		if len(groups) == 0 && len(people) == 0 && len(roles) == 1 && roles[0] == domain.RoleAdmin {
 			return domain.AuthPolicyAdminOnly
 		}
 	}
@@ -243,6 +313,9 @@ func emptyOf(typ reflect.Type) any {
 	}
 	if typ.Kind() == reflect.Slice {
 		return []any{}
+	}
+	if typ.Kind() == reflect.Map {
+		return map[string]any{}
 	}
 	return reflect.Zero(typ).Interface()
 }

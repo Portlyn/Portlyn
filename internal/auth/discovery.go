@@ -39,6 +39,27 @@ type ProviderError struct {
 func (e *ProviderError) Error() string { return e.Message }
 func (e *ProviderError) Unwrap() error { return e.cause }
 
+// DefaultProviderAddress is empty for kinds that need an address.
+func DefaultProviderAddress(kind string) string {
+	switch kind {
+	case domain.ProviderKindGoogle:
+		return googleAddress
+	case domain.ProviderKindGitHub:
+		return GitHubAddress
+	}
+	return ""
+}
+
+// CheckProviderAddress does what is possible without asking the provider.
+func (s *Service) CheckProviderAddress(p *domain.SignInProvider) error {
+	address, err := s.issuerAddress(p)
+	if err != nil {
+		return err
+	}
+	p.IssuerURL, p.EndSessionURL = address, ""
+	return nil
+}
+
 // Discover reads the discovery document and corrects the address to the one the
 // provider uses itself.
 func (s *Service) Discover(ctx context.Context, p *domain.SignInProvider) error {

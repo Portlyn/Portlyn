@@ -70,6 +70,16 @@ func (s *GroupStore) ListMembers(ctx context.Context, groupID uint) ([]domain.Us
 	return users, err
 }
 
+// ListEmailsByHand leaves out members that a sign-in provider put into the group.
+func (s *GroupStore) ListEmailsByHand(ctx context.Context, groupID uint) ([]string, error) {
+	var emails []string
+	err := s.db.WithContext(ctx).Table("users").
+		Joins("join group_memberships on group_memberships.user_id = users.id").
+		Where("group_memberships.group_id = ? AND group_memberships.provider_id IS NULL", groupID).
+		Order("users.email").Pluck("users.email", &emails).Error
+	return emails, err
+}
+
 func (s *GroupStore) AddMember(ctx context.Context, groupID, userID uint) error {
 	membership := &domain.GroupMembership{GroupID: groupID, UserID: userID}
 	db := s.db.WithContext(ctx).Where(domain.GroupMembership{GroupID: groupID, UserID: userID})

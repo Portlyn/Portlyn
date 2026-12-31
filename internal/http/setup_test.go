@@ -16,6 +16,7 @@ import (
 
 	"portlyn/internal/auth"
 	"portlyn/internal/config"
+	"portlyn/internal/domain"
 	"portlyn/internal/proxy"
 	"portlyn/internal/setup"
 	"portlyn/internal/store"
@@ -104,6 +105,12 @@ func newSetupTestServer(t *testing.T, mutate ...func(*config.Config)) *Server {
 		server.auth, server.audit, server.logger, nil, proxy.ManagerOptions{ServiceDeploymentStore: server.services})
 	server.exposureReports = store.NewExposureReportStore(server.db)
 	server.lookupHost = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no such host") }
+	owner := &domain.User{Email: "owner@example.com", Role: domain.RoleAdmin, Active: true, AuthProvider: domain.AuthProviderLocal}
+	if _, err := server.users.GetByEmail(context.Background(), owner.Email); err != nil {
+		if err := server.users.Create(context.Background(), owner); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("TEST_SETUP_SMTP", "mail-secret")
 	t.Setenv("TEST_SETUP_TOKEN", "dns-secret")
 	t.Setenv("TEST_SETUP_PIN", "2468")
@@ -325,7 +332,7 @@ services:
 		t.Fatalf("prune: %q", words)
 	}
 	users, _ := server.users.List(ctx)
-	if len(users) != 2 {
+	if len(users) != 3 {
 		t.Fatal("prune must leave sections alone that are not in the file")
 	}
 	if _, err := server.ApplySetup(ctx, parseSetup(t, "users: []"), SetupOptions{Prune: true}); err == nil || !strings.Contains(err.Error(), "last active admin") {

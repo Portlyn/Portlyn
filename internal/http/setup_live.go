@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"fmt"
 	stdhttp "net/http"
 	"slices"
 	"strings"
@@ -57,6 +58,7 @@ func (s *Server) setupApplied(ctx context.Context, run *setupRun) {
 		})
 	}
 	s.setupCertificates(ctx, run.result.Changes)
+	s.setupPeople(ctx, run)
 	// The devices of a person end with the person.
 	if (touched[setup.Nodes] || touched[setup.Users]) && s.tunnel != nil {
 		for _, change := range run.result.Changes {
@@ -130,6 +132,44 @@ func switchTunnel(ctx context.Context, s *Server, run *setupRun, _ map[string]an
 		return nil
 	}
 	return s.tunnel.Switch(ctx, run.before.stored, run.before.nodes)
+}
+
+// setupPeople ends the connections of closed accounts and asks new sign-in
+// providers, which may only answer once their own service is there.
+func (s *Server) setupPeople(ctx context.Context, run *setupRun) {
+	for _, change := range run.result.Changes {
+		switch change.Section {
+		case setup.Users:
+			closed := slices.ContainsFunc(change.Fields, func(field SetupFieldChange) bool { return field.Name == "active" && field.To != "on" })
+			if change.Action == setupDelete || closed {
+				s.proxy.EndConnections(change.ID)
+			}
+		case setup.SignInProviders:
+			item, err := s.auth.SignInProviderByID(ctx, change.ID)
+			if change.Action == setupDelete || err != nil || !item.Enabled {
+				continue
+			}
+			if err := s.auth.Discover(ctx, item); err != nil {
+				run.note(fmt.Sprintf("sign-in provider %s: %s", item.Name, err))
+				continue
+			}
+			if err := s.auth.SignInProviders().UpdateColumns(ctx, item.ID, map[string]any{"issuer_url": item.IssuerURL, "end_session_url": item.EndSessionURL}); err != nil {
+				s.logger.Warn("setup: a sign-in provider could not be updated", "error", err)
+			}
+		}
+	}
+}
+
+func moveDashboardSetup(ctx context.Context, s *Server, _ *setupRun, body map[string]any) error {
+	if _, moved := body["frontend_base_url"]; !moved {
+		return nil
+	}
+	s.ApplyDashboardAddress(ctx)
+	request, err := newSetupRequest(ctx, stdhttp.MethodPatch, nil)
+	if err == nil {
+		s.requestDashboardCertificate(request)
+	}
+	return err
 }
 
 func applyHTTPSSetup(ctx context.Context, s *Server, _ *setupRun, body map[string]any) error {

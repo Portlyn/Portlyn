@@ -36,6 +36,11 @@ func (r *setupRun) applySettings() {
 	for name, value := range fields {
 		left[name] = value
 	}
+	// The provider that replaces the passwords may only come with this file.
+	if off, _ := left["local_login_disabled"].(bool); off && !r.before.stored.LocalLoginDisabled {
+		delete(left, "local_login_disabled")
+		r.passwordsOff = true
+	}
 	for _, group := range setupSettings {
 		body := map[string]any{}
 		for _, field := range requestFields(reflect.TypeOf(group.request), func(*setupField) bool { return true }) {
@@ -64,6 +69,12 @@ func (r *setupRun) applySettings() {
 	}
 	for name := range left {
 		r.problem(kind, "", fmt.Sprintf("unknown field %q", name))
+	}
+}
+
+func (r *setupRun) turnPasswordsOff() {
+	if _, err := r.call(setupSettings[0].handler, stdhttp.MethodPatch, nil, map[string]any{"local_login_disabled": true}); err != nil {
+		r.problem(&setupKind{word: "settings"}, "", err.Error())
 	}
 }
 
@@ -124,12 +135,16 @@ func (r *setupRun) applyEntry(kind *setupKind, entry setup.Entry) error {
 		if have = current.fields; r.seen[kind.section][current.id] {
 			return errors.New("is in the file twice")
 		}
-		if current.foreign {
+		if current.foreign && kind.section != setup.Users {
 			return errors.New("cannot be changed by a file")
 		}
 	}
 	if kind.section == setup.Users && current != nil {
 		delete(wanted, "password")
+	}
+	if kind.section == setup.Users && current == nil && !r.mayCreateUser(wanted) {
+		r.note(fmt.Sprintf("user %s is left out until the hub has its first admin", name))
+		return nil
 	}
 	wanted, ok := r.takeSecrets(kind, name, wanted, have, "")
 	if !ok {
@@ -140,8 +155,13 @@ func (r *setupRun) applyEntry(kind *setupKind, entry setup.Entry) error {
 		r.note(fmt.Sprintf("user %s has no password yet, set one on the users page", name))
 	}
 	body := map[string]any{}
-	for _, field := range kind.fields() {
-		if current != nil && sameValue(have[field.name], wanted[field.name]) {
+	fields := kind.fields()
+	differs := func(field setupField) bool {
+		return current == nil || !sameValue(have[field.name], wanted[field.name])
+	}
+	whole := kind.whole && slices.ContainsFunc(fields, differs)
+	for _, field := range fields {
+		if !whole && !differs(field) {
 			continue
 		}
 		if err := r.addToRequest(kind, field, wanted[field.name], have, body, current != nil); err != nil {
@@ -151,13 +171,25 @@ func (r *setupRun) applyEntry(kind *setupKind, entry setup.Entry) error {
 	// The API clears the settings of a method when it gets only the method.
 	if _, method := body["access_method"]; method || body["access_method_config"] != nil {
 		body["access_method"] = textOf(wanted["access_method"])
-		body["access_method_config"] = openSecrets(wanted["access_method_config"])
+		if body["access_method_config"], err = r.innerRefs(openSecrets(wanted["access_method_config"])); err != nil {
+			return err
+		}
 	}
 	if err := r.send(kind, name, current, wanted, body); err != nil {
 		return err
 	}
 	r.listed[identity] = true
 	return nil
+}
+
+// mayCreateUser leaves the first admin to the setup link. An account from a file
+// would close it and could be all there is.
+func (r *setupRun) mayCreateUser(wanted map[string]any) bool {
+	users := r.before.items[setup.Users]
+	hasAdmin := slices.ContainsFunc(users, func(user setupItem) bool {
+		return user.fields["role"] == domain.RoleAdmin && user.fields["active"] == true
+	})
+	return hasAdmin || (len(users) > 0 && wanted["role"] != domain.RoleAdmin)
 }
 
 func (r *setupRun) send(kind *setupKind, name string, current *setupItem, wanted, body map[string]any) error {
