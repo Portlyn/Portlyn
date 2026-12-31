@@ -8,6 +8,7 @@ import (
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/setup"
 	"portlyn/internal/store"
 )
 
@@ -209,6 +210,18 @@ func (s *Server) handleCompleteAccountSetup(w stdhttp.ResponseWriter, r *stdhttp
 		return
 	}
 
+	if !strings.EqualFold(strings.TrimSpace(req.Email), user.Email) {
+		// The file would make another account for the old address.
+		file, err := s.setupMarks().Find(r.Context(), setup.Users, user.ID)
+		if err != nil {
+			s.internalError(w, err)
+			return
+		}
+		if file != "" {
+			writeError(w, stdhttp.StatusConflict, "email_managed", "an admin manages this email, keep it as it is")
+			return
+		}
+	}
 	updated, err := s.auth.CompleteAccountSetup(r.Context(), user.ID, req.Email, req.Password)
 	if err != nil {
 		switch {

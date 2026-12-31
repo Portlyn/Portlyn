@@ -113,6 +113,7 @@
   "error.code_expired": "This code has expired.",
   "error.devices_not_allowed": "You cannot add devices.",
   "error.email_in_use": "This email is already in use.",
+  "error.email_managed": "An admin manages this email. Keep it as it is.",
   "error.forbidden": "You are not allowed to do this.",
   "error.inactive_user": "This account is turned off.",
   "error.invalid_address": "Enter an address such as portlyn.example.com. A new address needs https.",

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"portlyn/internal/auth"
 	"portlyn/internal/auth/providertest"
 	"portlyn/internal/domain"
 )
@@ -254,6 +255,17 @@ func TestSetupFileLocksPeopleAndProviders(t *testing.T) {
 		if status, body := setupCall(t, server, token, call.method, call.path, call.body); status != call.status || (status >= 400 && !strings.Contains(body, "from home.yaml")) {
 			t.Errorf("%s %s: %d %s", call.method, call.path, status, body)
 		}
+	}
+	ben, _ := server.users.GetByEmail(ctx, "ben@example.com")
+	login, err := server.auth.CompletePasskeyLogin(ctx, ben.ID, auth.RequestMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, body := setupCall(t, server, login.Token, "POST", "/me/account-setup", `{"email":"other@example.com","password":"a-new-password"}`); status != 409 || !strings.Contains(body, "email_managed") {
+		t.Errorf("another email: %d %s", status, body)
+	}
+	if status, body := setupCall(t, server, login.Token, "POST", "/me/account-setup", `{"email":"Ben@example.com","password":"a-new-password"}`); status != 200 {
+		t.Errorf("the same email: %d %s", status, body)
 	}
 	if after, _ := server.services.GetByID(ctx, services[0].ID); slices.Contains(after.AllowedUsers, max.ID) || len(after.AllowedUsers) != 2 {
 		t.Fatalf("access changed: %v", after.AllowedUsers)

@@ -113,6 +113,7 @@
   "error.code_expired": "Questo codice è scaduto.",
   "error.devices_not_allowed": "Non puoi aggiungere dispositivi.",
   "error.email_in_use": "Questa email è già in uso.",
+  "error.email_managed": "Questa email è gestita da un amministratore. Lasciala com'è.",
   "error.forbidden": "Non hai il permesso di farlo.",
   "error.inactive_user": "Questo account è disattivato.",
   "error.invalid_address": "Inserisci un indirizzo come portlyn.example.com. Un nuovo indirizzo richiede https.",

@@ -113,6 +113,7 @@
   "error.code_expired": "Ten kod wygasł.",
   "error.devices_not_allowed": "Nie możesz dodawać urządzeń.",
   "error.email_in_use": "Ten adres e-mail jest już używany.",
+  "error.email_managed": "Tym adresem e-mail zarządza administrator. Zostaw go bez zmian.",
   "error.forbidden": "Nie masz do tego uprawnień.",
   "error.inactive_user": "To konto jest wyłączone.",
   "error.invalid_address": "Wpisz adres, na przykład portlyn.example.com. Nowy adres wymaga https.",

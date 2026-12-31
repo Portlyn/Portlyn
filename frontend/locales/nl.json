@@ -113,6 +113,7 @@
   "error.code_expired": "Deze code is verlopen.",
   "error.devices_not_allowed": "Je kunt geen apparaten toevoegen.",
   "error.email_in_use": "Dit e-mailadres is al in gebruik.",
+  "error.email_managed": "Een beheerder beheert dit e-mailadres. Laat het zoals het is.",
   "error.forbidden": "Dit mag je niet doen.",
   "error.inactive_user": "Dit account is uitgeschakeld.",
   "error.invalid_address": "Vul een adres in zoals portlyn.example.com. Een nieuw adres heeft https nodig.",

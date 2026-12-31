@@ -1149,6 +1149,7 @@ paths:
                 password: { type: string, minLength: 8 }
       responses:
         "200": { description: Account updated, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "409": { description: "The email is taken, or email_managed when the account comes from the setup file" }
 
   /me/bootstrap/dismiss:
     post:
