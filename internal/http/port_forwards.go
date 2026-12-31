@@ -344,16 +344,23 @@ func (s *Server) portForwardResponse(item domain.PortForward) portForwardRespons
 		out.Status.State, out.Status.Error = portforward.StateError, "node no longer exists"
 		return out
 	}
-	poll, seen := s.nodePolls.get(item.Node.ID)
-	_, sent := poll.ports[item.TunnelPort]
-	switch {
-	case out.Status.State == portforward.StateError || !seen:
-	case !poll.supports:
-		out.Status.State, out.Status.Error = portforward.StateError, "node agent is too old, update it"
-	case !sent:
-		out.Status.State = portforward.StatePending
+	if poll, seen := s.nodePolls.get(item.Node.ID); seen {
+		out.Status = poll.explain(out.Status, item.TunnelPort)
 	}
 	return out
+}
+
+// explain puts an old agent first. Without that every visitor would replace the
+// hint with a target that does not answer.
+func (p nodePoll) explain(status portforward.Status, tunnelPort int) portforward.Status {
+	_, sent := p.ports[tunnelPort]
+	switch {
+	case !p.supports:
+		status.State, status.Error = portforward.StateError, "node agent is too old, update it"
+	case status.State != portforward.StateError && !sent:
+		status.State = portforward.StatePending
+	}
+	return status
 }
 
 func (s *Server) portForwardStoreError(w stdhttp.ResponseWriter, err error) {

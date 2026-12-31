@@ -18,8 +18,8 @@ Before the update:
   Links, invitations, devices of people and everything else made with 1.8 are
   lost when you go back.
 - Update the hub first, then the node agents. Agents of 1.7 keep working, but
-  they cannot wake machines, list containers or report their networks, and they
-  hear about changes up to a minute later.
+  they cannot forward ports, wake machines, list containers or report their
+  networks, and they hear about changes up to a minute later.
 - Update all hubs that share a database before you use new features. A hub on
   1.7 cannot open shared links any more and ignores the new limits.
 - Hubs that share a database need the same keys. The log now says when the
