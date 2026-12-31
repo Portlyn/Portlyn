@@ -43,9 +43,9 @@ export interface ContainerList {
   services: ContainerService[];
 }
 
-/** SSH, mail, DNS, databases, caches and message queues have no web page. */
+/** SSH, mail, DNS, the Docker API, databases, caches and message queues have no web page. */
 const withoutPage = new Set([
-  21, 22, 25, 53, 110, 143, 465, 587, 853, 993, 995, 1433, 1521, 1883, 3306, 4222, 5432, 5672, 6379, 6380, 8883, 9042, 9092, 11211, 27017
+  21, 22, 25, 53, 110, 143, 465, 587, 853, 993, 995, 1433, 1521, 1883, 2375, 2376, 3306, 4222, 5432, 5672, 6379, 6380, 8883, 9042, 9092, 11211, 27017
 ]);
 const usualPorts = [80, 8080, 3000, 8000, 5000, 443, 8443];
 

@@ -37,6 +37,7 @@ describe("found containers", () => {
     expect(pagePort(container({ image: "portainer/portainer-ce", ports: [port(8000), port(9000), port(9443)] }))?.container_port).toBe(9000);
     expect(pagePort(container({ ports: [port(22), port(3000)] }))?.container_port).toBe(3000);
     expect(pagePort(container({ image: "postgres:18", ports: [port(5432)] }))).toBeUndefined();
+    expect(pagePort(container({ image: "tecnativa/docker-socket-proxy", ports: [port(2375)] }))).toBeUndefined();
     expect(pagePort(container({ ports: null }))).toBeUndefined();
   });
 
