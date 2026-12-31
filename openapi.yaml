@@ -349,6 +349,21 @@ components:
         last_used_at: { type: string, format: date-time, nullable: true }
         expires_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
+    ServiceKey:
+      type: object
+      properties:
+        id: { type: integer }
+        service_id: { type: integer }
+        name: { type: string }
+        prefix: { type: string }
+        status: { type: string, enum: [active, expired] }
+        paths: { type: array, items: { type: string } }
+        methods: { type: array, items: { type: string } }
+        in_address: { type: boolean }
+        created_by_id: { type: integer, nullable: true }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        expires_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
     Client:
       type: object
       properties:
@@ -976,6 +991,71 @@ paths:
         "201":
           description: Magic link
           content: { application/json: { schema: { $ref: "#/components/schemas/MagicLinkResponse" } } }
+
+  /services/{id}/keys:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    get:
+      summary: List the keys that let apps and scripts into a service
+      responses:
+        "200":
+          description: List. The key itself is never returned again.
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ServiceKey" } } } }
+        "404": { description: Service not found }
+    post:
+      summary: Create a key for a service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                expires_in_days: { type: integer, minimum: 1, maximum: 3650 }
+                paths:
+                  type: array
+                  maxItems: 50
+                  description: Empty for every path. Written like the paths of access rules.
+                  items: { type: string }
+                methods:
+                  type: array
+                  maxItems: 20
+                  description: Empty for every method. A WebSocket needs POST as well.
+                  items: { type: string }
+                in_address: { type: boolean, description: Accept the key as the query parameter portlyn_key }
+      responses:
+        "201":
+          description: Created. The key is in the response and cannot be shown later.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ServiceKey"
+                  - type: object
+                    properties:
+                      key: { type: string }
+        "404": { description: Service not found }
+
+  /services/{id}/keys/{keyId}:
+    delete:
+      summary: Revoke a key of a service
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+        - in: path
+          name: keyId
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Revoked }
+        "404": { description: Not found }
 
   /services/{id}/uptime:
     get:

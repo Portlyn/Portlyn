@@ -401,6 +401,10 @@ func (s *Server) Router() stdhttp.Handler {
 
 				r.Post("/services/{id}/magic-link", s.handleIssueMagicLink)
 
+				r.Get("/services/{id}/keys", s.handleListServiceKeys)
+				r.Post("/services/{id}/keys", s.handleCreateServiceKey)
+				r.Delete("/services/{id}/keys/{keyId}", s.handleDeleteServiceKey)
+
 				r.Get("/audit-webhooks", s.handleListAuditWebhooks)
 				r.Post("/audit-webhooks", s.handleCreateAuditWebhook)
 				r.Patch("/audit-webhooks/{id}", s.handleUpdateAuditWebhook)
