@@ -578,7 +578,7 @@ func main() {
 		}
 	})
 	proxyManager.OnChange(func(ctx context.Context) {
-		if err := errors.Join(networkBook.Refresh(ctx), portForwards.Sync(ctx)); err != nil && ctx.Err() == nil {
+		if err := errors.Join(networkBook.Refresh(ctx), portForwards.Sync(ctx), tunnelManager.ApplyPeers(ctx)); err != nil && ctx.Err() == nil {
 			logger.Warn("following a change failed", "error", err)
 		}
 	})

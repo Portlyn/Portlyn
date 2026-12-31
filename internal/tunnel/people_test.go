@@ -138,3 +138,39 @@ func TestOwnDevicesAreLimitedAndReachNoNetwork(t *testing.T) {
 		t.Fatalf("the config lacks the DNS server but is not marked, %v", err)
 	}
 }
+
+func TestADeviceTakenFromSomebodyNeedsANewConfig(t *testing.T) {
+	manager, _, clients := newDeviceManager(t)
+	ctx := t.Context()
+	lena, tom, nobody := uint(5), uint(6), uint(0)
+	_, device, err := manager.Provision(ctx, NewDevice{Name: "Laptop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clients.clients[0].ID = 1
+	key := device.WGPublicKey
+	for _, step := range []struct {
+		change DeviceChange
+		keeps  bool
+	}{
+		{DeviceChange{UserID: &lena}, true},
+		{DeviceChange{UserID: &lena, Name: new("Lena")}, true},
+		{DeviceChange{Enabled: new(false)}, true},
+		{DeviceChange{UserID: &tom}, false},
+	} {
+		updated, err := manager.UpdateClient(ctx, 1, step.change)
+		if err != nil || (updated.WGPublicKey == key) != step.keeps {
+			t.Fatalf("%+v: %+v %v", step.change, updated, err)
+		}
+	}
+	items, _ := clients.List(ctx)
+	if err := manager.MarkOutdated(ctx, items); err != nil || !items[0].Outdated || items[0].Enabled {
+		t.Fatalf("%+v %v", items[0], err)
+	}
+	if _, renewed, err := manager.RotateClient(ctx, 1); err != nil || renewed.WGPublicKey == "" || renewed.Enabled {
+		t.Fatalf("%+v %v", renewed, err)
+	}
+	if updated, err := manager.UpdateClient(ctx, 1, DeviceChange{UserID: &nobody}); err != nil || updated.WGPublicKey != "" {
+		t.Fatalf("whoever gets it next would share it with the one before: %+v %v", updated, err)
+	}
+}

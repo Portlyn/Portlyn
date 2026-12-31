@@ -20,6 +20,7 @@ type myDevice struct {
 	ID            uint       `json:"id"`
 	Name          string     `json:"name"`
 	Outdated      bool       `json:"outdated"`
+	Enabled       bool       `json:"enabled"`
 	LastHandshake *time.Time `json:"last_handshake"`
 	CreatedAt     time.Time  `json:"created_at"`
 }
@@ -69,7 +70,7 @@ func (s *Server) handleListMyDevices(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 	handshakes := s.tunnel.PeerHandshakes()
 	for _, item := range own {
-		device := myDevice{ID: item.ID, Name: item.Name, Outdated: item.Outdated, CreatedAt: item.CreatedAt}
+		device := myDevice{ID: item.ID, Name: item.Name, Outdated: item.Outdated, Enabled: item.Enabled, CreatedAt: item.CreatedAt}
 		if at, ok := handshakes[item.WGPublicKey]; ok {
 			device.LastHandshake = &at
 		}

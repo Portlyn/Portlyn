@@ -414,6 +414,7 @@ export interface MyDevice {
   id: number;
   name: string;
   outdated: boolean;
+  enabled: boolean;
   last_handshake: string | null;
   created_at: string;
 }

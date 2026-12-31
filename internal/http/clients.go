@@ -27,6 +27,7 @@ type updateClientRequest struct {
 	Networks       *[]string `json:"networks" validate:"omitempty,max=64"`
 	Ports          *string   `json:"ports" validate:"omitempty,max=512"`
 	UserID         *uint     `json:"user_id"`
+	Enabled        *bool     `json:"enabled"`
 }
 
 type clientConfigResponse struct {
@@ -116,7 +117,7 @@ func (s *Server) handleUpdateClient(w stdhttp.ResponseWriter, r *stdhttp.Request
 	if req.UserID != nil && *req.UserID != 0 && !s.checkDeviceOwner(w, r, *req.UserID) {
 		return
 	}
-	change := tunnel.DeviceChange{Name: req.Name, Description: req.Description, Ports: req.Ports, UserID: req.UserID}
+	change := tunnel.DeviceChange{Name: req.Name, Description: req.Description, Ports: req.Ports, UserID: req.UserID, Enabled: req.Enabled}
 	if req.AllowedNodeIDs != nil {
 		change.Access = &tunnel.DeviceAccess{NodeIDs: *req.AllowedNodeIDs}
 		if req.Networks != nil {
@@ -142,6 +143,7 @@ func (s *Server) handleUpdateClient(w stdhttp.ResponseWriter, r *stdhttp.Request
 		"networks":         client.Networks,
 		"ports":            client.Ports,
 		"user_id":          client.UserID,
+		"enabled":          client.Enabled,
 	})
 	writeJSON(w, stdhttp.StatusOK, items[0])
 }

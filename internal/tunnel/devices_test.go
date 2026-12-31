@@ -85,7 +85,7 @@ func TestDevicesFollowTheEndpoint(t *testing.T) {
 	if _, _, err := manager.ProvisionClient(ctx, "Phone", "", DeviceAccess{NodeIDs: []uint{1}}); err != nil {
 		t.Fatal(err)
 	}
-	clients.clients = append(clients.clients, domain.Client{ID: 9, Name: "from before", WGTunnelIP: "10.42.0.9", WGAllowedIPs: "192.168.1.0/24,192.168.5.0/24", AllowedNodeIDs: "1"})
+	clients.clients = append(clients.clients, domain.Client{ID: 9, Name: "from before", WGPublicKey: "old", WGTunnelIP: "10.42.0.9", WGAllowedIPs: "192.168.1.0/24,192.168.5.0/24", AllowedNodeIDs: "1"})
 	if _, err := manager.UpdateSettings(ctx, SettingsChange{Endpoint: new("new.example.com")}); err != nil {
 		t.Fatal(err)
 	}

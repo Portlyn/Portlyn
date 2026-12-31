@@ -229,6 +229,12 @@ func TestDeviceOwnerAndPortsAreChecked(t *testing.T) {
 	if status := hub.call(http.MethodPatch, path, `{"user_id":0,"ports":""}`, &updated); status != http.StatusOK || updated.UserID != nil || updated.Ports != "" {
 		t.Fatalf("%d %+v", status, updated)
 	}
+	if !updated.Outdated || !updated.Enabled {
+		t.Errorf("taken away: %+v", updated)
+	}
+	if status := hub.call(http.MethodPatch, path, `{"enabled":false}`, &updated); status != http.StatusOK || updated.Enabled {
+		t.Errorf("blocked: %d %+v", status, updated)
+	}
 	for _, body := range []string{`{"dns_resolver":"pihole"}`, `{"dns_resolver":"10.42.0.1"}`, `{"devices_per_person":-1}`} {
 		if status := hub.call(http.MethodPatch, "/tunnel/settings", body, nil); status < 400 || status >= 500 {
 			t.Errorf("%s got %d", body, status)

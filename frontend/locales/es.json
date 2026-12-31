@@ -83,6 +83,7 @@
   "device.addFailed": "No se pudo añadir el dispositivo.",
   "device.addedOn": "Añadido el {date}",
   "device.config": "Configuración de WireGuard para {name}",
+  "device.blocked": "Bloqueado",
   "device.configFailed": "No se pudo crear la configuración.",
   "device.configOnce": "Esta configuración solo se muestra una vez.",
   "device.confirmConfig": "¿Nueva configuración para {name}?",

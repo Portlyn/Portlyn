@@ -806,6 +806,7 @@ components:
         ports: { type: string, description: 'Ports the device may reach behind its nodes, such as 443,8000-8100. Empty for all.' }
         user_id: { type: integer, nullable: true, description: The person who is signed in by this device }
         outdated: { type: boolean, description: The device needs a new config }
+        enabled: { type: boolean, description: A blocked device cannot connect }
         wg_last_handshake: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
     MyDevice:
@@ -814,6 +815,7 @@ components:
         id: { type: integer }
         name: { type: string }
         outdated: { type: boolean, description: The device needs a new config }
+        enabled: { type: boolean, description: A blocked device cannot connect }
         last_handshake: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
     ClientConfig:
@@ -3622,7 +3624,8 @@ paths:
       summary: Update a client
       description: |
         The config of the device stays valid. It is marked as outdated if it
-        lacks a network that the device may reach now.
+        lacks a network that the device may reach now. When the device is taken
+        from a person its config stops working, it needs a new one.
       parameters:
         - in: path
           name: id
@@ -3646,6 +3649,7 @@ paths:
                   items: { type: string }
                 ports: { type: string, maxLength: 512, description: Empty for all ports }
                 user_id: { type: integer, description: 0 for nobody }
+                enabled: { type: boolean, description: False blocks the device }
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }
         "400": { description: Invalid request or a network that no chosen node announces }

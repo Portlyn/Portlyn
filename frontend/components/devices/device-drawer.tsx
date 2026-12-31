@@ -47,7 +47,7 @@ export function DeviceDrawer({
   onClose: () => void;
 }) {
   const mono = (value?: string): ReactNode => (value ? <span className="mono">{value}</span> : "None");
-  const state = device && deviceState(device.outdated, device.wg_last_handshake);
+  const state = device && deviceState(device, device.wg_last_handshake);
   const reach = device ? reachOf(device, nodes) : [];
   return (
     <Drawer
