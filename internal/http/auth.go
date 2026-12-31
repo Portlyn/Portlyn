@@ -139,7 +139,7 @@ func (s *Server) handleRefreshSession(w stdhttp.ResponseWriter, r *stdhttp.Reque
 	result, err := s.auth.RefreshSession(r.Context(), refreshToken, s.requestMeta(r))
 	if err != nil {
 		switch {
-		case errors.Is(err, auth.ErrSessionRevoked), errors.Is(err, auth.ErrRefreshExpired), errors.Is(err, auth.ErrInvalidToken):
+		case errors.Is(err, auth.ErrSessionRevoked), errors.Is(err, auth.ErrRefreshExpired), errors.Is(err, auth.ErrInvalidToken), errors.Is(err, auth.ErrInactiveUser):
 			writeError(w, stdhttp.StatusUnauthorized, "invalid_refresh_token", "refresh token is invalid or expired")
 		default:
 			s.internalError(w, err)
@@ -201,12 +201,6 @@ func (s *Server) writeLoginResult(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 }
 
 func (s *Server) handleLogoutSession(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	token := s.auth.SessionTokenFromRequest(r)
-	if token != "" {
-		if claims, err := s.auth.ParseToken(token); err == nil && claims.SessionID != 0 {
-			_ = s.auth.RevokeSession(r.Context(), claims.UserID, claims.SessionID)
-		}
-	}
 	secure := s.requestSecure(r)
 	s.auth.ClearSessionCookie(w, secure)
 	s.auth.ClearRefreshCookie(w, secure)
@@ -219,3 +213,7 @@ func (s *Server) responseAuthToken(token string) string {
 	}
 	return ""
 }
+	if err := s.auth.Logout(r.Context(), s.auth.SessionTokenFromRequest(r), s.auth.RefreshTokenFromRequest(r)); err != nil {
+		s.internalError(w, err)
+		return
+	}

@@ -34,6 +34,19 @@ func (s *SessionStore) GetByRefreshHash(ctx context.Context, refreshHash string)
 	return &item, nil
 }
 
+// GetByPreviousRefreshHash finds the session whose token was replaced after since.
+func (s *SessionStore) GetByPreviousRefreshHash(ctx context.Context, refreshHash string, since time.Time) (*domain.Session, error) {
+	var item domain.Session
+	err := s.db.WithContext(ctx).Where("previous_token_hash = ? AND refreshed_at >= ?", refreshHash, since).First(&item).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
 func (s *SessionStore) GetByID(ctx context.Context, id uint) (*domain.Session, error) {
 	var item domain.Session
 	err := s.db.WithContext(ctx).First(&item, id).Error
@@ -68,12 +81,14 @@ func (s *SessionStore) Rotate(ctx context.Context, item *domain.Session, previou
 	result := s.db.WithContext(ctx).Model(&domain.Session{}).
 		Where("id = ? AND revoked_at IS NULL AND refresh_token_hash = ?", item.ID, previousRefreshHash).
 		Updates(map[string]any{
-			"token_id":           item.TokenID,
-			"refresh_token_hash": item.RefreshTokenHash,
-			"user_agent":         item.UserAgent,
-			"remote_addr":        item.RemoteAddr,
-			"last_seen_at":       item.LastSeenAt,
-			"expires_at":         item.ExpiresAt,
+			"token_id":            item.TokenID,
+			"refresh_token_hash":  item.RefreshTokenHash,
+			"previous_token_hash": previousRefreshHash,
+			"refreshed_at":        item.LastSeenAt,
+			"user_agent":          item.UserAgent,
+			"remote_addr":         item.RemoteAddr,
+			"last_seen_at":        item.LastSeenAt,
+			"expires_at":          item.ExpiresAt,
 		})
 	if result.Error != nil {
 		return result.Error
