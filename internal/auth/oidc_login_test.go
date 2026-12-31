@@ -186,3 +186,22 @@ func TestSingleSignOnAndAdminRights(t *testing.T) {
 		})
 	}
 }
+
+func TestRightsTakenAwayBySingleSignOnEndAtOnce(t *testing.T) {
+	ctx := context.Background()
+	p := newProvider(t, config.OIDCConfig{AdminRoleClaimPath: "groups", AdminRoleValue: "admins"})
+	p.service.cacheTTL = time.Minute
+	if err := p.users.Create(ctx, &domain.User{Email: "root@example.com", Role: domain.RoleAdmin, Active: true, AuthProvider: domain.AuthProviderLocal}); err != nil {
+		t.Fatal(err)
+	}
+	p.claims["groups"] = []string{"admins"}
+	laptop := p.signIn(t)
+	if user, _, _, err := p.service.AuthenticateAccessToken(ctx, laptop.Token); err != nil || user.Role != domain.RoleAdmin {
+		t.Fatalf("not an admin before: %v %v", user, err)
+	}
+	p.claims["groups"] = []string{}
+	p.signIn(t)
+	if user, _, _, err := p.service.AuthenticateAccessToken(ctx, laptop.Token); err != nil || user.Role != domain.RoleViewer {
+		t.Fatalf("the other browser keeps the rights: %v %v", user, err)
+	}
+}
