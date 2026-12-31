@@ -36,7 +36,6 @@ export class Api {
     return this.request.fetch(`/api/v1${path}`, { method, data: data as never, headers: { "X-CSRF-Token": csrf } });
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private async call<T = any>(method: string, path: string, data?: unknown): Promise<T> {
     const answer = await this.send(method, path, data);
     const text = await answer.text();
@@ -44,13 +43,9 @@ export class Api {
     return (answer.headers()["content-type"]?.includes("json") ? JSON.parse(text) : text) as T;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   get = <T = any>(path: string) => this.call<T>("GET", path);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   post = <T = any>(path: string, data?: unknown) => this.call<T>("POST", path, data);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   patch = <T = any>(path: string, data: unknown) => this.call<T>("PATCH", path, data);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   put = <T = any>(path: string, data?: unknown) => this.call<T>("PUT", path, data);
   delete = (path: string) => this.send("DELETE", path);
 }
@@ -75,7 +70,9 @@ export class Lab {
   }
 
   async end() {
-    for (const step of this.undo.reverse()) await step();
+    const results: unknown[] = [];
+    for (const step of this.undo.reverse()) await step().catch((error) => results.push(error));
+    expect(results).toEqual([]);
   }
 
   get port() {
@@ -161,6 +158,7 @@ export async function enter(context: BrowserContext, baseURL: string, { email, p
 
 export const test = base.extend<{ lab: Lab; admin: Page }, { api: Api; mail: MailServer; tools: Tools }>({
   api: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the names of the fixtures from it
     async ({}, use) => {
       const api = await Api.signIn(process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000");
       await use(api);
@@ -181,6 +179,7 @@ export const test = base.extend<{ lab: Lab; admin: Page }, { api: Api; mail: Mai
     { scope: "worker" }
   ],
   tools: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the names of the fixtures from it
     async ({}, use) => {
       const tools = await startTools();
       await use(tools);

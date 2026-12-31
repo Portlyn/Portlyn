@@ -35,15 +35,15 @@ export async function startFreshHub(baseURL: string, certificate?: { cert: strin
   hub.stderr?.on("data", keep);
 
   const deadline = Date.now() + 30_000;
-  let link: string | undefined;
-  while (!(link = /https?:\/\/\S+\/setup\S*/.exec(log)?.[0])) {
+  const printed = () => /https?:\/\/\S+\/setup\S*/.exec(log)?.[0];
+  while (!printed()) {
     if (hub.exitCode !== null || Date.now() > deadline) {
       hub.kill();
       throw new Error(`the hub printed no setup link:\n${log}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  const setupLink = new URL(link.replace(/["\\].*$/, ""));
+  const setupLink = new URL(printed()!.replace(/["\\].*$/, ""));
   const url = certificate ? `https://localhost:${port + 2}` : `http://localhost:${port}`;
   return {
     url,

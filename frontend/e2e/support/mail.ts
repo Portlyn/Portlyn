@@ -78,7 +78,7 @@ export async function startMailServer() {
     mails,
     to: (address: string) => mails.filter((mail) => mail.to.includes(address)),
     close: () => {
-      sockets.forEach((socket) => socket.destroy());
+      for (const socket of sockets) socket.destroy();
       return new Promise((resolve) => server.close(resolve));
     }
   };
