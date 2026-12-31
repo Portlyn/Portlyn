@@ -33,7 +33,7 @@ async function globalSetup(config: FullConfig) {
     const newPassword = page.getByLabel("New password");
     if (await newPassword.isVisible()) {
       await newPassword.fill(ADMIN_PASSWORD);
-      await page.getByLabel("Repeat password").fill(ADMIN_PASSWORD);
+      await page.getByLabel("Repeat new password").fill(ADMIN_PASSWORD);
       await page.getByRole("button", { name: "Continue", exact: true }).click();
       await expect(newPassword).toBeHidden({ timeout: 15_000 });
     }
