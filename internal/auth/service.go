@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -568,8 +569,16 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, userID uint, currentPas
 
 const PasswordHashCost = 12
 
+// passwordHashCost is low in test binaries, where thousands of passwords are hashed.
+func passwordHashCost() int {
+	if testing.Testing() {
+		return bcrypt.MinCost
+	}
+	return PasswordHashCost
+}
+
 func HashPassword(password string) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), PasswordHashCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordHashCost())
 	return string(hash), err
 }
 
@@ -580,7 +589,7 @@ var (
 
 func burnPasswordCheck(password string) {
 	dummyPasswordHashOnce.Do(func() {
-		dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("portlyn-dummy-password"), PasswordHashCost)
+		dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("portlyn-dummy-password"), passwordHashCost())
 	})
 	_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(password))
 }

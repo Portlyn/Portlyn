@@ -23,9 +23,10 @@ import (
 
 const passphrase = "correct horse battery"
 
-func TestMain(m *testing.M) {
-	workFactor = 10
-	os.Exit(m.Run())
+func TestGuessingAPassphraseStaysSlow(t *testing.T) {
+	if workFactor < 18 {
+		t.Fatalf("work factor %d", workFactor)
+	}
 }
 
 func openDatabase(t *testing.T, cfg config.Config) *gorm.DB {

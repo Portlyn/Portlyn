@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"testing"
 	"time"
 
 	"filippo.io/age"
@@ -29,7 +30,15 @@ const (
 )
 
 // workFactor makes guessing a passphrase take about a second per attempt.
-var workFactor = 18
+const workFactor = 18
+
+// currentWorkFactor is low in test binaries, which make many backups.
+func currentWorkFactor() int {
+	if testing.Testing() {
+		return 10
+	}
+	return workFactor
+}
 
 var (
 	ErrPassphrase = errors.New("the passphrase is wrong")
@@ -116,7 +125,7 @@ func Write(ctx context.Context, out io.Writer, db *gorm.DB, passphrase, version 
 	if err != nil {
 		return err
 	}
-	recipient.SetWorkFactor(workFactor)
+	recipient.SetWorkFactor(currentWorkFactor())
 	encrypted, err := age.Encrypt(out, recipient)
 	if err != nil {
 		return err
