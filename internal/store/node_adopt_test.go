@@ -31,4 +31,14 @@ func TestEnrollingTakesThePlaceOfAPreparedNode(t *testing.T) {
 	if second := enroll("two"); second.ID == first.ID {
 		t.Fatal("a node that has connected must never be replaced")
 	}
+
+	now := time.Now().UTC()
+	revoked := &domain.Node{Name: "attic", TunnelRevokedAt: &now}
+	if err := nodes.Create(ctx, revoked); err != nil {
+		t.Fatal(err)
+	}
+	next := &domain.Node{Name: "attic", HeartbeatTokenHash: "three", LastSeenAt: &now}
+	if ok, err := nodes.EnrollWithToken(ctx, next, newSingleUseToken(t, tokens, "three").ID, true, now, nil); err != nil || !ok || next.ID == revoked.ID {
+		t.Fatalf("a revoked node was taken over: %v, %v", ok, err)
+	}
 }
