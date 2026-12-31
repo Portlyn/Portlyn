@@ -120,6 +120,7 @@ export default function ServiceGroupsPage() {
         </PanelHead>
         {items ? (
           <DataTable
+            section="service_groups"
             items={items}
             rowKey={(group) => group.id}
             main={(group) => ({
@@ -155,6 +156,7 @@ export default function ServiceGroupsPage() {
         onClose={form.close}
         title={form.item ? form.item.name : "New group"}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel={form.item ? "Save" : "Create"} />}
+        source={{ section: "service_groups", id: form.item?.id }}
       >
         <GroupForm key={form.item?.id ?? "new"} id={FORM} group={form.item} services={services} groups={groups} onSubmit={submit} />
       </Drawer>

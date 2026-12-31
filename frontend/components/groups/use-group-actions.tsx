@@ -66,6 +66,7 @@ export function useGroupActions({ reload, onDeleted }: { reload: () => Promise<v
         onClose={close}
         title={form.group ? form.group.name : "New group"}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={close} submitLabel={form.group ? "Save" : "Create"} />}
+        source={{ section: "groups", id: form.group?.id }}
       >
         <GroupForm key={form.key} id={FORM} group={form.group} onSubmit={(payload) => void save(payload)} />
       </Drawer>

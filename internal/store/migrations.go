@@ -165,8 +165,11 @@ var migrations = []Migration{
 	monitoringMigration,
 	dashboardTemporaryHost,
 	peopleMigration,
+	trafficTotals,
 	migration0023,
+	setupFileMigration,
 	appShortcuts,
+	devicesOfPeople,
 	languages,
 }
 

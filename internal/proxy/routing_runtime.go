@@ -149,6 +149,8 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 	chosenTransport := m.transport
 	if viaNode && m.tunnelTransport != nil && m.tunnelDialer != nil && m.tunnelDialer.Started() {
 		chosenTransport = m.tunnelTransport
+	} else if m.tunnelDialer != nil && m.tunnelDialer.Started() && domain.WaitsForNode(config.Service) {
+		chosenTransport = waitingTransport
 	}
 	upstreamServerName := upstreamTLSServerName(config.Service, config.TargetURL)
 	switch {

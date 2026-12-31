@@ -1,11 +1,9 @@
 package http
 
 import (
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
-	"net"
 	"net/netip"
 	"net/url"
 	"portlyn/internal/domain"
@@ -56,7 +54,7 @@ func resolveTargetHost(host string) ([]netip.Addr, error) {
 	if targetHostResolver != nil {
 		return targetHostResolver(host)
 	}
-	ips, err := net.DefaultResolver.LookupIP(context.Background(), "ip", host)
+	ips, err := lookUpHost(host)
 	if err != nil {
 		return nil, err
 	}

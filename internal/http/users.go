@@ -155,6 +155,9 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 	s.auth.InvalidateUser(user.ID)
+	if originalActive != user.Active {
+		s.applyDevices(r)
+	}
 	closed := req.Active != nil && !user.Active
 	if closed || (req.Role != nil && user.Role != domain.RoleAdmin) {
 		if err := s.endHandedOut(r, user.ID, !closed); err != nil {
@@ -271,6 +274,7 @@ func (s *Server) handleDeleteUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	}
 	s.auth.InvalidateUser(user.ID)
 	s.proxy.EndConnections(user.ID)
+	s.applyDevices(r)
 
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "user", &user.ID, map[string]any{
 		"email": user.Email,

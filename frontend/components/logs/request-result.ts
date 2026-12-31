@@ -3,7 +3,8 @@ import type { AccessLogEntry } from "@/lib/types";
 
 export const outcomeOptions = [
   { value: "proxied", label: "Delivered" },
-  { value: "denied", label: "Refused" },
+  { value: "refused", label: "Refused" },
+  { value: "sign_in", label: "Sent to sign in" },
   { value: "not_found", label: "No service" },
   { value: "degraded", label: "Service paused" }
 ];
@@ -16,6 +17,7 @@ const reasons: Record<string, string> = {
   network_policy: "Refused, address or country not allowed",
   access_rule_deny: "Refused by an access rule",
   access_window: "Refused, outside the allowed hours",
+  devices_only: "Refused, only open to connected devices",
   non_canonical_path: "Refused, invalid path",
   ambiguous_path: "Refused, invalid path",
   bootstrap_admin_local_only: "Refused, first setup only works from the local network",

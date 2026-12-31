@@ -127,7 +127,31 @@ func (s *AppSettingsStore) SeedDefaults(ctx context.Context, cfg config.Config) 
 		return err
 	}
 
-	item := &domain.AppSettings{
+	item := DefaultAppSettings(cfg)
+	if err := s.Upsert(ctx, item); err != nil {
+		return err
+	}
+	return s.seedSignInProvider(ctx, item, cfg)
+}
+
+func (s *AppSettingsStore) seedSignInProvider(ctx context.Context, item *domain.AppSettings, cfg config.Config) error {
+	if !cfg.OIDC.Enabled || strings.TrimSpace(cfg.OIDC.IssuerURL) == "" {
+		return nil
+	}
+	providers := NewSignInProviderStore(s.db, cfg.DataEncryptionSecrets())
+	provider := providerFromSettings(item)
+	err := providers.Save(ctx, provider)
+	if err != nil {
+		// Another hub that starts at the same time was faster.
+		if taken, takenErr := providers.NameTaken(ctx, provider.Name, 0); takenErr == nil && taken {
+			return nil
+		}
+	}
+	return err
+}
+
+func DefaultAppSettings(cfg config.Config) *domain.AppSettings {
+	return &domain.AppSettings{
 		ID:                        appSettingsSingletonID,
 		FrontendBaseURL:           cfg.FrontendBaseURL,
 		AuthBrandName:             "Portlyn",
@@ -171,26 +195,6 @@ func (s *AppSettingsStore) SeedDefaults(ctx context.Context, cfg config.Config) 
 		RedirectHTTPToHTTPS:       strings.HasPrefix(strings.ToLower(cfg.FrontendBaseURL), "https://"),
 		PublicAddresses:           domain.JSONStringSlice{},
 	}
-	if err := s.Upsert(ctx, item); err != nil {
-		return err
-	}
-	return s.seedSignInProvider(ctx, item, cfg)
-}
-
-func (s *AppSettingsStore) seedSignInProvider(ctx context.Context, item *domain.AppSettings, cfg config.Config) error {
-	if !cfg.OIDC.Enabled || strings.TrimSpace(cfg.OIDC.IssuerURL) == "" {
-		return nil
-	}
-	providers := NewSignInProviderStore(s.db, cfg.DataEncryptionSecrets())
-	provider := providerFromSettings(item)
-	err := providers.Save(ctx, provider)
-	if err != nil {
-		// Another hub that starts at the same time was faster.
-		if taken, takenErr := providers.NameTaken(ctx, provider.Name, 0); takenErr == nil && taken {
-			return nil
-		}
-	}
-	return err
 }
 
 func (s *AppSettingsStore) MigrateStoredSecrets(ctx context.Context) (int, error) {

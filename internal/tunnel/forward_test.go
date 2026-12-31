@@ -54,7 +54,7 @@ func TestBuildForwardRulesScopesClientsToAllowedNodes(t *testing.T) {
 		{"192.168.1.10", "10.42.1.4", false},
 	}
 	for _, tc := range cases {
-		got := srv.forwardAllowed(netip.MustParseAddr(tc.src), netip.MustParseAddr(tc.dst))
+		got := srv.forwardAllowed(Flow{Src: netip.MustParseAddr(tc.src), Dst: netip.MustParseAddr(tc.dst)})
 		if got != tc.want {
 			t.Errorf("forwardAllowed(%s -> %s) = %v, want %v", tc.src, tc.dst, got, tc.want)
 		}
@@ -71,7 +71,7 @@ func TestBuildForwardRulesScopesClientsToAllowedNodes(t *testing.T) {
 
 func TestForwardAllowedDeniesWithoutRules(t *testing.T) {
 	srv := NewServer(ServerOptions{})
-	if srv.forwardAllowed(netip.MustParseAddr("10.42.1.2"), netip.MustParseAddr("10.42.0.2")) {
+	if srv.forwardAllowed(Flow{Src: netip.MustParseAddr("10.42.1.2"), Dst: netip.MustParseAddr("10.42.0.2")}) {
 		t.Fatal("expected forwarding to be denied before any rules are set")
 	}
 }
@@ -95,8 +95,8 @@ func TestNetStackInboundFilterDropsPackets(t *testing.T) {
 		t.Fatal("expected packets to pass without a filter")
 	}
 	var seenSrc, seenDst netip.Addr
-	ns.SetInboundFilter(func(src, dst netip.Addr) bool {
-		seenSrc, seenDst = src, dst
+	ns.SetInboundFilter(func(flow Flow) bool {
+		seenSrc, seenDst = flow.Src, flow.Dst
 		return false
 	})
 	if ns.allowInbound(packet) {

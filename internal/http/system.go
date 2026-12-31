@@ -185,7 +185,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	ready := s.evaluateReadiness(healthCtx)
 	serviceHealth := s.evaluateServiceStatus(healthCtx)
-	clusterHealth := s.evaluateClusterStatus(healthCtx)
+	clusterHealth := append(s.evaluateClusterStatus(healthCtx), s.setupConditions()...)
 	summary := summarizeConditions(append(append([]StatusCondition{}, ready...), append(serviceHealth, clusterHealth...)...))
 	status := overallHealthLevel(summary)
 	dbStatus := HealthLevelOK

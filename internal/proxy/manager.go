@@ -382,7 +382,8 @@ func (m *Manager) RuntimeRoutes() []RuntimeRoute {
 func (m *Manager) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		startedAt := time.Now()
-		writer := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		meter := &requestMeter{}
+		writer := middleware.NewWrapResponseWriter(meter.wrap(w, r), r.ProtoMajor)
 		var matchedRoute *Route
 		var matchedRule *compiledAccessRule
 		var user *domain.User
@@ -390,7 +391,7 @@ func (m *Manager) Handler() http.Handler {
 		reason := "upstream"
 
 		defer func() {
-			m.logAccess(r, writer, startedAt, matchedRoute, matchedRule, user, outcome, reason)
+			m.logAccess(r, writer, meter, startedAt, matchedRoute, matchedRule, user, outcome, reason)
 		}()
 
 		canonicalPath, ok := canonicalRequestPath(r.URL.Path)
@@ -464,6 +465,13 @@ func (m *Manager) Handler() http.Handler {
 			outcome = "denied"
 			reason = "invalid_configuration"
 			refuse(writer, r, http.StatusServiceUnavailable, "invalid_configuration", "the settings of this service are not valid", notAvailable(route))
+			return
+		}
+
+		if device, _ := deviceOf(r); route.Service.DevicesOnly && device == nil {
+			outcome = "denied"
+			reason = "devices_only"
+			refuse(writer, r, http.StatusForbidden, "devices_only", "this service is only open to connected devices", onlyFromDevices(route))
 			return
 		}
 
@@ -630,7 +638,7 @@ func (m *Manager) handleSessionBridge(w http.ResponseWriter, r *http.Request) bo
 	return true
 }
 
-func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWriter, startedAt time.Time, route *Route, rule *compiledAccessRule, user *domain.User, outcome, reason string) {
+func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWriter, meter *requestMeter, startedAt time.Time, route *Route, rule *compiledAccessRule, user *domain.User, outcome, reason string) {
 	if writer == nil {
 		return
 	}
@@ -659,7 +667,7 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		"trace_id", requestID,
 		"method", r.Method,
 		"host", normalizeHost(r.Host),
-		"path", r.URL.Path,
+		"path", accesslog.WithoutToken(r.URL.Path),
 		"status", statusCode,
 		"latency_ms", latency.Milliseconds(),
 		"bytes", writer.BytesWritten(),
@@ -720,19 +728,25 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		args = append(args, "user_id", user.ID, "user_role", user.Role)
 		details["user_id"] = user.ID
 	}
+	device, _ := deviceOf(r)
+	if device != nil {
+		args = append(args, "device_id", device.ID, "device", device.Name)
+		details["device"] = device.Name
+	}
 	if m.logger != nil {
 		m.logger.Info("proxy request completed", args...)
 	}
 	if m.accessLog != nil && outcome != "admin" {
 		entry := accesslog.Entry{
-			Time:       startedAt.UTC(),
+			Time:       startedAt.Add(latency).UTC(),
 			RequestID:  requestID,
 			Method:     r.Method,
 			Host:       normalizeHost(r.Host),
 			Path:       r.URL.Path,
 			Status:     statusCode,
 			LatencyMs:  latency.Milliseconds(),
-			Bytes:      writer.BytesWritten(),
+			Bytes:      writer.BytesWritten() + int(meter.out.Load()),
+			BytesIn:    meter.in.Load(),
 			RemoteAddr: remoteAddr,
 			PeerAddr:   peerAddr,
 			UserAgent:  r.UserAgent(),
@@ -750,6 +764,12 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		if user != nil {
 			entry.UserID = &user.ID
 			entry.UserEmail = user.Email
+		}
+		if device != nil {
+			entry.Device, entry.DeviceID = device.Name, device.ID
+			if device.UserID != nil {
+				entry.DeviceUserID = *device.UserID
+			}
 		}
 		if rule != nil {
 			entry.AccessRule = "#" + strconv.Itoa(rule.Index)
@@ -870,6 +890,9 @@ func isLocalRequestSource(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
+	if _, inTunnel := deviceOf(r); inTunnel {
+		return false
+	}
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err != nil {
 		host = strings.TrimSpace(r.RemoteAddr)
@@ -963,6 +986,9 @@ func (m *Manager) requestURL(r *http.Request) string {
 
 func (m *Manager) requestFromTrustedProxy(r *http.Request) bool {
 	if r == nil || len(m.trustedProxyCIDRs) == 0 {
+		return false
+	}
+	if _, inTunnel := deviceOf(r); inTunnel {
 		return false
 	}
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))

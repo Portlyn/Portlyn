@@ -57,6 +57,16 @@ The first one migrates, the rest wait and then find nothing to do.
 Not every migration can be undone. Ones that drop data have no down step and
 `migrate down` refuses them; restore from a backup instead.
 
+## export, apply, import
+
+```bash
+portlyn export --output setup.yaml
+portlyn apply [--dry-run] [--prune] setup.yaml
+portlyn import pangolin|npm FILE --output setup.yaml
+```
+
+`export` and `apply` also take `--url` and `--token` for another hub. See [Setup as a file](/guides/setup-as-a-file/).
+
 ## update
 
 Pulls the latest release, verifies the SHA-256 and the Sigstore signature against a trust root embedded in the binary, swaps atomically, and restarts the service. If the new version does not start, the old one and the database from before the update come back. Flags: `--check` (just look), `--version v1.2.3`, `--no-restart`, `--unit`. The node agent has the same command.

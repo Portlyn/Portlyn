@@ -90,12 +90,16 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Per service routing through a tunnel node by setting `node_id` on the service
 - Nodes report their local networks, one click shares a LAN with your devices
 - Roaming clients with a WireGuard config and QR code for the official WireGuard app
+- Devices sign their person in, open services by name in the tunnel, and can be limited to nodes, networks and ports
 
 ### Audit and operations
 
 - Hash chained audit log with previous hash verification and optional retention (`AUDIT_RETENTION_DAYS`)
+- Request log with search, live view and CSV export, kept in daily files for as long as you choose
+- Traffic per service, port and country, with alerts for a monthly limit
 - Webhook fan out to Slack, Discord, ntfy, and generic JSON, signed with HMAC-SHA256
 - Per service exposure scanner with DNS, TLS, header, redirect, and auth posture checks
+- The whole setup as a YAML file: export, dry run, apply, follow a file from Git, import from Pangolin and Nginx Proxy Manager
 - Access tester and per request decision trace for troubleshooting policy denials
 
 ### Supply chain

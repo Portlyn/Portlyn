@@ -56,15 +56,24 @@ export function toAccess(selected: string[], nodes: Node[]): { access: DeviceAcc
 
 const CONNECTED_MS = 180_000;
 
-export function deviceState(device: MeshClient, now = Date.now()): { tone: Tone; label: string } {
-  if (device.outdated) {
-    return { tone: "warn", label: "Needs a new code" };
+export function deviceState(outdated: boolean, lastHandshake?: string | null, now = Date.now()): { tone: Tone; label: string } {
+  if (outdated) {
+    return { tone: "warn", label: "Needs a new config" };
   }
-  if (!hasDate(device.wg_last_handshake)) {
+  if (!hasDate(lastHandshake)) {
     return { tone: "wait", label: "Not connected" };
   }
-  const since = now - new Date(device.wg_last_handshake).getTime();
-  return since < CONNECTED_MS
-    ? { tone: "ok", label: "Connected" }
-    : { tone: "off", label: `Connected ${formatRelative(device.wg_last_handshake, "", now)}` };
+  const since = now - new Date(lastHandshake).getTime();
+  return since < CONNECTED_MS ? { tone: "ok", label: "Connected" } : { tone: "off", label: `Connected ${formatRelative(lastHandshake, "", now)}` };
+}
+
+export function portsProblem(value: string) {
+  for (const part of value.split(",").map((entry) => entry.trim())) {
+    if (!part) continue;
+    const match = /^(\d{1,5})(?:\s*-\s*(\d{1,5}))?$/.exec(part);
+    const first = Number(match?.[1]);
+    const last = Number(match?.[2] ?? match?.[1]);
+    if (!match || first < 1 || last < first || last > 65_535) return `${part} is not a port like 443 or a range like 8000-8100`;
+  }
+  return null;
 }

@@ -26,6 +26,7 @@ export default function GroupsPage() {
         </PanelHead>
         {groups ? (
           <DataTable
+            section="groups"
             items={groups}
             rowKey={(group) => group.id}
             main={(group) => ({

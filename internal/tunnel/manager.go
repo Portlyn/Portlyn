@@ -115,6 +115,7 @@ type ClientRepo interface {
 	List(ctx context.Context) ([]domain.Client, error)
 	Create(ctx context.Context, client *domain.Client) error
 	GetByID(ctx context.Context, id uint) (*domain.Client, error)
+	GetByTunnelIP(ctx context.Context, address string) (*domain.Client, error)
 	Update(ctx context.Context, client *domain.Client) error
 	Delete(ctx context.Context, id uint) error
 }
@@ -124,8 +125,11 @@ type Manager struct {
 	nodes    NodeRepo
 	clients  ClientRepo
 	settings SettingsRepo
+	people   PeopleRepo
 	server   *Server
 	startErr error
+	// rehearsal is set for managers that only work on a transaction.
+	rehearsal *serverState
 }
 
 func NewManager(nodes NodeRepo, clients ClientRepo, settings SettingsRepo) *Manager {
@@ -375,7 +379,7 @@ func (m *Manager) WriteServerConfig(ctx context.Context) error {
 
 func (m *Manager) writeServerConfigLocked(ctx context.Context, settings *domain.AppSettings) error {
 	path := strings.TrimSpace(settings.TunnelConfigPath)
-	if path == "" {
+	if path == "" || m.rehearsal != nil {
 		return nil
 	}
 	nodes, err := m.nodes.List(ctx)

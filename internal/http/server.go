@@ -96,6 +96,9 @@ type Server struct {
 	invitations      *store.InvitationStore
 	accessRequests   *store.AccessRequestStore
 	dashboard        dashboardAddress
+	traffic          *store.TrafficStore
+	blocking         sync.Mutex
+	setup            setupControl
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -173,6 +176,7 @@ func NewServer(
 		apiTokens:        store.NewAPITokenStore(db),
 		portForwards:     store.NewPortForwardStore(db),
 		appShortcuts:     store.NewAppShortcutStore(db),
+		traffic:          store.NewTrafficStore(db),
 		countryUploads:   store.NewCountryDatabaseStore(db),
 		invitations:      store.NewInvitationStore(db),
 		accessRequests:   store.NewAccessRequestStore(db),
@@ -325,13 +329,22 @@ func (s *Server) Router() stdhttp.Handler {
 
 				r.Get("/me/access-requests", s.handleListOwnAccessRequests)
 				r.Post("/me/access-requests", s.handleAskForAccess)
+				r.Get("/me/devices", s.handleListMyDevices)
+				r.Post("/me/devices", s.handleAddMyDevice)
+				r.Patch("/me/devices/{id}", s.handleRenameMyDevice)
+				r.Post("/me/devices/{id}/rotate", s.handleRotateMyDevice)
+				r.Delete("/me/devices/{id}", s.handleRemoveMyDevice)
 			})
 
 			r.Get("/services", s.handleListServices)
 
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRole(domain.RoleAdmin))
+				r.Use(s.setupLockMiddleware)
 				r.Use(s.nodeChangeMiddleware)
+				r.Get("/setup-file", s.handleGetSetup)
+				r.Get("/setup-file/export", s.handleExportSetup)
+				r.Post("/setup-file/apply", s.handleApplySetup)
 				r.Get("/nodes", s.handleListNodes)
 				r.Get("/nodes/{id}", s.handleGetNode)
 				r.Get("/domains", s.handleListDomains)
@@ -348,6 +361,13 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/services/{id}/uptime", s.handleServiceUptime)
 				r.Post("/services/{id}/explain", s.handleExplainServiceAccess)
 				r.Get("/access-logs", s.handleListAccessLogs)
+				r.Get("/access-logs/export", s.handleExportAccessLogs)
+				r.Get("/traffic", s.handleTraffic)
+				r.Get("/traffic/refused", s.handleTrafficRefused)
+				r.Post("/blocked-addresses", s.handleBlockAddress)
+				r.Delete("/blocked-addresses", s.handleUnblockAddress)
+				r.Get("/settings/request-log", s.handleGetRequestLogSettings)
+				r.Patch("/settings/request-log", s.handleUpdateRequestLogSettings)
 				r.Get("/audit-logs", s.handleListAuditLogs)
 				r.Get("/audit-logs/verify", s.handleVerifyAuditChain)
 				r.Get("/settings/auth", s.handleGetAuthSettings)

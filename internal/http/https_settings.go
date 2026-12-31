@@ -99,18 +99,23 @@ func (s *Server) handleUpdateHTTPSSettings(w stdhttp.ResponseWriter, r *stdhttp.
 		"redirect_http_to_https": settings.RedirectHTTPToHTTPS,
 		"public_addresses":       settings.PublicAddresses,
 	})
-	if s.acme != nil {
-		s.acme.ReloadSettings()
-		if req.PublicAddresses != nil {
-			s.retryNames(r.Context())
-		}
-		if emailChanged {
-			s.acme.RetryFailed(r.Context(), func(item domain.Certificate) bool {
-				return item.FailureCode == domain.CertificateFailureEmailRefused
-			})
-		}
-	}
+	s.applyHTTPSSettings(r.Context(), req.PublicAddresses != nil, emailChanged)
 	s.handleGetHTTPSSettings(w, r)
+}
+
+func (s *Server) applyHTTPSSettings(ctx context.Context, addressesChanged, emailChanged bool) {
+	if s.acme == nil {
+		return
+	}
+	s.acme.ReloadSettings()
+	if addressesChanged {
+		s.retryNames(ctx)
+	}
+	if emailChanged {
+		s.acme.RetryFailed(ctx, func(item domain.Certificate) bool {
+			return item.FailureCode == domain.CertificateFailureEmailRefused
+		})
+	}
 }
 
 func (s *Server) redirectsToHTTPS(ctx context.Context) bool {

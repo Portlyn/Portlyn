@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -144,6 +145,16 @@ func (s *Server) setSubnets(w stdhttp.ResponseWriter, r *stdhttp.Request, node *
 	return true
 }
 
+// tellRemoved has to run while the tunnel still lets the node in.
+func (s *Server) tellRemoved(ctx context.Context, node *domain.Node) {
+	if at := s.tunnel.PeerHandshakes()[node.WGPublicKey]; time.Since(at) >= tunnelAliveFor {
+		return
+	}
+	if err := s.tunnel.Tell(ctx, node.WGTunnelIP, tunnel.CommandRemoved); err != nil {
+		s.logger.Info("deleted node could not be told to stop", "node_id", node.ID, "error", err)
+	}
+}
+
 func (s *Server) handleDeleteNode(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	node, ok := s.loadNode(w, r)
 	if !ok {
@@ -155,11 +166,7 @@ func (s *Server) handleDeleteNode(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "node", &node.ID, map[string]any{"id": node.ID})
 	if s.tunnel != nil {
-		if at := s.tunnel.PeerHandshakes()[node.WGPublicKey]; time.Since(at) < tunnelAliveFor {
-			if err := s.tunnel.Tell(r.Context(), node.WGTunnelIP, tunnel.CommandRemoved); err != nil {
-				s.logger.Info("deleted node could not be told to stop", "node_id", node.ID, "error", err)
-			}
-		}
+		s.tellRemoved(r.Context(), node)
 		if err := s.tunnel.WriteServerConfig(r.Context()); err != nil {
 			s.logger.Warn("failed to write tunnel server config", "error", err)
 		}

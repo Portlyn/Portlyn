@@ -295,12 +295,12 @@ func TestAClosedAccountTakesEverythingWithIt(t *testing.T) {
 func TestAViewerReachesNoAdminRoute(t *testing.T) {
 	h := newPeopleHub(t)
 	_, viewer := addUser(t, h.Server, "lena@example.com", domain.RoleViewer)
-	own := []string{"/setup", "/me", "/auth/", "/sessions", "/route-auth/", "/nodes/enroll", "/nodes/{id}/heartbeat", "/nodes/{id}/wg-bootstrap", "/nodes/{id}/tunnel-targets"}
+	own := []string{"/setup/", "/me", "/auth/", "/sessions", "/route-auth/", "/nodes/enroll", "/nodes/{id}/heartbeat", "/nodes/{id}/wg-bootstrap", "/nodes/{id}/tunnel-targets"}
 	checked := 0
 	for route := range registeredRoutes(t, h.Server) {
 		method, path, _ := strings.Cut(route, " ")
 		path = strings.TrimPrefix(path, "/api/v1")
-		if route == "GET /api/v1/services" || slices.ContainsFunc(own, func(prefix string) bool { return strings.HasPrefix(path, prefix) }) {
+		if route == "GET /api/v1/services" || path == "/setup" || slices.ContainsFunc(own, func(prefix string) bool { return strings.HasPrefix(path, prefix) }) {
 			continue
 		}
 		path = strings.NewReplacer("{id}", "1", "{userId}", "1", "{serviceId}", "1", "{sessionId}", "1").Replace(path)
@@ -310,6 +310,8 @@ func TestAViewerReachesNoAdminRoute(t *testing.T) {
 	if checked < 80 {
 		t.Fatalf("only %d routes checked", checked)
 	}
+	// The page of the first start takes this for a hub that is set up.
+	h.want(http.StatusNotFound, http.MethodGet, "/setup", nil, "", nil)
 }
 
 func TestAViewerDoesNotSeeTheAddressesOfOthers(t *testing.T) {

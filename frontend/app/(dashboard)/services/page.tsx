@@ -140,6 +140,7 @@ export default function ServicesPage() {
           </Empty>
         ) : (
           <DataTable
+            section="services"
             items={shown}
             rowKey={(service) => service.id}
             main={(service) => ({

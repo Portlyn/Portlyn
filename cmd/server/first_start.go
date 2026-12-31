@@ -15,7 +15,6 @@ import (
 	"portlyn/internal/config"
 	"portlyn/internal/proxy"
 	"portlyn/internal/setup"
-	"portlyn/internal/store"
 )
 
 // firstStart waits for the first account when the hub has none. It returns the
@@ -55,7 +54,7 @@ func dashboardPages() http.Handler {
 
 // useStoredAddress takes the address of the dashboard from the settings unless
 // FRONTEND_BASE_URL fixes it.
-func useStoredAddress(ctx context.Context, cfg *config.Config, settings *store.AppSettingsStore) {
+func useStoredAddress(ctx context.Context, cfg *config.Config, settings settingsReader) {
 	if !cfg.FrontendBaseURLDefault || cfg.AllowInsecureDevMode {
 		return
 	}

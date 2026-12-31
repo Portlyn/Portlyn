@@ -22,6 +22,7 @@ const visitorPages = [
   "app/(auth)",
   "app/(dashboard)/security",
   "components/auth",
+  "components/devices/config-dialog.tsx",
   "components/first-start",
   "components/home",
   "components/security",

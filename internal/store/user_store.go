@@ -96,7 +96,7 @@ func (s *UserStore) Delete(ctx context.Context, id uint) error {
 			return err
 		}
 		return deleteRow(tx, &domain.User{}, id, "user_id",
-			&domain.Session{}, &domain.LoginToken{}, &domain.UserCredential{}, &domain.GroupMembership{}, &domain.AccessRequest{}, &domain.UserIdentity{})
+			&domain.Session{}, &domain.LoginToken{}, &domain.UserCredential{}, &domain.GroupMembership{}, &domain.AccessRequest{}, &domain.UserIdentity{}, &domain.Client{})
 	})
 }
 

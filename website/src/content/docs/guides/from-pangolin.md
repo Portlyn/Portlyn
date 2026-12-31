@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-Pangolin and Portlyn solve the same problem in a similar way: a hub on a VPS, an agent on a box behind NAT, a login in front of your services. If you're already running Pangolin, the mental model carries over almost directly. There's no automatic importer, and after reading how the pieces actually move you'll see why one wouldn't save much. The manual path is short.
+Pangolin and Portlyn solve the same problem in a similar way: a hub on a VPS, an agent on a box behind NAT, a login in front of your services. If you're already running Pangolin, the mental model carries over almost directly. Services, sites and rules can be imported from a blueprint.
 
 ## How the concepts line up
 
@@ -23,10 +23,19 @@ Pangolin and Portlyn solve the same problem in a similar way: a hub on a VPS, an
 
 ## What doesn't transfer
 
-Two things stay behind, and they're the reason a one-click button wouldn't help much:
+Two things stay behind:
 
 - **The tunnels.** Pangolin's Newt agents have their own keys. You re-enroll each machine as a Portlyn node, which takes one command. The old Newt tunnel keeps running until you're done, so nothing breaks mid-move.
 - **Secrets.** Resource passwords are hashed and SSO client secrets are encrypted on Pangolin's side. You set PINs again and re-add the OIDC client. There's no way around that, and no importer could do it either.
+
+## Import a blueprint
+
+```bash
+portlyn import pangolin blueprint.yaml --output setup.yaml
+portlyn apply --dry-run setup.yaml
+```
+
+The import lists what it left out. More in [Setup as a file](/guides/setup-as-a-file/).
 
 ## Moving a setup across
 
