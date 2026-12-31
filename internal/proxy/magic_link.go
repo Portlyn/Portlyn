@@ -37,12 +37,11 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 	}
 	// Messengers load links for a preview, so only the button uses the link up.
 	opens := r.Method == http.MethodPost
-	visitor := m.visitor(r)
 	var err error
 	if opens {
-		err = m.auth.OpenMagicLink(r.Context(), w, route.ServiceID, token, visitor)
+		err = m.auth.OpenMagicLink(r.Context(), w, route.ServiceID, token, m.visitor(r))
 	} else {
-		err = m.auth.CheckMagicLink(r.Context(), route.ServiceID, token, visitor.RemoteAddr)
+		err = m.auth.CheckMagicLink(r.Context(), route.ServiceID, token)
 	}
 	if err != nil {
 		refuse(w, r, http.StatusForbidden, "invalid_magic_link", "magic link is invalid or expired",

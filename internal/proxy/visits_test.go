@@ -325,13 +325,17 @@ func TestLinksStayOutOfTheRequestLog(t *testing.T) {
 func TestManyGuestsBehindOneAddress(t *testing.T) {
 	gate := newGate(t, ManagerOptions{}, protectedRoute(echo(t)))
 	_, address := gate.share(t, domain.SharedLink{})
-	for range 120 {
-		gate.open(t, address)
-	}
-	for range 100 {
+	for range 200 {
 		gate.serve(http.MethodGet, wiki+"_portlyn/magic/WRONG?service=3", asBrowser)
 	}
-	if rec := gate.serve(http.MethodGet, address, asBrowser); rec.Code != http.StatusForbidden {
-		t.Fatalf("guessing is not limited: %d", rec.Code)
+	const guests = 200
+	answers := make(chan int, guests)
+	for range guests {
+		go func() { answers <- gate.serve(http.MethodPost, address, asBrowser).Code }()
+	}
+	for range guests {
+		if code := <-answers; code != http.StatusSeeOther {
+			t.Fatalf("a guest was turned away: %d", code)
+		}
 	}
 }

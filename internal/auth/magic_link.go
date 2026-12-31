@@ -49,8 +49,8 @@ func (s *Service) EndSharedLink(ctx context.Context, serviceID, id uint) (*domai
 }
 
 // CheckMagicLink tells whether a link still works, without using it up.
-func (s *Service) CheckMagicLink(ctx context.Context, serviceID uint, token, remoteAddr string) error {
-	link, err := s.sharedLink(ctx, serviceID, token, remoteAddr)
+func (s *Service) CheckMagicLink(ctx context.Context, serviceID uint, token string) error {
+	link, err := s.sharedLink(ctx, serviceID, token)
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func (s *Service) CheckMagicLink(ctx context.Context, serviceID uint, token, rem
 
 // OpenMagicLink lets somebody in with a link, for as long as the link lasts.
 func (s *Service) OpenMagicLink(ctx context.Context, w http.ResponseWriter, serviceID uint, token string, visitor Visitor) error {
-	link, err := s.sharedLink(ctx, serviceID, token, visitor.RemoteAddr)
+	link, err := s.sharedLink(ctx, serviceID, token)
 	if err != nil {
 		return err
 	}
@@ -99,22 +99,15 @@ func (s *Service) CameWithLink(ctx context.Context, claims *RouteAccessClaims, t
 	return err == nil && link.ID == *visit.LinkID
 }
 
-func (s *Service) sharedLink(ctx context.Context, serviceID uint, token, remoteAddr string) (*domain.SharedLink, error) {
+// sharedLink does not count attempts. Nobody can guess 128 random bits, and all
+// guests of a party come from the same address.
+func (s *Service) sharedLink(ctx context.Context, serviceID uint, token string) (*domain.SharedLink, error) {
 	if serviceID == 0 || token == "" || s.visits == nil {
 		return nil, ErrInvalidToken
-	}
-	// Only wrong links count, all guests of a party have the same address.
-	limits := []attemptLimit{{key: "magic-consume:" + rateLimitNetwork(remoteAddr), limit: s.rateLimit.LoginAttempts}}
-	if !s.countAttempt(ctx, limits) {
-		return nil, ErrRateLimited
 	}
 	link, err := s.visits.LinkByToken(ctx, serviceID, token, time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, ErrInvalidToken
 	}
-	if err != nil {
-		return nil, err
-	}
-	s.forgetAttempt(ctx, limits)
-	return link, nil
+	return link, err
 }
