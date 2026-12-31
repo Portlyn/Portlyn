@@ -105,14 +105,8 @@ func (s *UserStore) UpdateColumns(ctx context.Context, id uint, values map[strin
 }
 
 func (s *UserStore) Delete(ctx context.Context, id uint) error {
-	result := s.db.WithContext(ctx).Delete(&domain.User{}, id)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return deleteRow(s.db.WithContext(ctx), &domain.User{}, id, "user_id",
+		&domain.Session{}, &domain.LoginToken{}, &domain.UserCredential{}, &domain.GroupMembership{})
 }
 
 func (s *UserStore) CountActiveAdmins(ctx context.Context, excludeUserID *uint) (int64, error) {
