@@ -248,7 +248,7 @@ func (s *Service) IsPortlynCredential(token string) bool {
 	if token == "" {
 		return false
 	}
-	if LooksLikeAPIToken(token) {
+	if LooksLikeAPIToken(token) || LooksLikeServiceKey(token) {
 		return true
 	}
 	for _, key := range [][]byte{s.jwtSigningSecret, s.hostSessionSecret()} {

@@ -98,6 +98,7 @@ type Route struct {
 	AccessRules           []compiledAccessRule
 	DeploymentRevision    uint64
 	ReverseProxyHandler   http.Handler
+	OpenedByKey           *domain.ServiceKey
 }
 
 type compiledAccessWindow struct {
@@ -455,6 +456,7 @@ func (m *Manager) Handler() http.Handler {
 			}
 		}
 		matchedRoute = &route
+		key := takeServiceKey(r, route.ServiceID)
 		sanitizePortlynIdentityHeaders(r.Header)
 		if route.Broken {
 			outcome = "denied"
@@ -489,6 +491,13 @@ func (m *Manager) Handler() http.Handler {
 		}
 		allowedByRule := matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
 		preflight := !allowedByRule && isCORSPreflight(r)
+		if !allowedByRule && !preflight {
+			if done, why := m.openWithKey(writer, r, &route, key, path); done != "" {
+				outcome, reason = done, why
+				return
+			}
+			allowedByRule = route.OpenedByKey != nil
+		}
 
 		var groupIDs []uint
 		sharedLink := !allowedByRule && !preflight && m.openedBySharedLink(r, route)
@@ -695,6 +704,9 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		details["service_name"] = route.ServiceName
 		details["target_host"] = targetHostForLogs(route.TargetURL)
 		details["route_path"] = route.Path
+		if route.OpenedByKey != nil {
+			args = append(args, "service_key", route.OpenedByKey.Name)
+		}
 	}
 	if rule != nil {
 		args = append(args, "access_rule", rule.Index, "access_rule_name", rule.Name, "access_rule_action", rule.Action)
@@ -733,6 +745,9 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		if route != nil {
 			entry.ServiceID = route.ServiceID
 			entry.ServiceName = route.ServiceName
+			if route.OpenedByKey != nil {
+				entry.KeyName = route.OpenedByKey.Name
+			}
 		}
 		if user != nil {
 			entry.UserID = &user.ID
@@ -1004,13 +1019,15 @@ func wantsHTML(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
+var methodOverrideHeaders = []string{"X-Http-Method", "X-Http-Method-Override", "X-Method-Override"}
+
 // isCORSPreflight only accepts what a browser sends by itself: a preflight has
 // neither a body nor a cookie, and it names other headers instead of using them.
 func isCORSPreflight(r *http.Request) bool {
 	if r.Method != http.MethodOptions || r.ContentLength != 0 || r.Header.Get("Origin") == "" || r.Header.Get("Access-Control-Request-Method") == "" {
 		return false
 	}
-	for _, name := range []string{"Authorization", "Cookie", "X-Http-Method", "X-Http-Method-Override", "X-Method-Override"} {
+	for _, name := range append([]string{"Authorization", "Cookie"}, methodOverrideHeaders...) {
 		if _, sent := r.Header[name]; sent {
 			return false
 		}

@@ -25,6 +25,10 @@ func (s *Service) SetAPITokenStore(store APITokenStore) {
 }
 
 func GenerateAPIToken() (prefix, token, hash string, err error) {
+	return generateToken(apiTokenScheme)
+}
+
+func generateToken(scheme string) (prefix, token, hash string, err error) {
 	idBytes := make([]byte, 4)
 	secretBytes := make([]byte, 24)
 	if _, err = rand.Read(idBytes); err != nil {
@@ -33,7 +37,7 @@ func GenerateAPIToken() (prefix, token, hash string, err error) {
 	if _, err = rand.Read(secretBytes); err != nil {
 		return "", "", "", err
 	}
-	prefix = apiTokenScheme + "_" + hex.EncodeToString(idBytes)
+	prefix = scheme + "_" + hex.EncodeToString(idBytes)
 	token = prefix + "_" + base64.RawURLEncoding.EncodeToString(secretBytes)
 	hash = HashAPIToken(token)
 	return prefix, token, hash, nil
