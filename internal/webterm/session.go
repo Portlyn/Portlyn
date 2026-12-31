@@ -57,13 +57,19 @@ func (s *session) next(ctx context.Context) (message, error) {
 }
 
 func (s *session) send(ctx context.Context, data []byte) error {
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	return s.write(ctx, websocket.MessageBinary, data)
 }
 
+// write gives a page that does not read little time once the session has to
+// end. The end is only noted after the last write.
 func (s *session) write(ctx context.Context, kind websocket.MessageType, data []byte) error {
-	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	writeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer stop()
-	return s.conn.Write(ctx, kind, data)
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(lastWriteTimeout, stop) })()
+	return s.conn.Write(writeCtx, kind, data)
 }
 
 func (s *session) tell(ctx context.Context, value any) error {

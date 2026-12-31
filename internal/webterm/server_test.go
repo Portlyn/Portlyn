@@ -110,6 +110,11 @@ func serveShell(channel ssh.Channel, requests <-chan *ssh.Request) {
 						_ = channel.Close()
 						return
 					}
+					for lines.Text() == "flood" {
+						if _, err := channel.Write(make([]byte, 32<<10)); err != nil {
+							return
+						}
+					}
 					_, _ = fmt.Fprintf(channel, "you said %s\r\n", lines.Text())
 				}
 			}()

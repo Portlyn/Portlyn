@@ -143,13 +143,13 @@ func (s *session) loginMethods(ctx context.Context, start request) ([]ssh.AuthMe
 		methods = append(methods, ssh.PublicKeys(signer))
 	}
 	password := start.Password
-	typed := func() (string, error) {
+	typed := func(text string) (string, error) {
 		if password != "" {
 			value := password
 			password = ""
 			return value, nil
 		}
-		answers, err := s.ask(ctx, "", []question{{Text: "Password"}})
+		answers, err := s.ask(ctx, "", []question{{Text: text}})
 		if err != nil {
 			return "", err
 		}
@@ -161,18 +161,20 @@ func (s *session) loginMethods(ctx context.Context, start request) ([]ssh.AuthMe
 				return nil, nil
 			}
 			if len(texts) == 1 && !echos[0] && strings.Contains(strings.ToLower(texts[0]), "password") {
-				value, err := typed()
+				value, err := typed(label(texts[0]))
 				return []string{value}, err
 			}
 			questions := make([]question, len(texts))
 			for i, text := range texts {
-				questions[i] = question{Text: strings.TrimRight(strings.TrimSpace(text), ":"), Echo: echos[i]}
+				questions[i] = question{Text: label(text), Echo: echos[i]}
 			}
 			return s.ask(ctx, strings.TrimSpace(instruction), questions)
 		}),
-		ssh.PasswordCallback(typed),
+		ssh.PasswordCallback(func() (string, error) { return typed("Password") }),
 	), nil
 }
+
+func label(prompt string) string { return strings.TrimRight(strings.TrimSpace(prompt), ":") }
 
 func (s *session) parseKey(ctx context.Context, pem []byte) (ssh.Signer, error) {
 	signer, err := ssh.ParsePrivateKey(pem)

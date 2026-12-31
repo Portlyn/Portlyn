@@ -348,6 +348,26 @@ func TestWaysToSignIn(t *testing.T) {
 	})
 }
 
+func TestExpiredPassword(t *testing.T) {
+	server := startSSHServer(t, func(config *ssh.ServerConfig) {
+		config.KeyboardInteractiveCallback = func(_ ssh.ConnMetadata, ask ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			for _, text := range []string{"Password: ", "New password: "} {
+				if _, err := ask("", "", []string{text}, []bool{false}); err != nil {
+					return nil, err
+				}
+			}
+			return nil, nil
+		}
+	})
+	h := newHub(t, "ssh://"+server.address, Options{})
+	h.keepHostKey(t, server)
+	p := h.open(t)
+	p.say(start())
+	if question := p.expect("prompt")["questions"].([]any)[0].(map[string]any); question["text"] != "New password" {
+		t.Fatalf("asked for %v", question["text"])
+	}
+}
+
 func (h *hub) keepHostKey(t *testing.T, server *sshServer) {
 	t.Helper()
 	p := h.open(t)
@@ -415,6 +435,24 @@ func TestSessionsEndWhenTheyAreNoLongerWanted(t *testing.T) {
 			t.Fatal("the end is missing in the audit log")
 		}
 	})
+}
+
+func TestStuckPageDoesNotHoldUpTheHub(t *testing.T) {
+	server := startSSHServer(t, withPassword)
+	h := newHub(t, "ssh://"+server.address, Options{})
+	p := h.signedIn(t)
+	if err := p.conn.Write(context.Background(), websocket.MessageBinary, []byte("flood\n")); err != nil {
+		t.Fatal(err)
+	}
+	for range 200 {
+		p.say(map[string]any{"type": "shown", "bytes": 1 << 30})
+		time.Sleep(5 * time.Millisecond)
+	}
+	started := time.Now()
+	h.Shutdown()
+	if took := time.Since(started); took > 8*time.Second {
+		t.Fatalf("stopping took %s", took)
+	}
 }
 
 func TestSessionsOfAHubThatIsGone(t *testing.T) {

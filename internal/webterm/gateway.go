@@ -34,6 +34,7 @@ const (
 	storeTimeout       = 5 * time.Second
 	dialTimeout        = 10 * time.Second
 	writeTimeout       = 30 * time.Second
+	lastWriteTimeout   = 2 * time.Second
 	loginTimeout       = 2 * time.Minute
 )
 
