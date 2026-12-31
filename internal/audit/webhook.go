@@ -26,6 +26,7 @@ type WebhookDispatcher struct {
 	store   WebhookStore
 	client  *http.Client
 	timeout time.Duration
+	pauses  []time.Duration
 }
 
 func NewWebhookDispatcher(store WebhookStore, allowPrivateTargets bool) *WebhookDispatcher {
@@ -33,6 +34,7 @@ func NewWebhookDispatcher(store WebhookStore, allowPrivateTargets bool) *Webhook
 		store:   store,
 		client:  &http.Client{Timeout: 5 * time.Second, Transport: ssrfGuardedTransport(allowPrivateTargets)},
 		timeout: 5 * time.Second,
+		pauses:  []time.Duration{10 * time.Second, time.Minute},
 	}
 }
 
@@ -96,44 +98,24 @@ func (d *WebhookDispatcher) fire(hook domain.AuditWebhook, payload webhookPayloa
 		d.recordResult(hook, 0, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), d.timeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hook.URL, bytes.NewReader(body))
-	if err != nil {
-		d.recordResult(hook, 0, err.Error())
-		return
+	// A chat that is down for a minute must not swallow the message that
+	// something else is down.
+	for attempt := 0; ; attempt++ {
+		status, err := d.send(hook, body)
+		if err == nil {
+			d.recordResult(hook, status, "")
+			return
+		}
+		d.recordResult(hook, status, err.Error())
+		final := status >= 400 && status < 500 && status != http.StatusTooManyRequests
+		if final || attempt >= len(d.pauses) {
+			return
+		}
+		time.Sleep(d.pauses[attempt])
 	}
-	req.Header.Set("Content-Type", contentTypeFor(hook.Format))
-	req.Header.Set("User-Agent", "portlyn-webhook/1")
-	if strings.TrimSpace(hook.SecretEncrypted) != "" {
-		sig := signBody(hook.SecretEncrypted, body)
-		req.Header.Set("X-Portlyn-Signature", sig)
-	}
-	resp, err := d.client.Do(req)
-	if err != nil {
-		d.recordResult(hook, 0, err.Error())
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		d.recordResult(hook, resp.StatusCode, fmt.Sprintf("upstream %d", resp.StatusCode))
-		return
-	}
-	d.recordResult(hook, resp.StatusCode, "")
 }
 
-func (d *WebhookDispatcher) DeliverTest(hook domain.AuditWebhook) (int, error) {
-	payload := webhookPayload{
-		Event:        "webhook_test",
-		Action:       "webhook_test",
-		ResourceType: "audit_webhook",
-		Timestamp:    time.Now().UTC(),
-		Details:      map[string]any{"message": "This is a Portlyn webhook test delivery."},
-	}
-	body, err := renderWebhookBody(hook.Format, payload)
-	if err != nil {
-		return 0, err
-	}
+func (d *WebhookDispatcher) send(hook domain.AuditWebhook, body []byte) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), d.timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hook.URL, bytes.NewReader(body))
@@ -156,11 +138,42 @@ func (d *WebhookDispatcher) DeliverTest(hook domain.AuditWebhook) (int, error) {
 	return resp.StatusCode, nil
 }
 
+func (d *WebhookDispatcher) DeliverTest(hook domain.AuditWebhook) (int, error) {
+	payload := webhookPayload{
+		Event:        "webhook_test",
+		Action:       "webhook_test",
+		ResourceType: "audit_webhook",
+		Timestamp:    time.Now().UTC(),
+		Details:      map[string]any{"message": "This is a Portlyn webhook test delivery."},
+	}
+	body, err := renderWebhookBody(hook.Format, payload)
+	if err != nil {
+		return 0, err
+	}
+	return d.send(hook, body)
+}
+
 func (d *WebhookDispatcher) recordResult(hook domain.AuditWebhook, status int, errMessage string) {
 	_ = d.store.RecordDelivery(context.Background(), hook.ID, time.Now().UTC(), status, errMessage)
 }
 
+// message is a sentence for people, if the event brings one.
+func (p webhookPayload) message() string {
+	text, _ := p.Details["message"].(string)
+	return strings.TrimSpace(text)
+}
+
 func renderWebhookBody(format string, payload webhookPayload) ([]byte, error) {
+	if text := payload.message(); text != "" {
+		switch strings.ToLower(strings.TrimSpace(format)) {
+		case "slack":
+			return json.Marshal(map[string]any{"text": text})
+		case "discord":
+			return json.Marshal(map[string]any{"username": "portlyn", "content": text})
+		case "ntfy":
+			return []byte(text), nil
+		}
+	}
 	switch strings.ToLower(strings.TrimSpace(format)) {
 	case "slack":
 		text := fmt.Sprintf("*%s* (%s)", payload.Event, payload.ResourceType)
