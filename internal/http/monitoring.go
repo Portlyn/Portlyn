@@ -79,7 +79,7 @@ func (s *Server) monitorChecks(ctx context.Context) ([]monitor.Check, error) {
 	known := s.knownStates(ctx)
 	due := make([]domain.Service, 0, len(services))
 	for _, item := range services {
-		if state, seen := known[stateKey{domain.MonitorKindService, item.ID}]; checkIsDue(item, state, seen, time.Now()) {
+		if checkIsDue(item, known, time.Now()) {
 			due = append(due, item)
 		} else {
 			checks = append(checks, keptChecks(item)...)

@@ -231,7 +231,7 @@ func TestServicesDecideHowTheyAreChecked(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer target.Close()
-	item := f.service([]domain.ServiceTarget{{URL: target.URL + "/app"}, {URL: "http://127.0.0.1:1"}}, func(item *domain.Service) {
+	item := f.service([]domain.ServiceTarget{{URL: target.URL + "/app"}, {URL: "http://127.0.0.1:1", MAC: "00:11:22:33:44:55"}}, func(item *domain.Service) {
 		item.HealthPath, item.HealthStatus, item.HealthInterval = "/status?deep=1", 204, 300
 	})
 	round := monitor.New(monitor.Options{Store: f.monitoring, Checks: f.monitorChecks})
@@ -249,13 +249,28 @@ func TestServicesDecideHowTheyAreChecked(t *testing.T) {
 		t.Fatalf("%+v", info)
 	}
 	now := time.Now()
-	state := domain.MonitorState{OK: true, CheckedAt: now.Add(-290 * time.Second)}
-	if !checkIsDue(item, state, true, now) {
-		t.Fatal("the next check comes too late")
-	}
-	state = domain.MonitorState{Reason: "target_probe_failed", CheckedAt: now.Add(-30 * time.Second)}
-	if !checkIsDue(item, state, true, now) {
-		t.Fatal("a failed service has to be looked after")
+	woken := now.Add(-time.Minute)
+	recent, late := now.Add(-30*time.Second), now.Add(-290*time.Second)
+	for name, test := range map[string]struct {
+		service, target domain.MonitorState
+		woken           *time.Time
+		due             bool
+	}{
+		"interval is over": {service: domain.MonitorState{OK: true, CheckedAt: late}, target: domain.MonitorState{OK: true}, due: true},
+		"all fine":         {service: domain.MonitorState{OK: true, CheckedAt: recent}, target: domain.MonitorState{OK: true}},
+		"service failed":   {service: domain.MonitorState{Reason: "target_probe_failed", CheckedAt: recent}, target: domain.MonitorState{OK: true}, due: true},
+		"one failed":       {service: domain.MonitorState{OK: true, CheckedAt: recent}, target: domain.MonitorState{Reason: "target_probe_failed"}, due: true},
+		"one asleep":       {service: domain.MonitorState{OK: true, CheckedAt: recent}, target: domain.MonitorState{Reason: healthAsleep}},
+		"one just woken":   {service: domain.MonitorState{OK: true, CheckedAt: recent}, target: domain.MonitorState{Reason: healthAsleep}, woken: &woken, due: true},
+	} {
+		item.Targets[1].WokenAt = test.woken
+		known := map[stateKey]domain.MonitorState{
+			{domain.MonitorKindService, item.ID}:           test.service,
+			{domain.MonitorKindTarget, item.Targets[1].ID}: test.target,
+		}
+		if due := checkIsDue(item, known, now); due != test.due {
+			t.Errorf("%s: due is %v", name, due)
+		}
 	}
 }
 

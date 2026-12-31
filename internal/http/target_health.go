@@ -20,6 +20,7 @@ const (
 	healthAsleep = "asleep"
 	// followChecks is how soon a hub hears what the checking hub found out.
 	followChecks = 5 * time.Second
+	wokenLately  = 10 * time.Minute
 )
 
 // evaluateTargetsHealth asks every target. One that answers is enough.
@@ -117,14 +118,23 @@ func (s *Server) knownStates(ctx context.Context) map[stateKey]domain.MonitorSta
 	return known
 }
 
-// checkIsDue leaves services alone that want fewer checks. One that failed is
-// looked after in every round, unless it may just be asleep.
-func checkIsDue(item domain.Service, state domain.MonitorState, seen bool, now time.Time) bool {
+// checkIsDue leaves services alone that want fewer checks. As long as a target
+// failed, the service is looked after in every round, so that visitors get back
+// to it. One that may just be asleep has time, unless somebody woke it.
+func checkIsDue(item domain.Service, known map[stateKey]domain.MonitorState, now time.Time) bool {
+	state, seen := known[stateKey{domain.MonitorKindService, item.ID}]
 	if item.HealthInterval <= minHealthInterval || !seen || !item.Enabled || item.LastDeployedAt == nil {
 		return true
 	}
 	if state.CheckedAt.Before(*item.LastDeployedAt) || (!state.OK && state.Reason != healthAsleep) {
 		return true
+	}
+	for _, target := range item.Targets {
+		if state, seen := known[stateKey{domain.MonitorKindTarget, target.ID}]; !seen || state.OK {
+			continue
+		} else if state.Reason != healthAsleep || (target.WokenAt != nil && now.Sub(*target.WokenAt) < wokenLately) {
+			return true
+		}
 	}
 	return now.Sub(state.CheckedAt) >= time.Duration(item.HealthInterval)*time.Second-minHealthInterval*time.Second/2
 }
