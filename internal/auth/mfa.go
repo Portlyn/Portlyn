@@ -355,10 +355,12 @@ func (s *Service) BootstrapAccessAllowed(ctx context.Context, user *domain.User,
 	if !s.BootstrapRequired(ctx, user) {
 		return true
 	}
-	if session != nil && session.BootstrapDismissed && s.bootstrapDismissAllowed(ctx, user) {
-		return true
-	}
-	return false
+	return s.BootstrapDismissed(ctx, user, session)
+}
+
+// BootstrapDismissed is false again once a second factor is required.
+func (s *Service) BootstrapDismissed(ctx context.Context, user *domain.User, session *domain.Session) bool {
+	return session != nil && session.BootstrapDismissed && s.BootstrapDismissAllowed(ctx, user)
 }
 
 func (s *Service) MFARequiredForUser(ctx context.Context, user *domain.User) bool {
@@ -372,14 +374,11 @@ func (s *Service) MFARequiredForUser(ctx context.Context, user *domain.User) boo
 	return settings.RequireMFAForAdmins
 }
 
-func (s *Service) bootstrapDismissAllowed(ctx context.Context, user *domain.User) bool {
+func (s *Service) BootstrapDismissAllowed(ctx context.Context, user *domain.User) bool {
 	if user == nil {
 		return false
 	}
-	if user.MustChangePassword {
-		return true
-	}
-	return !s.MFARequiredForUser(ctx, user)
+	return user.MFAEnabled || !s.MFARequiredForUser(ctx, user) || s.userHasPasskey(ctx, user.ID)
 }
 
 func (s *Service) generateRecoveryCodes() ([]string, []string, error) {

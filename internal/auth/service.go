@@ -73,10 +73,6 @@ func (s *Service) userHasPasskey(ctx context.Context, userID uint) bool {
 	return s.passkeyChecker(ctx, userID)
 }
 
-func (s *Service) UserHasPasskey(ctx context.Context, userID uint) bool {
-	return s.userHasPasskey(ctx, userID)
-}
-
 func (s *Service) UserByEmail(ctx context.Context, email string) (*domain.User, error) {
 	return s.users.GetByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
 }
