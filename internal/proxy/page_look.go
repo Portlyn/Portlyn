@@ -14,7 +14,11 @@ import (
 	"portlyn/internal/auth"
 )
 
-const lookFreshFor = 10 * time.Second
+const (
+	lookFreshFor = 10 * time.Second
+	// The pages also have to appear while the database does not answer.
+	lookPatience = 2 * time.Second
+)
 
 // pageLook dresses the pages of the proxy like the sign-in page.
 type pageLook struct {
@@ -44,8 +48,11 @@ func lookFor(r *http.Request) pageLook {
 	}
 	source.mu.Lock()
 	defer source.mu.Unlock()
-	if now := time.Now(); now.After(source.until) {
-		source.look, source.until = lookOf(source.auth.Branding(r.Context())), now.Add(lookFreshFor)
+	if time.Now().After(source.until) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), lookPatience)
+		defer cancel()
+		source.look = lookOf(source.auth.Branding(ctx))
+		source.until = time.Now().Add(lookFreshFor)
 	}
 	return source.look
 }

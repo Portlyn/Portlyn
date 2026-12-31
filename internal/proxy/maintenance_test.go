@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/store"
 )
 
 func requestFrom(target, from string) *http.Request {
@@ -138,5 +140,18 @@ func TestPagesFollowTheSignInPage(t *testing.T) {
 func TestOlderHubsDoNotFindThePausedServices(t *testing.T) {
 	if key := NewRedisConfigCache(nil, "routes").key("App.example.com:443"); key == "routes:app.example.com" || !strings.HasSuffix(key, ":app.example.com") {
 		t.Errorf("shared key %q", key)
+	}
+}
+
+func TestPagesKeepTheirLookWhenAVisitorLeaves(t *testing.T) {
+	gate := newGate(t, ManagerOptions{})
+	if err := store.NewAppSettingsStore(gate.db).Upsert(t.Context(), &domain.AppSettings{AuthBrandName: "Our home"}); err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	source := &lookSource{auth: gate.auth}
+	if look := lookFor(source.attach(requestFrom("http://app.example.com/", "203.0.113.5:1").WithContext(gone))); look.Name != "Our home" {
+		t.Errorf("look %+v", look)
 	}
 }
