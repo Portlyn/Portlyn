@@ -122,7 +122,7 @@ func (s *Server) startLocked(cfg serverConfig) error {
 	if err != nil {
 		return fmt.Errorf("tunnel: create tun: %w", err)
 	}
-	dev := device.NewDevice(tunDevice, conn.NewDefaultBind(), device.NewLogger(s.options.LogLevel, "portlyn-wg: "))
+	dev := device.NewDevice(tunDevice, conn.NewDefaultBind(), serverLogger(s.options.LogLevel))
 	err = dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", cfg.keyHex, cfg.port))
 	if err == nil {
 		err = dev.Up()
