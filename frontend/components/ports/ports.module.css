@@ -2,3 +2,32 @@
   display: block;
   font-weight: 500;
 }
+
+.address {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.address > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.address button {
+  position: relative;
+  flex: none;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+
+.stack {
+  display: grid;
+  gap: 16px;
+}
+
+.missing {
+  display: grid;
+  gap: 8px;
+}

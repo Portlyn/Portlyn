@@ -24,7 +24,7 @@ const otherWords: Record<string, string> = {
   "/audit-logs": "history changes activity",
   "/access-log": "traffic visitors blocked",
   "/access-tester": "why denied check",
-  "/ports": "game server minecraft tcp udp forward",
+  "/ports": "game server minecraft tcp udp forward friends join link",
   "/clients": "vpn wireguard phone laptop",
   "/certificates": "https tls ssl",
   "/exposure": "open public risk",

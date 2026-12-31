@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { draftFrom, formatBytes, formatPortRange, parsePortRange, payloadFrom, portPresets } from "@/lib/port-forwards";
+import type { Game } from "@/lib/games";
+import { draftFrom, formatBytes, formatPortRange, parsePortRange, payloadFrom, payloadsFrom } from "@/lib/port-forwards";
 
 describe("parsePortRange", () => {
   it("reads single ports and ranges", () => {
@@ -40,7 +41,13 @@ describe("payloadFrom", () => {
   });
 
   it("drops the proxy header for udp", () => {
-    expect(payloadFrom({ ...draft, protocol: "udp", proxyProtocol: true }, false)?.proxy_protocol).toBe(false);
+    expect(payloadFrom({ ...draft, protocol: "udp", proxyProtocol: "1" }, false)?.proxy_protocol).toBe(false);
+    expect(payloadFrom({ ...draft, proxyProtocol: "1" }, false)).toMatchObject({ proxy_protocol: true, proxy_protocol_version: 1 });
+  });
+
+  it("sends a host name for Minecraft only", () => {
+    expect(payloadFrom({ ...draft, game: "minecraft-java", hostname: " mc.example.com " }, false)?.hostname).toBe("mc.example.com");
+    expect(payloadFrom({ ...draft, game: "terraria", hostname: "mc.example.com" }, false)?.hostname).toBe("");
   });
 
   it("rejects bad ports", () => {
@@ -49,10 +56,31 @@ describe("payloadFrom", () => {
   });
 });
 
-it("ships only valid presets", () => {
-  for (const preset of portPresets) {
-    expect(parsePortRange(preset.ports), preset.label).not.toBeNull();
-  }
+describe("payloadsFrom", () => {
+  const games: Game[] = [
+    {
+      id: "satisfactory",
+      name: "Satisfactory",
+      port_optional: false,
+      ports: [
+        { protocol: "tcp+udp", first: 7777, count: 1 },
+        { protocol: "tcp", first: 8888, count: 1 }
+      ]
+    }
+  ];
+  const draft = { ...draftFrom(), name: "Factory", ports: "7777", protocol: "tcp+udp" as const, targetHost: "10.0.0.5", game: "satisfactory" };
+
+  it("opens all ports of a new game server", () => {
+    expect(payloadsFrom(draft, games, false)).toMatchObject([
+      { name: "Factory", protocol: "tcp+udp", listen_port: 7777 },
+      { name: "Factory 8888", protocol: "tcp", listen_port: 8888, target_port: 8888, target_host: "10.0.0.5", game: "satisfactory" }
+    ]);
+  });
+
+  it("changes only one port on edits", () => {
+    expect(payloadsFrom(draft, games, true)).toHaveLength(1);
+    expect(payloadsFrom({ ...draft, ports: "x" }, games, false)).toBeNull();
+  });
 });
 
 it("formats traffic", () => {
