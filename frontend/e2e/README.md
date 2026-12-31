@@ -7,6 +7,8 @@ request against a throwaway hub, so these tests are not optional extras.
 
 * password login, wrong password, unknown account, session across a reload
 * redirect of an unauthenticated visitor to the login page
+* renewal of an expired session, and the login page once it was ended
+* signing in for a service: return address, a protected path of a public site, a changed PIN, the app list of a viewer
 * TOTP: enrol, log in with a generated code, disable again, and a wrong code
 * passkeys: register with a virtual authenticator and sign in with it
 * domains: create, edit the IP allowlist, confirm it survives a reload, delete
