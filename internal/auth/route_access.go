@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,38 +25,23 @@ const (
 	CSRFCookieName    = "portlyn_csrf"
 )
 
+// RouteGrant says how somebody without an account got into a service.
+type RouteGrant struct {
+	ServiceID      uint   `json:"service_id"`
+	Method         string `json:"method"`
+	Email          string `json:"email,omitempty"`
+	PINFingerprint string `json:"pin,omitempty"`
+}
+
 type RouteAccessClaims struct {
-	ServiceID uint   `json:"service_id"`
-	Method    string `json:"method"`
-	Email     string `json:"email,omitempty"`
-	jwt.RegisteredClaims
-}
-
-const (
-	hostSessionTokenType  = "host_session"
-	sessionBridgeSubject  = "session_bridge"
-	hostSessionKeyContext = "portlyn host session v1"
-)
-
-type SessionBridgeClaims struct {
-	HostToken string `json:"host_token"`
-	Host      string `json:"host"`
-	jwt.RegisteredClaims
-}
-
-type HostSessionClaims struct {
-	UserID    uint   `json:"user_id"`
-	SessionID uint   `json:"session_id"`
-	TokenType string `json:"typ"`
+	RouteGrant
 	jwt.RegisteredClaims
 }
 
 type RouteAccessBridgeClaims struct {
-	ServiceID uint   `json:"service_id"`
-	Host      string `json:"host"`
-	Method    string `json:"method"`
-	Email     string `json:"email,omitempty"`
-	ReturnTo  string `json:"return_to,omitempty"`
+	RouteGrant
+	Host     string `json:"host"`
+	ReturnTo string `json:"return_to,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -120,32 +106,6 @@ func (s *Service) SetRefreshCookie(w http.ResponseWriter, token string, secure b
 	})
 }
 
-func (s *Service) SetSessionCookieForHost(w http.ResponseWriter, token, host string, secure bool) {
-	host = strings.TrimSpace(host)
-	if host != "" {
-		http.SetCookie(w, &http.Cookie{
-			Name:     SessionCookieName,
-			Value:    "",
-			Path:     "/",
-			Domain:   host,
-			HttpOnly: true,
-			SameSite: http.SameSiteLaxMode,
-			Secure:   secure,
-			MaxAge:   -1,
-		})
-	}
-	cookie := &http.Cookie{
-		Name:     SessionCookieName,
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   secure,
-		MaxAge:   int(s.tokenTTL.Seconds()),
-	}
-	http.SetCookie(w, cookie)
-}
-
 func (s *Service) ClearSessionCookie(w http.ResponseWriter, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
@@ -197,7 +157,7 @@ func (s *Service) buildRouteFrontendURL(ctx context.Context, path string, servic
 	}
 	query := target.Query()
 	query.Set("serviceId", strconv.FormatUint(uint64(serviceID), 10))
-	if sanitized := s.sanitizeReturnToForOrigin(ctx, returnTo); sanitized != "" {
+	if sanitized := sanitizeReturnTo(returnTo); sanitized != "" {
 		query.Set("returnTo", sanitized)
 	}
 	target.RawQuery = query.Encode()
@@ -217,60 +177,6 @@ func sanitizeReturnTo(value string) string {
 		return ""
 	}
 	return parsed.String()
-}
-
-func (s *Service) sanitizeReturnToForOrigin(ctx context.Context, value string) string {
-	sanitized := sanitizeReturnTo(value)
-	if sanitized == "" {
-		return ""
-	}
-	parsed, err := url.Parse(sanitized)
-	if err != nil {
-		return ""
-	}
-	candidate := strings.ToLower(parsed.Hostname())
-	if candidate == "" {
-		return ""
-	}
-	frontendHost := hostFromBase(s.currentFrontendBaseURL(ctx))
-	if frontendHost != "" && (candidate == frontendHost || hostSharesApex(candidate, frontendHost)) {
-		return sanitized
-	}
-	fallback := hostFromBase(s.fallbackFrontendBaseURL)
-	if fallback != "" && (candidate == fallback || hostSharesApex(candidate, fallback)) {
-		return sanitized
-	}
-	return ""
-}
-
-func hostFromBase(base string) string {
-	base = strings.TrimSpace(base)
-	if base == "" {
-		return ""
-	}
-	parsed, err := url.Parse(base)
-	if err != nil {
-		return ""
-	}
-	return strings.ToLower(parsed.Hostname())
-}
-
-func hostSharesApex(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	apexA := apexDomain(a)
-	apexB := apexDomain(b)
-	return apexA != "" && apexA == apexB
-}
-
-func apexDomain(host string) string {
-	host = strings.TrimSpace(strings.ToLower(host))
-	parts := strings.Split(host, ".")
-	if len(parts) < 2 {
-		return host
-	}
-	return parts[len(parts)-2] + "." + parts[len(parts)-1]
 }
 
 func (s *Service) RouteAccessCookieClaims(r *http.Request, serviceID uint) (*RouteAccessClaims, error) {
@@ -294,15 +200,21 @@ func (s *Service) RouteAccessCookieClaims(r *http.Request, serviceID uint) (*Rou
 	return claims, nil
 }
 
-func (s *Service) SetRouteAccessCookie(w http.ResponseWriter, serviceID uint, method, email string) error {
+// PINFingerprint ties access to the PIN it was granted with.
+func (s *Service) PINFingerprint(pinHash string) string {
+	mac := hmac.New(sha256.New, s.jwtSigningSecret)
+	mac.Write([]byte("portlyn route pin v1:" + strings.TrimSpace(pinHash)))
+	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
+
+func (s *Service) SetRouteAccessCookie(w http.ResponseWriter, grant RouteGrant) error {
 	now := time.Now().UTC()
+	grant.Email = strings.ToLower(strings.TrimSpace(grant.Email))
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, RouteAccessClaims{
-		ServiceID: serviceID,
-		Method:    strings.TrimSpace(method),
-		Email:     strings.ToLower(strings.TrimSpace(email)),
+		RouteGrant: grant,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    s.issuer,
-			Subject:   fmt.Sprintf("route:%d", serviceID),
+			Subject:   fmt.Sprintf("route:%d", grant.ServiceID),
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(s.routeAuthTTL)),
 		},
@@ -312,7 +224,7 @@ func (s *Service) SetRouteAccessCookie(w http.ResponseWriter, serviceID uint, me
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookieNameForService(serviceID),
+		Name:     SessionCookieNameForService(grant.ServiceID),
 		Value:    signed,
 		Path:     "/",
 		HttpOnly: true,
@@ -330,28 +242,31 @@ func (s *Service) SessionTokenFromRequest(r *http.Request) string {
 	return strings.TrimSpace(bearerTokenFromHeader(r.Header.Get("Authorization")))
 }
 
-// RequestRouteEmailCode behaves the same for addresses without access, only no
-// email goes out. The answer must not tell who is allowed in.
-func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, email string, allowed bool, meta RequestMetadata, includeCode bool) (*RouteEmailCodeResult, error) {
+// RequestRouteEmailCode behaves the same for addresses without access, only the
+// delivery is nil. The answer must not tell who is allowed in.
+func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, email string, allowed bool, meta RequestMetadata, includeCode bool) (*RouteEmailCodeResult, CodeDelivery, error) {
 	otpCfg := s.currentOTPConfig(ctx)
 	if !otpCfg.Enabled {
-		return nil, ErrOTPDisabled
+		return nil, nil, ErrOTPDisabled
+	}
+	if !s.canSendCodes(ctx) {
+		return nil, nil, ErrSMTPNotConfigured
 	}
 	email = strings.ToLower(strings.TrimSpace(email))
 	now := time.Now().UTC()
 	if s.isRateLimited(ctx, "route-email:"+strconv.FormatUint(uint64(serviceID), 10)+":"+email, now) {
-		return nil, ErrRateLimited
+		return nil, nil, ErrRateLimited
 	}
 	requests, err := s.loginTokens.CountRecentByEmailAndScope(ctx, email, domain.LoginTokenScopeRouteAccess, &serviceID, now.Add(-otpCfg.RequestWindow))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if requests >= int64(otpCfg.RequestLimit) {
-		return nil, ErrRateLimited
+		return nil, nil, ErrRateLimited
 	}
 	code, err := randomCode(8)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	item := &domain.LoginToken{
 		ServiceID:  &serviceID,
@@ -363,19 +278,18 @@ func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, ema
 		UserAgent:  meta.UserAgent,
 	}
 	if err := s.loginTokens.Create(ctx, item); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	result := &RouteEmailCodeResult{ExpiresAt: item.ExpiresAt}
 	if !allowed {
-		return result, nil
-	}
-	if err := s.sendOTPEmail(ctx, email, code, item.ExpiresAt, true); err != nil {
-		return nil, err
+		return result, nil, nil
 	}
 	if includeCode {
 		result.Code = code
 	}
-	return result, nil
+	return result, func(ctx context.Context) error {
+		return s.sendOTPEmail(ctx, email, code, item.ExpiresAt, true)
+	}, nil
 }
 
 func (s *Service) VerifyRouteEmailCode(ctx context.Context, serviceID uint, email, code string) error {
@@ -413,182 +327,9 @@ func frontendBaseFromRedirect(redirectURL string) string {
 	return fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
 }
 
-func (s *Service) IssueSessionBridgeToken(user *domain.User, session *domain.Session, host string) (string, error) {
+func (s *Service) IssueRouteAccessBridgeToken(grant RouteGrant, host, returnTo string) (string, error) {
 	host = normalizeBridgeHost(host)
-	if user == nil || user.ID == 0 || host == "" {
-		return "", ErrInvalidToken
-	}
-	if s.sessions != nil && session == nil {
-		return "", ErrInvalidToken
-	}
-	hostToken, err := s.issueHostSessionToken(user, session, host)
-	if err != nil {
-		return "", err
-	}
-	jti, err := randomSessionID()
-	if err != nil {
-		return "", err
-	}
-	now := time.Now().UTC()
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, SessionBridgeClaims{
-		HostToken: hostToken,
-		Host:      host,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ID:        jti,
-			Issuer:    s.issuer,
-			Subject:   sessionBridgeSubject,
-			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(2 * time.Minute)),
-		},
-	})
-	return token.SignedString(s.sessionBridgeSecret)
-}
-
-func (s *Service) hostSessionSecret() []byte {
-	mac := hmac.New(sha256.New, s.jwtSigningSecret)
-	mac.Write([]byte(hostSessionKeyContext))
-	return mac.Sum(nil)
-}
-
-func (s *Service) issueHostSessionToken(user *domain.User, session *domain.Session, host string) (string, error) {
-	sessionID := uint(0)
-	if session != nil {
-		sessionID = session.ID
-	}
-	jti, err := randomSessionID()
-	if err != nil {
-		return "", err
-	}
-	now := time.Now().UTC()
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, HostSessionClaims{
-		UserID:    user.ID,
-		SessionID: sessionID,
-		TokenType: hostSessionTokenType,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ID:        jti,
-			Issuer:    s.issuer,
-			Subject:   fmt.Sprintf("%d", user.ID),
-			Audience:  jwt.ClaimStrings{host},
-			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(s.tokenTTL)),
-		},
-	})
-	return token.SignedString(s.hostSessionSecret())
-}
-
-func (s *Service) parseHostSessionToken(tokenString, host string) (*HostSessionClaims, error) {
-	host = normalizeBridgeHost(host)
-	if host == "" {
-		return nil, ErrInvalidToken
-	}
-	token, err := jwt.ParseWithClaims(tokenString, &HostSessionClaims{}, func(token *jwt.Token) (any, error) {
-		if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
-			return nil, fmt.Errorf("unexpected signing method: %s", token.Method.Alg())
-		}
-		return s.hostSessionSecret(), nil
-	}, jwt.WithAudience(host), jwt.WithExpirationRequired())
-	if err != nil {
-		return nil, err
-	}
-	claims, ok := token.Claims.(*HostSessionClaims)
-	if !ok || !token.Valid || claims.TokenType != hostSessionTokenType || claims.UserID == 0 {
-		return nil, ErrInvalidToken
-	}
-	return claims, nil
-}
-
-func (s *Service) AuthenticateHostSessionToken(ctx context.Context, tokenString, host string) (*domain.User, []uint, *domain.Session, error) {
-	claims, err := s.parseHostSessionToken(tokenString, host)
-	if err != nil {
-		return nil, nil, nil, ErrInvalidToken
-	}
-	session, err := s.hostSessionFor(ctx, claims)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if user, groupIDs, ok := s.getCachedAuthResult(ctx, tokenString); ok {
-		if user == nil || !user.Active {
-			return nil, nil, nil, ErrInactiveUser
-		}
-		return user, groupIDs, session, nil
-	}
-	user, err := s.GetUser(ctx, claims.UserID)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if !user.Active {
-		return nil, nil, nil, ErrInactiveUser
-	}
-	groupIDs, err := s.GetUserGroupIDs(ctx, user.ID)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	s.storeCachedAuthResult(tokenString, user, groupIDs, claims.ExpiresAt)
-	return user, groupIDs, session, nil
-}
-
-func (s *Service) hostSessionFor(ctx context.Context, claims *HostSessionClaims) (*domain.Session, error) {
-	if s.sessions == nil {
-		return nil, nil
-	}
-	if claims.SessionID == 0 {
-		return nil, ErrInvalidToken
-	}
-	session, err := s.sessions.GetByID(ctx, claims.SessionID)
-	if err != nil || session.UserID != claims.UserID {
-		return nil, ErrInvalidToken
-	}
-	if session.RevokedAt != nil {
-		return nil, ErrSessionRevoked
-	}
-	if session.ExpiresAt.Before(time.Now().UTC()) {
-		return nil, ErrRefreshExpired
-	}
-	return session, nil
-}
-
-func (s *Service) AuthenticateHostRequest(ctx context.Context, r *http.Request, host string) (*domain.User, []uint, *domain.Session, error) {
-	if bearer := strings.TrimSpace(bearerTokenFromHeader(r.Header.Get("Authorization"))); bearer != "" {
-		if s.apiTokens != nil && LooksLikeAPIToken(bearer) {
-			return s.authenticateAPIToken(ctx, bearer)
-		}
-		if user, groupIDs, session, err := s.AuthenticateHostSessionToken(ctx, bearer, host); err == nil {
-			return user, groupIDs, session, nil
-		}
-		return s.AuthenticateAccessToken(ctx, bearer)
-	}
-	cookie, err := r.Cookie(SessionCookieName)
-	if err != nil || strings.TrimSpace(cookie.Value) == "" {
-		return nil, nil, nil, ErrInvalidToken
-	}
-	return s.AuthenticateHostSessionToken(ctx, strings.TrimSpace(cookie.Value), host)
-}
-
-func (s *Service) IsPortlynCredential(token string) bool {
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return false
-	}
-	if LooksLikeAPIToken(token) {
-		return true
-	}
-	for _, key := range [][]byte{s.jwtSigningSecret, s.hostSessionSecret()} {
-		_, err := jwt.Parse(token, func(token *jwt.Token) (any, error) {
-			if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
-				return nil, fmt.Errorf("unexpected signing method: %s", token.Method.Alg())
-			}
-			return key, nil
-		}, jwt.WithoutClaimsValidation())
-		if err == nil {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Service) IssueRouteAccessBridgeToken(serviceID uint, host, method, email, returnTo string) (string, error) {
-	host = normalizeBridgeHost(host)
-	if serviceID == 0 || host == "" {
+	if grant.ServiceID == 0 || host == "" {
 		return "", ErrInvalidToken
 	}
 	jti, err := randomSessionID()
@@ -597,15 +338,13 @@ func (s *Service) IssueRouteAccessBridgeToken(serviceID uint, host, method, emai
 	}
 	now := time.Now().UTC()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, RouteAccessBridgeClaims{
-		ServiceID: serviceID,
-		Host:      host,
-		Method:    strings.TrimSpace(method),
-		Email:     strings.ToLower(strings.TrimSpace(email)),
-		ReturnTo:  sanitizeReturnTo(returnTo),
+		RouteGrant: grant,
+		Host:       host,
+		ReturnTo:   sanitizeReturnTo(returnTo),
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        jti,
 			Issuer:    s.issuer,
-			Subject:   fmt.Sprintf("route_bridge:%d", serviceID),
+			Subject:   fmt.Sprintf("route_bridge:%d", grant.ServiceID),
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(2 * time.Minute)),
 		},
@@ -654,21 +393,4 @@ func normalizeBridgeHost(host string) string {
 		return host[:idx]
 	}
 	return host
-}
-
-func (s *Service) ParseSessionBridgeToken(tokenString string) (*SessionBridgeClaims, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &SessionBridgeClaims{}, func(token *jwt.Token) (any, error) {
-		if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
-			return nil, fmt.Errorf("unexpected signing method: %s", token.Method.Alg())
-		}
-		return s.sessionBridgeSecret, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	claims, ok := token.Claims.(*SessionBridgeClaims)
-	if !ok || !token.Valid || claims.Subject != sessionBridgeSubject || strings.TrimSpace(claims.HostToken) == "" {
-		return nil, ErrInvalidToken
-	}
-	return claims, nil
 }

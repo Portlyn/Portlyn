@@ -34,3 +34,19 @@ func TestLocalLimiterEnforcesWindow(t *testing.T) {
 		t.Fatalf("expected limiter to block on third request: allowed=%v remaining=%d", allowed, remaining)
 	}
 }
+
+func TestRefundTakesTheLastAttemptBack(t *testing.T) {
+	limiter := NewLocalLimiter()
+	ctx := context.Background()
+	if err := limiter.Refund(ctx, "user:1"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if allowed, _, _, _ := limiter.Allow(ctx, "user:1", 1, time.Minute); !allowed {
+			t.Fatal("a refunded attempt still counts")
+		}
+		if err := limiter.Refund(ctx, "user:1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

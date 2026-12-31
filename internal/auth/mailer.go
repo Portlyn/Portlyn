@@ -10,6 +10,10 @@ import (
 	"portlyn/internal/mail"
 )
 
+func (s *Service) canSendCodes(ctx context.Context) bool {
+	return s.currentSMTPConfig(ctx).Enabled || s.currentOTPConfig(ctx).ResponseIncludesCode
+}
+
 func (s *Service) sendOTPEmail(ctx context.Context, email, code string, expiresAt time.Time, routeAccess bool) error {
 	cfg := s.currentSMTPConfig(ctx)
 	includeCode := s.currentOTPConfig(ctx).ResponseIncludesCode

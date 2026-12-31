@@ -12,12 +12,14 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
-	"portlyn/internal/auth"
-	"portlyn/internal/domain"
-	"portlyn/internal/netguard"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
+
+	"portlyn/internal/auth"
+	"portlyn/internal/domain"
+	"portlyn/internal/netguard"
 )
 
 func makeDialControl(blockPrivate bool) func(network, address string, _ syscall.RawConn) error {
@@ -167,18 +169,24 @@ func reverseProxyForTarget(target *url.URL, transport *http.Transport, routePath
 }
 
 func (m *Manager) stripPortlynCredentials(r *http.Request) {
-	if token := bearerToken(r.Header.Get("Authorization")); token != "" && m.auth != nil && m.auth.IsPortlynCredential(token) {
+	if m.sentPortlynCredential(r) {
+		kept := slices.DeleteFunc(slices.Clone(r.Header.Values("Authorization")), m.isPortlynAuthorization)
 		r.Header.Del("Authorization")
+		for _, value := range kept {
+			r.Header.Add("Authorization", value)
+		}
 	}
 	stripPortlynCookies(r.Header)
 }
 
-func bearerToken(header string) string {
-	header = strings.TrimSpace(header)
-	if len(header) < 7 || !strings.EqualFold(header[:7], "Bearer ") {
-		return ""
-	}
-	return strings.TrimSpace(header[7:])
+func (m *Manager) sentPortlynCredential(r *http.Request) bool {
+	return slices.ContainsFunc(r.Header.Values("Authorization"), m.isPortlynAuthorization)
+}
+
+// isPortlynAuthorization also holds for expired tokens and odd spellings of the scheme.
+func (m *Manager) isPortlynAuthorization(value string) bool {
+	parts := strings.Fields(value)
+	return m.auth != nil && len(parts) > 0 && m.auth.IsPortlynCredential(parts[len(parts)-1])
 }
 
 func stripPortlynCookies(headers http.Header) {

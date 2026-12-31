@@ -28,16 +28,20 @@ func (s *Server) requestFromTrustedProxy(r *stdhttp.Request) bool {
 	return addrInTrustedCIDRs(addr, s.cfg.TrustedProxyCIDRs)
 }
 
+func (s *Server) forwardedClientIP(r *stdhttp.Request) (netip.Addr, bool) {
+	if !s.requestFromTrustedProxy(r) {
+		return netip.Addr{}, false
+	}
+	if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), s.cfg.TrustedProxyCIDRs); ok {
+		return addr, true
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-Ip")))
+	return addr, err == nil
+}
+
 func (s *Server) clientIPForRequest(r *stdhttp.Request) string {
-	if s.requestFromTrustedProxy(r) {
-		if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), s.cfg.TrustedProxyCIDRs); ok {
-			return addr.String()
-		}
-		if realIP := strings.TrimSpace(r.Header.Get("X-Real-Ip")); realIP != "" {
-			if parsed, err := netip.ParseAddr(realIP); err == nil {
-				return parsed.String()
-			}
-		}
+	if addr, ok := s.forwardedClientIP(r); ok {
+		return addr.String()
 	}
 	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil {
 		return host

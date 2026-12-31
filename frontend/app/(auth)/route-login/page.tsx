@@ -7,7 +7,7 @@ import { AuthFrame } from "@/components/auth/frame";
 import { RouteAccount } from "@/components/auth/route-account";
 import { RouteEmail } from "@/components/auth/route-email";
 import { RoutePin } from "@/components/auth/route-pin";
-import { serviceAddress } from "@/components/auth/route-target";
+import { serviceAddress, withFragment } from "@/components/auth/route-target";
 import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { useRouteService } from "@/components/auth/use-route-service";
 import { useAuth } from "@/components/providers";
@@ -20,7 +20,7 @@ import { ownText } from "@/lib/auth-ui";
 function RouteLoginContent() {
   const params = useSearchParams();
   const serviceId = params.get("serviceId") || "";
-  const returnTo = params.get("returnTo");
+  const returnTo = withFragment(params.get("returnTo"), window.location.hash);
   const { isLoading } = useAuth();
   const config = useAuthConfig();
   const { service, error, load } = useRouteService(serviceId);

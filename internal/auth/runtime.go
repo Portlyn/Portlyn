@@ -126,7 +126,7 @@ func (s *Service) CurrentAuthConfig(ctx context.Context) map[string]any {
 	return map[string]any{
 		"oidc_enabled":         oidcCfg.Enabled,
 		"oidc_label":           oidcCfg.DefaultProviderLabel,
-		"otp_enabled":          otpCfg.Enabled,
+		"otp_enabled":          otpCfg.Enabled && s.canSendCodes(ctx),
 		"local_login_disabled": s.localLoginDisabled(ctx),
 		"ui":                   s.currentAuthUI(ctx),
 	}

@@ -29,7 +29,7 @@ Body:
 
 Constraints:
 
-- Allowed only from `BREAK_GLASS_ALLOW_CIDRS`.
+- Allowed only from `BREAK_GLASS_ALLOW_CIDRS`. Behind a front proxy this is the address of the visitor. If the proxy does not send `X-Forwarded-For`, the login is refused.
 - One-time token (consumed after successful login).
 - Expired after `BREAK_GLASS_TTL`.
 - Restricted to **active local admin accounts**.

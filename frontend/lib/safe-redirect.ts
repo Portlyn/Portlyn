@@ -59,8 +59,8 @@ export function sanitizeReturnTo(raw: string | null | undefined, domainName?: st
   if (parsed.username || parsed.password) {
     return null;
   }
-  if (hostMatches(domainName, parsed.host)) {
-    return parsed.toString();
+  if (parsed.port && parsed.port !== new URL(currentOrigin()).port) {
+    return null;
   }
-  return null;
+  return hostMatches(domainName, parsed.hostname) ? parsed.toString() : null;
 }

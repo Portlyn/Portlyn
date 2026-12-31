@@ -4,26 +4,63 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"strings"
+
 	"portlyn/internal/domain"
 	"portlyn/internal/store"
-	"strings"
 )
 
-func (s *Service) StartOIDC(ctx context.Context, next string) (string, error) {
-	authenticator, err := s.getOIDCAuthenticator(ctx)
+// StartOIDC ties the sign-in to the browser that starts it. Otherwise a prepared
+// link could sign somebody in to the account of a stranger.
+func (s *Service) StartOIDC(w http.ResponseWriter, r *http.Request, next string, secure bool) (string, error) {
+	authenticator, err := s.getOIDCAuthenticator(r.Context())
 	if err != nil {
 		return "", err
 	}
-	return authenticator.StartURL(next)
+	// Tabs share the value, so each of them can finish.
+	browser := oidcBrowser(r, secure)
+	if browser == "" {
+		if browser, err = randomCode(32); err != nil {
+			return "", err
+		}
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     oidcCookieName(secure),
+		Value:    browser,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		MaxAge:   int(oidcStateTTL.Seconds()),
+	})
+	return authenticator.StartURL(next, browser)
 }
 
-func (s *Service) CompleteOIDC(ctx context.Context, code, state string) (*LoginResult, map[string]any, string, error) {
+// The prefix keeps services on neighbouring subdomains from setting this cookie.
+func oidcCookieName(secure bool) string {
+	if secure {
+		return "__Host-portlyn_oidc"
+	}
+	return "portlyn_oidc"
+}
+
+func oidcBrowser(r *http.Request, secure bool) string {
+	cookie, err := r.Cookie(oidcCookieName(secure))
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
+}
+
+func (s *Service) CompleteOIDC(r *http.Request, code, state string, meta RequestMetadata, secure bool) (*LoginResult, map[string]any, string, error) {
+	ctx := r.Context()
 	authenticator, err := s.getOIDCAuthenticator(ctx)
 	if err != nil {
 		return nil, nil, "", err
 	}
 
-	claims, next, err := authenticator.Exchange(ctx, code, state)
+	claims, next, err := authenticator.Exchange(ctx, code, state, oidcBrowser(r, secure))
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -43,7 +80,7 @@ func (s *Service) CompleteOIDC(ctx context.Context, code, state string) (*LoginR
 		return nil, nil, next, ErrInactiveUser
 	}
 
-	result, err := s.completePrimaryLogin(ctx, user, RequestMetadata{})
+	result, err := s.completePrimaryLogin(ctx, user, meta)
 	if err != nil {
 		return nil, nil, next, err
 	}
@@ -81,9 +118,11 @@ func (s *Service) findOrCreateOIDCUser(ctx context.Context, claims *OIDCIdentity
 				"auth_provider_ref": ref,
 				"auth_issuer":       authenticator.Issuer(),
 			}
-			if authenticator.cfg.ManageRoles {
-				s.logOIDCRoleChange(user, role)
-				user.Role = role
+			changed, err := s.applyOIDCRole(ctx, authenticator, user, role)
+			if err != nil {
+				return nil, err
+			}
+			if changed {
 				columns["role"] = role
 			}
 			if err := s.users.UpdateColumns(ctx, user.ID, columns); err != nil {
@@ -118,9 +157,11 @@ func (s *Service) findOrCreateOIDCUser(ctx context.Context, claims *OIDCIdentity
 			}
 			user.AuthIssuer = authenticator.Issuer()
 			fields := []string{"display_name", "username", "auth_provider", "auth_provider_ref", "auth_issuer"}
-			if authenticator.cfg.ManageRoles {
-				s.logOIDCRoleChange(user, role)
-				user.Role = role
+			changed, err := s.applyOIDCRole(ctx, authenticator, user, role)
+			if err != nil {
+				return nil, err
+			}
+			if changed {
 				fields = append(fields, "role")
 			}
 			if err := s.users.UpdateFields(ctx, user, fields...); err != nil {
@@ -165,16 +206,26 @@ func oidcDisplayName(claims *OIDCIdentity) string {
 	return ""
 }
 
-func (s *Service) logOIDCRoleChange(user *domain.User, newRole string) {
-	if user == nil || user.Role == newRole {
-		return
+func (s *Service) applyOIDCRole(ctx context.Context, authenticator *OIDCAuthenticator, user *domain.User, role string) (bool, error) {
+	if !authenticator.mapsRoles() || user.Role == role {
+		return false, nil
+	}
+	if user.Role == domain.RoleAdmin && user.Active {
+		others, err := s.users.CountActiveAdmins(ctx, &user.ID)
+		if err != nil {
+			return false, err
+		}
+		if others == 0 {
+			slog.Warn("single sign-on would remove the last admin, role kept", "user_id", user.ID)
+			return false, nil
+		}
 	}
 	slog.Warn("oidc role change applied on login",
 		"user_id", user.ID,
 		"email", user.Email,
 		"old_role", user.Role,
-		"new_role", newRole,
-		"admin_demotion", user.Role == domain.RoleAdmin && newRole != domain.RoleAdmin,
-		"admin_promotion", user.Role != domain.RoleAdmin && newRole == domain.RoleAdmin,
+		"new_role", role,
 	)
+	user.Role = role
+	return true, nil
 }

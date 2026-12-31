@@ -1,6 +1,6 @@
 import { createSessionBridgeToken } from "@/lib/auth";
 import { sanitizeReturnTo } from "@/lib/safe-redirect";
-import { hostMatches, isWildcardHost } from "@/lib/service-host";
+import { hostMatches, isWildcardHost, serviceOrigin } from "@/lib/service-host";
 import type { RouteAuthService } from "@/lib/types";
 
 export function buildReturnTarget(service: RouteAuthService | null, returnTo: string | null): URL | null {
@@ -20,7 +20,7 @@ export function buildReturnTarget(service: RouteAuthService | null, returnTo: st
       }
       target = new URL(safeReturnTo);
     } else {
-      target = new URL(safeReturnTo ?? (service.path || "/"), `${window.location.protocol}//${serviceHost}`);
+      target = new URL(safeReturnTo ?? (service.path || "/"), serviceOrigin(serviceHost));
     }
   } catch {
     return null;
@@ -43,6 +43,11 @@ export function requireReturnTarget(service: RouteAuthService, returnTo: string 
     throw new Error("This link is incomplete. Open the address of the service again.");
   }
   return target;
+}
+
+/** The proxy never sees the part after "#", the browser carries it over to the sign-in page. */
+export function withFragment(returnTo: string | null, fragment: string) {
+  return returnTo && fragment.length > 1 && !returnTo.includes("#") ? returnTo + fragment : returnTo;
 }
 
 export function routeLoginPath(serviceId: string | number, returnTo: string | null, signedIn?: boolean) {

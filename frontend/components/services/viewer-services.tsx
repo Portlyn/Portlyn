@@ -10,16 +10,6 @@ import { serviceHostname, servicePublicURL } from "@/lib/service-host";
 import type { Service } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 
-/** Goes through the sign-in page of the service, which takes the session over to its host. */
-function openService(service: Service) {
-  const params = new URLSearchParams({ serviceId: String(service.id) });
-  const url = servicePublicURL(service);
-  if (url) {
-    params.set("returnTo", url);
-  }
-  window.open(`/route-login?${params}`, "_blank", "noopener,noreferrer");
-}
-
 export function ViewerServices() {
   const { data, error, reload } = useResource(() => apiFetch<Service[]>("/api/v1/services"), "Your apps could not be loaded.");
   return (
@@ -35,7 +25,8 @@ export function ViewerServices() {
               title: service.name,
               sub: serviceHostname(service),
               icon: <AppIcon hints={[service.name, serviceHostname(service)]} />,
-              onClick: () => openService(service)
+              href: servicePublicURL(service) || undefined,
+              external: true
             })}
             columns={[]}
             empty="Nothing is shared with you yet."

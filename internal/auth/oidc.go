@@ -22,6 +22,8 @@ import (
 	"portlyn/internal/netguard"
 )
 
+const oidcStateTTL = 10 * time.Minute
+
 type OIDCAuthenticator struct {
 	cfg         config.OIDCConfig
 	oauthConfig oauth2.Config
@@ -41,8 +43,9 @@ func oidcHTTPClient(allowPrivate bool) *http.Client {
 }
 
 type oidcStateClaims struct {
-	Nonce string `json:"nonce"`
-	Next  string `json:"next"`
+	Nonce   string `json:"nonce"`
+	Next    string `json:"next"`
+	Browser string `json:"browser"`
 	jwt.RegisteredClaims
 }
 
@@ -80,12 +83,12 @@ func NewOIDCAuthenticator(cfg config.OIDCConfig, stateSecret []byte) (*OIDCAuthe
 	}, nil
 }
 
-func (a *OIDCAuthenticator) StartURL(next string) (string, error) {
+func (a *OIDCAuthenticator) StartURL(next, browser string) (string, error) {
 	nonce, err := randomCode(8)
 	if err != nil {
 		return "", err
 	}
-	state, err := a.signState(next, nonce)
+	state, err := a.signState(next, nonce, browser)
 	if err != nil {
 		return "", err
 	}
@@ -108,13 +111,13 @@ func pkceChallenge(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func (a *OIDCAuthenticator) Exchange(ctx context.Context, code, state string) (*OIDCIdentity, string, error) {
+func (a *OIDCAuthenticator) Exchange(ctx context.Context, code, state, browser string) (*OIDCIdentity, string, error) {
 	if a.httpClient != nil {
 		ctx = oidc.ClientContext(ctx, a.httpClient)
 	}
 	stateClaims, err := a.parseState(state)
-	if err != nil {
-		return nil, "", err
+	if err != nil || browser == "" || !hmac.Equal([]byte(stateClaims.Browser), []byte(hashToken(browser))) {
+		return nil, "", ErrOIDCStateRejected
 	}
 
 	token, err := a.oauthConfig.Exchange(ctx, code, oauth2.SetAuthURLParam("code_verifier", a.pkceVerifier(stateClaims.Nonce)))
@@ -198,6 +201,12 @@ func (a *OIDCAuthenticator) IsAdmin(claimSets ...map[string]any) bool {
 	return false
 }
 
+// mapsRoles tells whether the provider decides about admins. Without a value to
+// look for, nobody would ever be one.
+func (a *OIDCAuthenticator) mapsRoles() bool {
+	return a.cfg.ManageRoles && strings.TrimSpace(a.cfg.AdminRoleValue) != "" && strings.TrimSpace(a.cfg.AdminRoleClaimPath) != ""
+}
+
 func (a *OIDCAuthenticator) ProviderLabel() string {
 	return a.cfg.DefaultProviderLabel
 }
@@ -206,15 +215,16 @@ func (a *OIDCAuthenticator) Issuer() string {
 	return a.cfg.IssuerURL
 }
 
-func (a *OIDCAuthenticator) signState(next, nonce string) (string, error) {
+func (a *OIDCAuthenticator) signState(next, nonce, browser string) (string, error) {
 	if next == "" {
 		next = "/services"
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, oidcStateClaims{
-		Nonce: nonce,
-		Next:  sanitizeNext(next),
+		Nonce:   nonce,
+		Next:    sanitizeNext(next),
+		Browser: hashToken(browser),
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().UTC().Add(10 * time.Minute)),
+			ExpiresAt: jwt.NewNumericDate(time.Now().UTC().Add(oidcStateTTL)),
 		},
 	})
 	return token.SignedString(a.stateSecret)

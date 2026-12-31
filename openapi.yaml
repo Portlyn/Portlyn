@@ -468,12 +468,15 @@ paths:
   /auth/logout:
     post:
       summary: End the current session
+      description: Finds the session by the access token or by the refresh cookie.
+      security: []
       responses:
         "200": { description: Session revoked }
 
   /auth/refresh:
     post:
       summary: Exchange a refresh cookie for a new access token
+      description: The replaced cookie gets the same answer for one more minute, so that tabs can renew at the same time.
       security: []
       responses:
         "200": { description: New token issued }
@@ -512,8 +515,16 @@ paths:
               properties:
                 email: { type: string, format: email }
       responses:
-        "200": { description: Code sent if the account exists }
-        "429": { description: Rate limited }
+        "200":
+          description: The same answer for every address, a code is only sent if the account exists
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  expires_at: { type: string, format: date-time }
+        "404": { description: One-time codes are turned off }
+        "409": { description: No mail server is configured }
 
   /auth/verify-otp:
     post:
@@ -601,10 +612,24 @@ paths:
 
   /auth/oidc/start:
     get:
-      summary: Begin OIDC login redirect
+      summary: Begin an OIDC login
+      description: Sets a cookie that the callback requires, so the login can only be finished in the same browser.
       security: []
+      parameters:
+        - in: query
+          name: next
+          description: Path on the dashboard to open afterwards
+          schema: { type: string }
       responses:
-        "302": { description: Redirect to identity provider }
+        "200":
+          description: Address of the identity provider
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string, format: uri }
+        "404": { description: Single sign-on is turned off }
 
   /auth/oidc/callback:
     get:
@@ -621,7 +646,7 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Session issued }
-        "401": { description: State mismatch or provider rejected the code }
+        "401": { description: State expired, started in another browser, or provider rejected the code }
 
   /me:
     get:
@@ -2019,7 +2044,8 @@ paths:
                 service_id: { type: integer }
                 email: { type: string, format: email }
       responses:
-        "200": { description: Sent if the address is allowed for that route }
+        "200": { description: The same answer for every address, a code is only sent if the address is allowed for that route }
+        "409": { description: No mail server is configured }
         "429": { description: Rate limited }
 
   /route-auth/verify-email-code:

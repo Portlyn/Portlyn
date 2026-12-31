@@ -496,6 +496,8 @@ type Session struct {
 	User               User       `json:"user,omitempty"`
 	TokenID            string     `gorm:"uniqueIndex;size:64;not null" json:"token_id"`
 	RefreshTokenHash   string     `gorm:"uniqueIndex;size:128;not null" json:"-"`
+	PreviousTokenHash  string     `gorm:"index;size:128;not null;default:''" json:"-"`
+	RefreshedAt        *time.Time `json:"-"`
 	Label              string     `gorm:"size:255" json:"label"`
 	UserAgent          string     `gorm:"size:512" json:"user_agent"`
 	RemoteAddr         string     `gorm:"size:255" json:"remote_addr"`

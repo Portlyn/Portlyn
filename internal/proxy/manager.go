@@ -196,22 +196,6 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		options.LocalCacheCapacity = 1024
 	}
 
-	var adminUIHandler http.Handler
-	if options.EmbeddedAdminUI != nil {
-		adminUIHandler = withStaticSecurityHeaders(options.EmbeddedAdminUI, options.EmbeddedAdminUIScriptHashes)
-	} else if strings.TrimSpace(options.AdminUITargetURL) != "" {
-		if target, err := url.Parse(strings.TrimSpace(options.AdminUITargetURL)); err == nil {
-			adminUIHandler = reverseProxyForTarget(target, transport, "/", directProto, nil, false)
-		}
-	}
-
-	var adminAPIHandler http.Handler
-	if strings.TrimSpace(options.AdminAPITargetURL) != "" {
-		if target, err := url.Parse(strings.TrimSpace(options.AdminAPITargetURL)); err == nil {
-			adminAPIHandler = reverseProxyForTarget(target, ownAPITransport(), "/", directProto, nil, false)
-		}
-	}
-
 	var tunnelTransport *http.Transport
 	if options.TunnelDialer != nil {
 		dialer := options.TunnelDialer
@@ -226,7 +210,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		}
 	}
 
-	return &Manager{
+	manager := &Manager{
 		forwarders:                newForwarderDetector(),
 		routes:                    routingStore,
 		services:                  options.ServiceDeploymentStore,
@@ -244,8 +228,6 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		trustedProxyCIDRs:         append([]string(nil), options.TrustedProxyCIDRs...),
 		bootstrapAdminEnabled:     options.BootstrapAdminEnabled,
 		bootstrapAdminAllowRemote: options.BootstrapAdminAllowRemote,
-		adminUI:                   adminUIHandler,
-		adminAPI:                  adminAPIHandler,
 		tunnelTransport:           tunnelTransport,
 		tunnelDialer:              options.TunnelDialer,
 		countryLookup:             options.CountryLookup,
@@ -256,6 +238,21 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		accessLog:                 options.AccessLog,
 		deniedAudit:               newDenialThrottle(time.Minute, 60),
 	}
+	if options.EmbeddedAdminUI != nil {
+		manager.adminUI = withStaticSecurityHeaders(options.EmbeddedAdminUI, options.EmbeddedAdminUIScriptHashes)
+	} else {
+		manager.adminUI = manager.adminProxy(options.AdminUITargetURL, transport)
+	}
+	manager.adminAPI = manager.adminProxy(options.AdminAPITargetURL, ownAPITransport())
+	return manager
+}
+
+func (m *Manager) adminProxy(rawURL string, transport *http.Transport) http.Handler {
+	target, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || target.Host == "" {
+		return nil
+	}
+	return reverseProxyForTarget(target, transport, "/", m.forwardedProto, m.adminClientIP, false)
 }
 
 func (m *Manager) Start(ctx context.Context) {
@@ -508,10 +505,11 @@ func (m *Manager) Handler() http.Handler {
 			}
 		}
 		allowedByRule := matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
+		preflight := !allowedByRule && isCORSPreflight(r)
 
 		var groupIDs []uint
-		sharedLink := !allowedByRule && m.openedBySharedLink(r, route)
-		if allowedByRule {
+		sharedLink := !allowedByRule && !preflight && m.openedBySharedLink(r, route)
+		if allowedByRule || preflight {
 			ok = true
 		} else if sharedLink {
 			user, groupIDs, _, _ = m.authenticateProxyRequest(r)
@@ -522,7 +520,7 @@ func (m *Manager) Handler() http.Handler {
 		if !ok {
 			outcome = "denied"
 			reason = "authz"
-			if writer.Status() == http.StatusFound {
+			if status := writer.Status(); status == http.StatusFound || (status == http.StatusUnauthorized && !m.sentPortlynCredential(r)) {
 				reason = "login_required"
 			}
 			return
@@ -534,11 +532,11 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 
-		if route.EffectivePolicy.AccessMode == domain.AccessModeRestricted && !allowedByRule && !sharedLink {
-			if !isAllowedByRestrictedPolicy(user, groupIDs, route.EffectivePolicy) {
+		if route.EffectivePolicy.AccessMode == domain.AccessModeRestricted && !allowedByRule && !preflight && !sharedLink {
+			if !AllowedByRestrictedPolicy(user, groupIDs, route.EffectivePolicy) {
 				outcome = "denied"
 				reason = "restricted_policy"
-				if expectsTokenAuth(r) || !wantsHTML(r) {
+				if !wantsHTML(r) {
 					writeProxyError(writer, http.StatusForbidden, "forbidden", "restricted service policy denied access")
 				} else {
 					m.redirectToRouteForbidden(writer, r, route)
@@ -632,8 +630,7 @@ func (m *Manager) handleSessionBridge(w http.ResponseWriter, r *http.Request) bo
 		return true
 	}
 	m.auth.SetSessionCookieForHost(w, claims.HostToken, normalizeHost(r.Host), m.forwardedProto(r) == "https")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	http.Redirect(w, r, "/", http.StatusFound)
+	redirectToReturnPath(w, r, r.URL.Query().Get("returnTo"))
 	return true
 }
 
@@ -800,7 +797,7 @@ func withStaticSecurityHeaders(next http.Handler, scriptHashes []string) http.Ha
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
-		h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		h.Set("Strict-Transport-Security", "max-age=63072000")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -1005,8 +1002,18 @@ func wantsHTML(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
-func expectsTokenAuth(r *http.Request) bool {
-	return strings.TrimSpace(r.Header.Get("Authorization")) != ""
+// isCORSPreflight only accepts what a browser sends by itself: a preflight has
+// neither a body nor a cookie, and it names other headers instead of using them.
+func isCORSPreflight(r *http.Request) bool {
+	if r.Method != http.MethodOptions || r.ContentLength != 0 || r.Header.Get("Origin") == "" || r.Header.Get("Access-Control-Request-Method") == "" {
+		return false
+	}
+	for _, name := range []string{"Authorization", "Cookie", "X-Http-Method", "X-Http-Method-Override", "X-Method-Override"} {
+		if _, sent := r.Header[name]; sent {
+			return false
+		}
+	}
+	return true
 }
 
 func compileCIDRs(values []string) ([]netip.Prefix, error) {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"portlyn/internal/auth"
 	"portlyn/internal/domain"
 )
 
@@ -63,7 +64,7 @@ func TestRouteAccessBridgeRefusesUnlistedWildcardSubdomain(t *testing.T) {
 		"https://evil.example/x":       true,
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/route-auth/pin?returnTo="+url.QueryEscape(returnTo), nil)
-		target, err := server.buildRouteAccessBridgeURL(req, service, domain.AccessMethodPIN, "")
+		target, err := server.buildRouteAccessBridgeURL(req, service, auth.RouteGrant{Method: domain.AccessMethodPIN})
 		if wantErr != (err != nil) {
 			t.Fatalf("%s: expected error %v, got %v", returnTo, wantErr, err)
 		}

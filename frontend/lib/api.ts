@@ -50,55 +50,95 @@ export class ApiError extends Error {
   }
 }
 
+async function apiError(response: Response) {
+  let payload: ApiErrorPayload | undefined;
+  try {
+    payload = (await response.json()) as ApiErrorPayload;
+  } catch {
+    payload = undefined;
+  }
+  return new ApiError(
+    payload?.error?.message || `Request failed with status ${response.status}`,
+    response.status,
+    payload?.error?.code
+  );
+}
+
+/** One request. The CSRF cookie can run out in an open tab, the refusal brings a new one. */
+async function send(path: string, init: RequestInit, withToken: boolean): Promise<Response | ApiError> {
+  const method = (init.method || "GET").toUpperCase();
+  const writes = !["GET", "HEAD", "OPTIONS"].includes(method);
+  let csrfToken = writes ? getCookie("portlyn_csrf") : null;
+
+  for (;;) {
+    const headers = new Headers(init.headers);
+    if (!headers.has("Content-Type") && init.body) {
+      headers.set("Content-Type", "application/json");
+    }
+    if (withToken && authToken) {
+      headers.set("Authorization", `Bearer ${authToken}`);
+    }
+    if (csrfToken) {
+      headers.set("X-CSRF-Token", csrfToken);
+    }
+    const response = await fetch(buildApiUrl(path), { ...init, headers, cache: "no-store", credentials: "include" });
+    if (response.ok) {
+      return response;
+    }
+    const error = await apiError(response);
+    const renewed = error.code === "csrf_failed" ? getCookie("portlyn_csrf") : null;
+    if (!renewed || renewed === csrfToken) {
+      return error;
+    }
+    csrfToken = renewed;
+  }
+}
+
+let renewal: Promise<boolean> | null = null;
+let renewals = 0;
+
+/** False when the session is over. Requests that arrive meanwhile wait for the same renewal. */
+function renewSession() {
+  renewal ??= send("/api/v1/auth/refresh", { method: "POST" }, false)
+    .then(async (result) => {
+      if (result instanceof ApiError) {
+        if (result.status === 401) {
+          return false;
+        }
+        throw result;
+      }
+      const body = (await result.json()) as { token?: string };
+      authToken = body.token || null;
+      renewals += 1;
+      return true;
+    })
+    .finally(() => {
+      renewal = null;
+    });
+  return renewal;
+}
+
 interface RequestOptions {
   auth?: boolean;
   handleUnauthorized?: boolean;
 }
 
+/** Renews the session once when it ran out. */
 async function request(path: string, init: RequestInit, options: RequestOptions) {
-  const headers = new Headers(init.headers);
-  if (!headers.has("Content-Type") && init.body) {
-    headers.set("Content-Type", "application/json");
-  }
+  const withToken = options.auth !== false;
+  const before = renewals;
+  let result = await send(path, init, withToken);
 
-  if (options.auth !== false && authToken) {
-    headers.set("Authorization", `Bearer ${authToken}`);
+  if (withToken && result instanceof ApiError && result.code === "unauthorized" && (renewals !== before || (await renewSession()))) {
+    result = await send(path, init, withToken);
   }
-  const method = (init.method || "GET").toUpperCase();
-  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
-    const csrfToken = getCookie("portlyn_csrf");
-    if (csrfToken) {
-      headers.set("X-CSRF-Token", csrfToken);
+  if (result instanceof ApiError) {
+    if (result.status === 401 && options.handleUnauthorized !== false) {
+      unauthorizedHandler?.();
     }
+    throw result;
   }
-
-  const response = await fetch(buildApiUrl(path), {
-    ...init,
-    headers,
-    cache: "no-store",
-    credentials: "include"
-  });
-
-  if (!response.ok) {
-    let payload: ApiErrorPayload | undefined;
-    try {
-      payload = (await response.json()) as ApiErrorPayload;
-    } catch {
-      payload = undefined;
-    }
-
-    if (response.status === 401 && options.handleUnauthorized !== false && unauthorizedHandler) {
-      unauthorizedHandler();
-    }
-
-    throw new ApiError(
-      payload?.error?.message || `Request failed with status ${response.status}`,
-      response.status,
-      payload?.error?.code
-    );
-  }
-
-  return response;
+  return result;
 }
 
 export async function apiFetch<T>(

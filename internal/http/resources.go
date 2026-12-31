@@ -44,7 +44,7 @@ func (s *Server) handleListServices(w stdhttp.ResponseWriter, r *stdhttp.Request
 	isViewer := user != nil && user.Role == domain.RoleViewer
 	visible := make([]domain.Service, 0, len(items))
 	for _, item := range items {
-		if isViewer && !viewerCanAccessService(user, groupIDs, item) {
+		if isViewer && (!item.Enabled || !viewerCanAccessService(user, groupIDs, item)) {
 			continue
 		}
 		visible = append(visible, item)
@@ -172,31 +172,10 @@ func viewerCanAccessService(user *domain.User, groupIDs []uint, item domain.Serv
 	case "", domain.AccessModePublic, domain.AccessModeAuthenticated:
 		return true
 	case domain.AccessModeRestricted:
-		return restrictedPolicyAllowsUser(user, groupIDs, policy)
+		return proxy.AllowedByRestrictedPolicy(user, groupIDs, policy)
 	default:
 		return false
 	}
-}
-
-func restrictedPolicyAllowsUser(user *domain.User, groupIDs []uint, policy domain.AccessPolicy) bool {
-	if user == nil {
-		return false
-	}
-	for _, role := range policy.AllowedRoles {
-		if role == user.Role {
-			return true
-		}
-	}
-	groupSet := make(map[uint]struct{}, len(groupIDs))
-	for _, id := range groupIDs {
-		groupSet[id] = struct{}{}
-	}
-	for _, groupID := range policy.AllowedGroups {
-		if _, ok := groupSet[groupID]; ok {
-			return true
-		}
-	}
-	return len(policy.AllowedRoles) == 0 && len(policy.AllowedGroups) == 0
 }
 
 func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert acme.CertInfo) map[string]any {
@@ -208,7 +187,9 @@ func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert a
 		"name":                   item.Name,
 		"enabled":                item.Enabled,
 		"domain_id":              item.DomainID,
-		"domain":                 item.Domain,
+		"domain":                 domain.Domain{ID: item.Domain.ID, Name: item.Domain.Name, Type: item.Domain.Type, IPAllowlist: domain.JSONStringSlice{}, IPBlocklist: domain.JSONStringSlice{}},
+		"subdomain":              item.Subdomain,
+		"hostname":               domain.ServiceHost(item),
 		"path":                   item.Path,
 		"target_url":             "",
 		"tls_mode":               "",

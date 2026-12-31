@@ -255,9 +255,9 @@ func statusCode(status int) string {
 
 func statusMessage(status int) string {
 	if status == http.StatusUnauthorized {
-		return "missing or invalid bearer token"
+		return "sign in to use this service"
 	}
-	return "insufficient permissions"
+	return "complete account setup before using this service"
 }
 
 func matchesPath(routePath, requestPath string) bool {

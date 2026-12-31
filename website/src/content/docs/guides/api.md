@@ -22,6 +22,12 @@ curl -H "Authorization: Bearer plyn_..." https://portlyn.example.com/api/v1/serv
 
 Browser clients get an `HttpOnly` session cookie instead of a token in the response body. The login response only includes the raw token if `EXPOSE_AUTH_TOKENS=true`, which you shouldn't set in production.
 
+The dashboard renews an expired session JWT through `POST /auth/refresh`, which only takes the refresh cookie.
+
+## Protected services
+
+A service that asks for a sign-in redirects clients that accept `text/html`. Everything else gets `401` with the error format below. An API token in the `Authorization` header opens the service and is removed before the request reaches the app. Any other value of that header is passed on, and the session cookie decides.
+
 ## Conventions
 
 - Base URL is `/api/v1`.

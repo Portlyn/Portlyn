@@ -203,7 +203,7 @@ Use **DNS-01** (Cloudflare provider) so issuance does not depend on inbound `:80
 
 ### Behind your own reverse proxy
 
-If another proxy (nginx, HAProxy, Traefik) forwards to the hub, list its address in `TRUSTED_PROXY_CIDRS` and make it send `X-Forwarded-For`. The hub walks that header from right to left and uses the first address that is not trusted, so a chain like Cloudflare, your proxy, Portlyn needs both your proxy and the Cloudflare ranges listed. Loopback is always trusted, since the dashboard reaches the API over `127.0.0.1`.
+If another proxy (nginx, HAProxy, Traefik) forwards to the hub, list its address in `TRUSTED_PROXY_CIDRS` and make it send `X-Forwarded-For` and `X-Forwarded-Proto`. The hub walks that header from right to left and uses the first address that is not trusted, so a chain like Cloudflare, your proxy, Portlyn needs both your proxy and the Cloudflare ranges listed. Loopback is always trusted, since the dashboard reaches the API over `127.0.0.1`.
 
 ```env
 TRUSTED_PROXY_CIDRS=10.10.11.14/32
