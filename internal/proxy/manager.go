@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -473,7 +474,14 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 
-		route, ok := m.matchRoute(r.Context(), host, path)
+		route, ok, err := m.findRoute(r.Context(), host, path)
+		if err != nil && !errors.Is(err, errInvalidRouteHost) {
+			outcome = "degraded"
+			reason = "routes_unavailable"
+			refuse(writer, r, http.StatusServiceUnavailable, "routes_unavailable", "services cannot be looked up right now",
+				visitorPage{Title: say("page.notAnswering", "service", host), Text: say("page.retryLater"), Retry: true})
+			return
+		}
 		if !ok {
 			outcome = "not_found"
 			reason = "route_miss"

@@ -1,9 +1,12 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -35,5 +38,24 @@ func TestNobodyIsSentToSignInWhileTheDatabaseIsAway(t *testing.T) {
 	away = false
 	if rec := g.serve(http.MethodGet, wiki+"/", html, cookie); rec.Code != http.StatusOK {
 		t.Errorf("afterwards: %d", rec.Code)
+	}
+}
+
+type awayRoutes struct{ RoutingStore }
+
+func (awayRoutes) GetRoutesForHost(context.Context, string) ([]RouteConfig, error) {
+	return nil, errors.New("connection refused")
+}
+
+func TestAServiceIsNotMissingWhileTheDatabaseIsAway(t *testing.T) {
+	manager := NewManager(awayRoutes{}, NewInMemoryConfigCache(), NewInMemoryConfigBus(), nil, nil, nil, nil, ManagerOptions{})
+	for host, want := range map[string]int{"app.example.com": http.StatusServiceUnavailable, strings.Repeat("a", 300): http.StatusNotFound} {
+		rec := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.Host = host
+		manager.Handler().ServeHTTP(rec, request)
+		if rec.Code != want {
+			t.Errorf("%s: %d, want %d", host, rec.Code, want)
+		}
 	}
 }
