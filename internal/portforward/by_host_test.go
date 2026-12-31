@@ -143,7 +143,7 @@ func TestProxyHeaderComesBeforeTheHandshake(t *testing.T) {
 	item := minecraftForward(1, freePort(t), backend.Addr().(*net.TCPAddr).Port, "a.example.com")
 	item.ProxyProtocol, item.ProxyProtocolVersion = true, 1
 	start(t, Options{}, item)
-	go knock(t, item.ListenPort, gamestest.Hello("a.example.com", false))
+	knock(t, item.ListenPort, gamestest.Hello("a.example.com", false))
 	select {
 	case line := <-received:
 		if !strings.HasPrefix(line, "PROXY TCP4 127.0.0.1 127.0.0.1 ") || !strings.HasSuffix(line, " "+itoa(item.ListenPort)+"\r\n") {

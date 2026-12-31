@@ -203,8 +203,10 @@ func TestDeadLinksLookLikeUnknownOnes(t *testing.T) {
 	var ended, unknown map[string]any
 	first := hub.call(http.MethodPost, "/join", "192.0.2.1", map[string]any{"token": token, "name": "Tom"}, &ended)
 	second := hub.call(http.MethodPost, "/join", "192.0.2.1", map[string]any{"token": "guess", "name": "Tom"}, &unknown)
-	delete(ended["error"].(map[string]any), "timestamp")
-	delete(unknown["error"].(map[string]any), "timestamp")
+	for _, answer := range []map[string]any{ended, unknown} {
+		delete(answer["error"].(map[string]any), "timestamp")
+		delete(answer["error"].(map[string]any), "request_id")
+	}
 	if first != http.StatusNotFound || second != first || fmt.Sprint(ended) != fmt.Sprint(unknown) {
 		t.Fatalf("%d %v, %d %v", first, ended, second, unknown)
 	}
