@@ -22,7 +22,7 @@ func TestUDPBetweenHubAndNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	hub := NewServer(ServerOptions{MTU: 1420, LogLevel: device.LogLevelSilent})
-	if err := hub.Start(context.Background(), &domain.AppSettings{
+	if err := hub.Apply(&domain.AppSettings{
 		TunnelEnabled:          true,
 		TunnelServerPrivateKey: hubKeys.PrivateKey,
 		TunnelListenPort:       51896,

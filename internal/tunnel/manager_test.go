@@ -1,9 +1,12 @@
 package tunnel
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -71,6 +74,7 @@ func (r *stubNodeRepo) List(ctx context.Context) ([]domain.Node, error) {
 	for _, n := range r.items {
 		out = append(out, *n)
 	}
+	slices.SortFunc(out, func(a, b domain.Node) int { return cmp.Compare(a.ID, b.ID) })
 	return out, nil
 }
 
@@ -167,8 +171,12 @@ func TestManagerBootstrapNodeAssignsIPAndBuildsConfig(t *testing.T) {
 	if _, err := mgr.BootstrapNode(context.Background(), 7, BootstrapOptions{}); err != ErrNodeAlreadyProvisioned {
 		t.Fatalf("expected ErrNodeAlreadyProvisioned, got %v", err)
 	}
-	if _, err := mgr.BootstrapNode(context.Background(), 7, BootstrapOptions{ForceReissue: true}); err != nil {
+	again, err := mgr.BootstrapNode(context.Background(), 7, BootstrapOptions{ForceReissue: true})
+	if err != nil {
 		t.Fatalf("force reissue: %v", err)
+	}
+	if again.Node.WGTunnelIP != result.Node.WGTunnelIP || again.Node.WGPublicKey == result.Node.WGPublicKey {
+		t.Fatalf("a new key should keep the address, got %s after %s", again.Node.WGTunnelIP, result.Node.WGTunnelIP)
 	}
 }
 
@@ -191,7 +199,11 @@ func TestManagerRevokeNodeFreesIP(t *testing.T) {
 	if err := mgr.RevokeNode(context.Background(), 1); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
+	if _, err := mgr.BootstrapNode(context.Background(), 1, BootstrapOptions{ForceReissue: true}); !errors.Is(err, ErrTunnelRevoked) {
+		t.Fatalf("a revoked node got a new tunnel by itself: %v", err)
+	}
+	nodes.items[1].TunnelRevokedAt = nil
 	if _, err := mgr.BootstrapNode(context.Background(), 1, BootstrapOptions{}); err != nil {
-		t.Fatalf("rebootstrap after revoke: %v", err)
+		t.Fatalf("rebootstrap after a new enrollment: %v", err)
 	}
 }

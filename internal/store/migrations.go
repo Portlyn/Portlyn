@@ -158,6 +158,7 @@ var migrations = []Migration{
 			return db.Migrator().DropTable(&domain.PortForward{})
 		},
 	},
+	nodeTunnelMigration,
 }
 
 // Each migration commits together with its bookkeeping row, so a crash

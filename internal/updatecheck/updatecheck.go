@@ -61,10 +61,19 @@ func New(opts Options) *Checker {
 }
 
 func detectInstallMethod() string {
-	if _, err := os.Stat("/.dockerenv"); err == nil {
+	if InContainer() {
 		return InstallDocker
 	}
 	return InstallBinary
+}
+
+func InContainer() bool {
+	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(marker); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Checker) Start(ctx context.Context) {

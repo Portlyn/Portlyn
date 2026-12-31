@@ -105,30 +105,11 @@ func (l link) connect(tb testing.TB) (hubSide, nodeSide net.Conn) {
 	return l.connectOver(tb, "tcp")
 }
 
-// connectOver starts a hub and a node with the link between them and opens a
-// connection from the hub to the node.
+// connectOver opens a connection from the hub to the node.
 func (l link) connectOver(tb testing.TB, network string) (hubSide, nodeSide net.Conn) {
 	tb.Helper()
-	hubKeys, nodeKeys := mustKeyPair(tb), mustKeyPair(tb)
-	port := freeUDPPort(tb)
-	hub := startHub(tb, hubKeys, port)
-	if err := hub.ApplyPeerSpecs([]PeerSpec{{PublicKey: nodeKeys.PublicKey, AllowedIPs: []string{"10.42.0.2/32"}}}); err != nil {
-		tb.Fatal(err)
-	}
-	endpoint := fmt.Sprintf("127.0.0.1:%d", port)
-	if l != (link{}) {
-		endpoint = l.open(tb, port)
-	}
-	node := NewClient(ClientOptions{
-		PrivateKey: nodeKeys.PrivateKey, ServerPublicKey: hubKeys.PublicKey, ServerEndpoint: endpoint,
-		TunnelIP: netip.MustParseAddr("10.42.0.2"), AllowedIPs: []string{"10.42.0.0/16"},
-	})
-	err := node.Start(context.Background())
-	if err != nil {
-		tb.Fatal(err)
-	}
-	tb.Cleanup(node.Stop)
-	waitForHandshake(tb, hub, nodeKeys.PublicKey)
+	hub, node := l.start(tb)
+	var err error
 	if network == "udp" {
 		hubAddr := tcpip.FullAddress{NIC: nicID, Addr: hub.net.listenAddr, Port: 9001}
 		nodeAddr := tcpip.FullAddress{NIC: nicID, Addr: node.net.listenAddr, Port: 9000}
@@ -159,4 +140,29 @@ func (l link) connectOver(tb testing.TB, network string) (hubSide, nodeSide net.
 	nodeSide = <-accepted
 	tb.Cleanup(func() { _, _ = hubSide.Close(), nodeSide.Close() })
 	return hubSide, nodeSide
+}
+
+// start connects a hub and a node with the link between them.
+func (l link) start(tb testing.TB) (*Server, *Client) {
+	tb.Helper()
+	hubKeys, nodeKeys := mustKeyPair(tb), mustKeyPair(tb)
+	port := freeUDPPort(tb)
+	hub := startHub(tb, hubKeys, port)
+	if err := hub.ApplyPeerSpecs([]PeerSpec{{PublicKey: nodeKeys.PublicKey, AllowedIPs: []string{"10.42.0.2/32"}}}); err != nil {
+		tb.Fatal(err)
+	}
+	endpoint := fmt.Sprintf("127.0.0.1:%d", port)
+	if l != (link{}) {
+		endpoint = l.open(tb, port)
+	}
+	node := NewClient(ClientOptions{
+		PrivateKey: nodeKeys.PrivateKey, ServerPublicKey: hubKeys.PublicKey, ServerEndpoint: endpoint,
+		TunnelIP: netip.MustParseAddr("10.42.0.2"), AllowedIPs: []string{"10.42.0.0/16"},
+	})
+	if err := node.Start(context.Background()); err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(node.Stop)
+	waitForHandshake(tb, hub, nodeKeys.PublicKey)
+	return hub, node
 }

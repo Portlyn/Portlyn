@@ -249,9 +249,34 @@ components:
         wg_public_key: { type: string }
         wg_tunnel_ip: { type: string }
         wg_endpoint: { type: string }
+        advertised_subnets: { type: string, description: Comma separated networks that are reached through the node }
+        local_networks: { type: string, description: Comma separated private networks the machine is connected to, as the agent reports them }
+        platform: { type: string, description: 'linux, darwin, windows or docker, as the agent reports it' }
+        wg_last_handshake: { type: string, format: date-time, nullable: true }
         tunnel_status:
           type: string
           enum: [inactive, provisioned, connected, stale]
+          description: Connected means a handshake within the last three minutes
+        tunnel_problem:
+          type: string
+          enum: [revoked, missing, "off", failed, blocked]
+          description: Why an online node has no tunnel. Blocked means that its UDP packets do not arrive.
+        tunnel_revoked_at: { type: string, format: date-time, nullable: true }
+    TunnelSettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        configured: { type: boolean }
+        server_public_key: { type: string }
+        server_endpoint: { type: string, example: "vpn.example.com:51820" }
+        listen_port: { type: integer, minimum: 1, maximum: 65535 }
+        port_fixed: { type: boolean, description: The port cannot be changed because the hub runs in a container }
+        cidr: { type: string, example: 10.42.0.0/16 }
+        server_tunnel_ip: { type: string }
+        config_path: { type: string }
+        error: { type: string, description: Why the tunnel is not running although it is enabled }
+        configured_peer_count: { type: integer }
+        connected_peer_count: { type: integer }
     TunnelBootstrapResponse:
       type: object
       properties:
@@ -353,6 +378,11 @@ components:
         description: { type: string }
         wg_public_key: { type: string }
         wg_tunnel_ip: { type: string }
+        wg_allowed_ips: { type: string, description: Networks in the config of the device }
+        allowed_node_ids: { type: string, description: Comma separated node ids }
+        networks: { type: string, description: 'Networks the device may reach, empty for all networks of its nodes' }
+        outdated: { type: boolean, description: The device needs a new config }
+        wg_last_handshake: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
     ClientConfig:
       type: object
@@ -976,11 +1006,29 @@ paths:
     get:
       summary: Read tunnel server settings
       responses:
-        "200": { description: Settings }
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/TunnelSettings" } } } }
     patch:
-      summary: Update tunnel server settings (and start/stop the server)
+      summary: Update the tunnel server settings
+      description: |
+        Changes apply at once. Connected nodes learn a new address, port or
+        network by themselves, devices are marked as outdated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                server_endpoint: { type: string }
+                listen_port: { type: integer, minimum: 1, maximum: 65535 }
+                cidr: { type: string }
+                server_tunnel_ip: { type: string, description: Defaults to the first address of the network }
+                config_path: { type: string }
       responses:
-        "200": { description: Updated }
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/TunnelSettings" } } } }
+        "400": { description: Invalid request }
+        "409": { description: "The settings cannot work and were not saved. The code starts with tunnel_address_, tunnel_port_ or tunnel_network_." }
 
   /nodes/{id}/wg-bootstrap:
     parameters:
@@ -1002,6 +1050,7 @@ paths:
         "200":
           description: Client config bundle
           content: { application/json: { schema: { $ref: "#/components/schemas/TunnelBootstrapResponse" } } }
+        "403": { description: The tunnel was revoked. The node needs a new install command. }
         "409": { description: Node already provisioned (pass force_reissue=true to override) }
 
   /nodes/{id}/wg-tunnel:
@@ -1610,6 +1659,7 @@ paths:
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Client" } } } }
     post:
       summary: Create a WireGuard client
+      description: Turns the tunnel on if this is the first node or device.
       requestBody:
         required: true
         content:
@@ -1623,12 +1673,48 @@ paths:
                 allowed_node_ids:
                   type: array
                   items: { type: integer }
+                networks:
+                  type: array
+                  description: Limits the device to some networks of these nodes
+                  items: { type: string }
       responses:
         "201":
           description: Created. The private key is in the config text and shown only once.
           content: { application/json: { schema: { $ref: "#/components/schemas/ClientConfig" } } }
+        "400": { description: Invalid request or a network that no chosen node announces }
+        "409": { description: The tunnel could not be turned on. The code names the setting. }
 
   /clients/{id}:
+    patch:
+      summary: Update a client
+      description: |
+        The config of the device stays valid. It is marked as outdated if it
+        lacks a network that the device may reach now.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 255 }
+                description: { type: string, maxLength: 1024 }
+                allowed_node_ids:
+                  type: array
+                  items: { type: integer }
+                networks:
+                  type: array
+                  description: Needs allowed_node_ids. Without it the device reaches all networks of the nodes.
+                  items: { type: string }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }
+        "400": { description: Invalid request or a network that no chosen node announces }
+        "404": { description: Not found }
     delete:
       summary: Delete a client
       parameters:
@@ -1780,7 +1866,9 @@ paths:
       description: |
         Called by the agent, not by an operator. The token and the node are handled
         in one transaction, so a failure leaves a single-use token usable. The
-        heartbeat token in the response is shown once.
+        heartbeat token in the response is shown once. A token made for a node
+        puts the machine in its place. An agent that sends its heartbeat token
+        as bearer token keeps the node it already is.
       security: []
       requestBody:
         required: true
@@ -1806,6 +1894,8 @@ paths:
                   heartbeat_token: { type: string }
                   heartbeat_url: { type: string }
         "401": { description: Invalid, expired or already used token }
+        "412": { description: The tunnel is off, the token was not used }
+        "426": { description: HTTPS is required }
         "429": { description: Rate limited }
 
   /nodes/{id}/heartbeat:
@@ -1833,7 +1923,10 @@ paths:
                 wg_last_handshake: { type: string, format: date-time }
                 wg_rx_bytes: { type: integer }
                 wg_tx_bytes: { type: integer }
-                tunnel_status: { type: string, enum: [inactive, provisioned, connected, stale] }
+                wg_handshake_age_seconds: { type: integer, minimum: 0, description: Used instead of wg_last_handshake, so the clock of the node does not matter }
+                tunnel_status: { type: string, enum: [inactive, provisioned, connected, stale], description: Ignored, the hub goes by the handshake }
+                local_networks: { type: array, maxItems: 64, items: { type: string } }
+                platform: { type: string, maxLength: 32 }
       responses:
         "200": { description: Accepted }
         "401": { description: Heartbeat token or certificate rejected }
@@ -1841,7 +1934,10 @@ paths:
   /nodes/{id}/tunnel-targets:
     get:
       summary: Services the node should forward to
-      description: Read by the agent to know which upstreams to expose through the tunnel.
+      description: |
+        Read by the agent to know which upstreams to expose through the tunnel
+        and how to reach the hub. Agents ask once a minute and when the hub tells
+        them to through the tunnel.
       security: []
       parameters:
         - in: path
@@ -1855,19 +1951,21 @@ paths:
   /node-enrollment-tokens:
     get:
       summary: List enrolment tokens
+      description: last_attempt_error is used, expired, insecure or tunnel_off when a machine was turned away.
       responses:
         "200": { description: List }
     post:
       summary: Create an enrolment token
+      description: Turns the tunnel on if this is the first node or device.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [name]
               properties:
-                name: { type: string, minLength: 2, maxLength: 255 }
+                name: { type: string, minLength: 2, maxLength: 255, description: Required without node_id }
+                node_id: { type: integer, description: Lets the machine take the place of this node. Earlier unused tokens for it stop working. }
                 description: { type: string }
                 ttl_seconds: { type: integer, minimum: 60, maximum: 2592000 }
                 single_use: { type: boolean, default: true }
@@ -1883,8 +1981,11 @@ paths:
                   name: { type: string }
                   single_use: { type: boolean }
                   expires_at: { type: string, format: date-time, nullable: true }
+                  node_id: { type: integer, nullable: true }
                   token: { type: string }
                   setup_command: { type: string }
+        "404": { description: The node does not exist }
+        "409": { description: The tunnel could not be turned on. The code names the setting. }
 
   /node-enrollment-tokens/{id}:
     delete:

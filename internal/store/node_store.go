@@ -30,9 +30,10 @@ func (s *NodeStore) Create(ctx context.Context, node *domain.Node) error {
 	return s.db.WithContext(ctx).Create(node).Error
 }
 
-// Claims the token and creates the node in one transaction: a failure leaves the
-// token usable and no partial node behind. finalize runs after the insert, once
-// the node has an ID. Returns false if a single-use token was already claimed.
+// Claims the token and saves the node in one transaction: a failure leaves the
+// token usable and no partial node behind. A node with an ID takes the place of
+// the existing one. finalize runs once the node has an ID. Returns false if a
+// single-use token was already claimed.
 func (s *NodeStore) EnrollWithToken(ctx context.Context, node *domain.Node, tokenID uint, singleUse bool, usedAt time.Time, finalize func(*domain.Node)) (bool, error) {
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if singleUse {
@@ -46,7 +47,11 @@ func (s *NodeStore) EnrollWithToken(ctx context.Context, node *domain.Node, toke
 				return errEnrollmentTokenClaimed
 			}
 		}
-		if err := tx.Create(node).Error; err != nil {
+		if node.ID == 0 {
+			if err := tx.Create(node).Error; err != nil {
+				return err
+			}
+		} else if err := updateNode(tx, node); err != nil {
 			return err
 		}
 		if finalize != nil {
@@ -112,7 +117,11 @@ func (s *NodeStore) GetByHeartbeatTokenHash(ctx context.Context, tokenHash strin
 }
 
 func (s *NodeStore) Update(ctx context.Context, node *domain.Node) error {
-	result := s.db.WithContext(ctx).Model(&domain.Node{}).
+	return updateNode(s.db.WithContext(ctx), node)
+}
+
+func updateNode(db *gorm.DB, node *domain.Node) error {
+	result := db.Model(&domain.Node{}).
 		Where("id = ?", node.ID).
 		Select("*").
 		Omit("id", "created_at").
@@ -165,6 +174,8 @@ func (s *NodeStore) UpdateHeartbeat(ctx context.Context, node *domain.Node) erro
 			"wg_rx_bytes":          node.WGRxBytes,
 			"wg_tx_bytes":          node.WGTxBytes,
 			"tunnel_status":        node.TunnelStatus,
+			"local_networks":       node.LocalNetworks,
+			"platform":             node.Platform,
 			"updated_at":           node.UpdatedAt,
 		})
 	if result.Error != nil {
@@ -184,5 +195,5 @@ func (s *NodeStore) Delete(ctx context.Context, id uint) error {
 	if err := inUse(db, &domain.PortForward{}, "name", "node_id", id); err != nil {
 		return err
 	}
-	return deleteRow(db, &domain.Node{}, id, "")
+	return deleteRow(db, &domain.Node{}, id, "node_id", &domain.NodeEnrollmentToken{})
 }

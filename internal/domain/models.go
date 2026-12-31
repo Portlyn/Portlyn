@@ -84,6 +84,12 @@ const (
 	TunnelStatusProvisioned = "provisioned"
 	TunnelStatusConnected   = "connected"
 	TunnelStatusStale       = "stale"
+
+	TunnelProblemRevoked = "revoked"
+	TunnelProblemMissing = "missing"
+	TunnelProblemOff     = "off"
+	TunnelProblemFailed  = "failed"
+	TunnelProblemBlocked = "blocked"
 )
 
 type JSONStringSlice []string
@@ -319,7 +325,11 @@ type Node struct {
 	WGRxBytes          int64      `gorm:"not null;default:0" json:"wg_rx_bytes"`
 	WGTxBytes          int64      `gorm:"not null;default:0" json:"wg_tx_bytes"`
 	AdvertisedSubnets  string     `gorm:"size:512" json:"advertised_subnets"`
+	LocalNetworks      string     `gorm:"size:1024" json:"local_networks"`
+	Platform           string     `gorm:"size:32" json:"platform"`
 	TunnelStatus       string     `gorm:"size:32;not null;default:inactive" json:"tunnel_status"`
+	TunnelRevokedAt    *time.Time `json:"tunnel_revoked_at"`
+	TunnelProblem      string     `gorm:"-" json:"tunnel_problem,omitempty"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
 }
@@ -332,6 +342,9 @@ type Client struct {
 	WGTunnelIP      string     `gorm:"size:64;index" json:"wg_tunnel_ip"`
 	WGAllowedIPs    string     `gorm:"size:512" json:"wg_allowed_ips"`
 	AllowedNodeIDs  string     `gorm:"size:512" json:"allowed_node_ids"`
+	Networks        string     `gorm:"size:512" json:"networks"`
+	IssuedConfig    string     `gorm:"size:512" json:"-"`
+	Outdated        bool       `gorm:"-" json:"outdated"`
 	Enabled         bool       `gorm:"not null" json:"enabled"`
 	WGLastHandshake *time.Time `json:"wg_last_handshake"`
 	WGRxBytes       int64      `gorm:"not null;default:0" json:"wg_rx_bytes"`
@@ -350,8 +363,13 @@ type NodeEnrollmentToken struct {
 	SingleUse   bool       `gorm:"not null" json:"single_use"`
 	Active      bool       `gorm:"not null" json:"active"`
 	UsedAt      *time.Time `json:"used_at"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	// NodeID names the node whose place the machine takes.
+	NodeID           *uint      `gorm:"index" json:"node_id"`
+	LastAttemptAt    *time.Time `json:"last_attempt_at"`
+	LastAttemptName  string     `gorm:"size:255" json:"last_attempt_name"`
+	LastAttemptError string     `gorm:"size:64" json:"last_attempt_error"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 type Domain struct {

@@ -18,11 +18,12 @@ func (s *Server) nodeTransportSecure(r *http.Request) bool {
 	return strings.EqualFold(forwardedProtoHeader(r), "https")
 }
 
+func (s *Server) nodeTransportAllowed(r *http.Request) bool {
+	return !s.cfg.NodeRequireHTTPS || s.cfg.AllowInsecureDevMode || s.nodeTransportSecure(r)
+}
+
 func (s *Server) requireNodeSecureTransport(w http.ResponseWriter, r *http.Request) bool {
-	if !s.cfg.NodeRequireHTTPS || s.cfg.AllowInsecureDevMode {
-		return true
-	}
-	if s.nodeTransportSecure(r) {
+	if s.nodeTransportAllowed(r) {
 		return true
 	}
 	writeErrorRequest(w, r, http.StatusUpgradeRequired, "insecure_transport", "node endpoints require https transport")

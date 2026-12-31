@@ -13,7 +13,7 @@ import (
 func startHub(t testing.TB, keys KeyPair, port int) *Server {
 	t.Helper()
 	hub := NewServer(ServerOptions{})
-	err := hub.Start(context.Background(), &domain.AppSettings{
+	err := hub.Apply(&domain.AppSettings{
 		TunnelEnabled: true, TunnelServerPrivateKey: keys.PrivateKey, TunnelServerTunnelIP: "10.42.0.1", TunnelCIDR: "10.42.0.0/16", TunnelListenPort: port,
 	})
 	if err != nil {

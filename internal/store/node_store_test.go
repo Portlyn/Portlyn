@@ -115,19 +115,10 @@ func TestEnrollWithTokenRollsBackClaimOnNodeFailure(t *testing.T) {
 	ctx := context.Background()
 	token := newSingleUseToken(t, tokens, "hash-rollback")
 
-	existing := &domain.Node{Name: "taken", Status: domain.NodeStatusOnline}
-	if err := nodes.Create(ctx, existing); err != nil {
-		t.Fatalf("create existing node: %v", err)
-	}
-
-	// Reusing the primary key makes the insert fail inside the transaction.
-	conflicting := &domain.Node{ID: existing.ID, Name: "conflict", Status: domain.NodeStatusOnline}
-	enrolled, err := nodes.EnrollWithToken(ctx, conflicting, token.ID, true, time.Now().UTC(), nil)
-	if err == nil {
-		t.Fatal("expected node creation to fail")
-	}
-	if enrolled {
-		t.Fatal("expected enrolled to be false on failure")
+	gone := &domain.Node{ID: 99, Name: "gone", Status: domain.NodeStatusOnline}
+	enrolled, err := nodes.EnrollWithToken(ctx, gone, token.ID, true, time.Now().UTC(), nil)
+	if !errors.Is(err, ErrNotFound) || enrolled {
+		t.Fatalf("taking the place of a missing node: %v, %v", enrolled, err)
 	}
 
 	unchanged, err := tokens.GetByID(ctx, token.ID)
@@ -137,13 +128,42 @@ func TestEnrollWithTokenRollsBackClaimOnNodeFailure(t *testing.T) {
 	if !unchanged.Active || unchanged.UsedAt != nil {
 		t.Fatal("expected the token to stay usable after a failed enrollment")
 	}
-
-	count, err := nodes.Count(ctx)
-	if err != nil {
-		t.Fatalf("count: %v", err)
+	if count, err := nodes.Count(ctx); err != nil || count != 0 {
+		t.Fatalf("expected no node, got %d, %v", count, err)
 	}
-	if count != 1 {
-		t.Fatalf("expected no extra node, got %d", count)
+}
+
+func TestEnrollWithTokenTakesThePlaceOfANode(t *testing.T) {
+	nodes, tokens, _ := newNodeTestStores(t)
+	ctx := context.Background()
+	node := &domain.Node{Name: "home", Status: domain.NodeStatusOnline, HeartbeatTokenHash: "old"}
+	if err := nodes.Create(ctx, node); err != nil {
+		t.Fatal(err)
+	}
+	token := newSingleUseToken(t, tokens, "hash-replace")
+	token.NodeID = &node.ID
+	if err := tokens.Update(ctx, token); err != nil {
+		t.Fatal(err)
+	}
+	node.HeartbeatTokenHash = "new"
+	if ok, err := nodes.EnrollWithToken(ctx, node, token.ID, true, time.Now().UTC(), nil); err != nil || !ok {
+		t.Fatalf("enroll: %v, %v", ok, err)
+	}
+	stored, err := nodes.GetByID(ctx, node.ID)
+	if err != nil || stored.HeartbeatTokenHash != "new" || stored.CreatedAt.IsZero() {
+		t.Fatalf("stored %+v, %v", stored, err)
+	}
+
+	open := newSingleUseToken(t, tokens, "hash-open")
+	open.NodeID = &node.ID
+	if err := tokens.Update(ctx, open); err != nil {
+		t.Fatal(err)
+	}
+	if err := nodes.Delete(ctx, node.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tokens.GetByHash(ctx, "hash-open"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the command for a deleted node still works: %v", err)
 	}
 }
 

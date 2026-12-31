@@ -1,7 +1,6 @@
 package tunnel
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -34,7 +33,7 @@ func TestServerStartStop(t *testing.T) {
 		TunnelServerTunnelIP:   "10.99.0.1",
 	}
 	srv := NewServer(ServerOptions{MTU: 1420, LogLevel: device.LogLevelSilent})
-	if err := srv.Start(context.Background(), settings); err != nil {
+	if err := srv.Apply(settings); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	if !srv.Started() {
@@ -72,7 +71,7 @@ func TestServerRoundTrip(t *testing.T) {
 		TunnelServerTunnelIP:   "10.99.0.1",
 	}
 	srv := NewServer(ServerOptions{MTU: 1420, LogLevel: device.LogLevelSilent})
-	if err := srv.Start(context.Background(), settings); err != nil {
+	if err := srv.Apply(settings); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	t.Cleanup(srv.Stop)

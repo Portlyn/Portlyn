@@ -65,6 +65,10 @@ type heartbeatNodeRequest struct {
 	WGRxBytes        *int64     `json:"wg_rx_bytes"`
 	WGTxBytes        *int64     `json:"wg_tx_bytes"`
 	TunnelStatus     *string    `json:"tunnel_status" validate:"omitempty,oneof=inactive provisioned connected stale"`
+	// The rest comes from agents that saw a tunnel section in the targets.
+	WGHandshakeAge *int64    `json:"wg_handshake_age_seconds" validate:"omitempty,min=0,max=315360000"`
+	LocalNetworks  *[]string `json:"local_networks" validate:"omitempty,max=64"`
+	Platform       *string   `json:"platform" validate:"omitempty,max=32"`
 }
 
 type createDomainRequest struct {
@@ -369,10 +373,11 @@ type sessionBridgeTokenRequest struct {
 }
 
 type createNodeEnrollmentTokenRequest struct {
-	Name        string `json:"name" validate:"required,min=2,max=255"`
+	Name        string `json:"name" validate:"required_without=NodeID,omitempty,min=2,max=255"`
 	Description string `json:"description"`
 	TTLSeconds  *int   `json:"ttl_seconds" validate:"omitempty,gte=60,lte=2592000"`
 	SingleUse   *bool  `json:"single_use"`
+	NodeID      *uint  `json:"node_id" validate:"omitempty,gt=0"`
 }
 
 type enrollNodeRequest struct {

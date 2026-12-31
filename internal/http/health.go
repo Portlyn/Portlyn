@@ -376,7 +376,7 @@ func (s *Server) evaluateClusterStatus(ctx context.Context) []StatusCondition {
 		if err != nil {
 			conditions = append(conditions, StatusCondition{Name: "nodes", Scope: "cluster", Level: HealthLevelWarn, Summary: err.Error(), Reason: "node_list_failed", CheckedAt: now})
 		} else {
-			_, offline, _ := s.nodeStatusSummary(nodes)
+			_, offline, _ := s.nodeStatusSummary(ctx, nodes)
 			level := HealthLevelOK
 			summary := "all nodes online"
 			reason := ""
