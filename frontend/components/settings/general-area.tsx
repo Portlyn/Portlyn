@@ -49,7 +49,6 @@ export function GeneralArea({ settings, form, update, save, busy, overview }: Au
               ["Dashboard and API", listenLabel(overview.runtime.http_addr)],
               ["Services, HTTP", listenLabel(overview.runtime.proxy_http_addr)],
               ["Services, HTTPS", listenLabel(overview.runtime.proxy_https_addr)],
-              ["Redirect to HTTPS", onOff(overview.runtime.redirect_http_to_https)],
               ["HTTPS", onOff(overview.runtime.tls_enabled)],
               ["Automatic certificates", onOff(overview.runtime.acme_enabled)]
             ]}

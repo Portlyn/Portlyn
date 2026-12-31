@@ -21,7 +21,7 @@ const settingsWarnings: Record<string, { title: string; area: string }> = {
 
 const clusterTitles: Record<string, string> = {
   tls_disabled: "HTTPS is turned off",
-  acme_last_error: "The last certificate request failed",
+  https_port_taken: "Another program uses the port for HTTPS",
   redis_fallback: "Redis cannot be reached, limits only count on this server"
 };
 
@@ -49,7 +49,7 @@ function certificateProblems({ warnings }: SystemOverview, now: number): Problem
   const items = new Map([...warnings.expiring_certificates, ...warnings.failed_certificates].map((item) => [item.id, item]));
   return [...items.values()].map((item): Problem => {
     const name = item.primary_domain || item.domain?.name || `#${item.id}`;
-    const base = { key: `certificate-${item.id}`, area: "Certificate", href: "/certificates" };
+    const base = { key: `certificate-${item.id}`, area: "Certificate", href: `/certificates?id=${item.id}` };
     const when = formatRelative(item.expires_at, "", now);
     if (hasDate(item.expires_at) && Date.parse(item.expires_at) < now) {
       return { ...base, tone: "bad", title: `Certificate for ${name} has expired`, text: item.last_error || `Expired ${when}` };
@@ -57,7 +57,7 @@ function certificateProblems({ warnings }: SystemOverview, now: number): Problem
     if (item.status === "failed" || item.last_error) {
       return { ...base, tone: "bad", title: `Certificate for ${name} could not be issued`, text: item.last_error };
     }
-    const text = item.is_auto_renew ? "Not renewed yet" : "Automatic renewal is off";
+    const text = item.imported ? "Import a new file" : item.is_auto_renew ? "Not renewed yet" : "Automatic renewal is off";
     return { ...base, tone: "warn", title: `Certificate for ${name} expires ${when}`, text };
   });
 }
@@ -95,7 +95,7 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
     .filter((item) => item.level !== "ok" && item.reason !== "offline_nodes")
     .map((item): Problem => {
       const known = clusterTitles[item.reason ?? ""];
-      const text = item.reason === "acme_last_error" || !known ? item.summary : undefined;
+      const text = known ? undefined : item.summary;
       return { key: `cluster-${item.name}`, tone: item.level === "error" ? "bad" : "warn", title: known ?? item.name, text, area: "Server" };
     });
   const settings = warnings.config

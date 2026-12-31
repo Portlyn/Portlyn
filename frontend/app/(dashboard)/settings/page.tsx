@@ -9,6 +9,7 @@ import { toAuthForm } from "@/components/settings/auth-form";
 import { EmailCodesArea } from "@/components/settings/email-codes-area";
 import { EmailServerArea } from "@/components/settings/email-server-area";
 import { GeneralArea } from "@/components/settings/general-area";
+import { HTTPSArea, toHTTPSForm } from "@/components/settings/https-area";
 import { NetworkArea, toNetworkForm } from "@/components/settings/network-area";
 import { SecurityArea } from "@/components/settings/security-area";
 import styles from "@/components/settings/settings.module.css";
@@ -26,6 +27,7 @@ import { useResource } from "@/lib/use-resource";
 
 const areas = [
   { value: "general", label: "General" },
+  { value: "https", label: "HTTPS" },
   { value: "sign-in", label: "Sign-in page" },
   { value: "sso", label: "Single sign-on" },
   { value: "codes", label: "Email codes" },
@@ -47,11 +49,13 @@ function Settings() {
   const auth = useSettingsForm("/api/v1/settings/auth", toAuthForm);
   const network = useSettingsForm("/api/v1/settings/network", toNetworkForm);
   const tunnel = useSettingsForm("/api/v1/tunnel/settings", toTunnelForm);
+  const https = useSettingsForm("/api/v1/settings/https", toHTTPSForm);
   const overview = useResource(() => apiFetch<SystemOverview>("/api/v1/system/overview"), "The state of the system could not be loaded.");
 
-  const source = area === "network" ? network : area === "tunnel" ? tunnel : auth;
+  const source = area === "network" ? network : area === "tunnel" ? tunnel : area === "https" ? https : auth;
   const views: Record<Area, () => ReactNode> = {
     general: () => auth.loaded && <GeneralArea {...auth.loaded} overview={overview.data} />,
+    https: () => https.loaded && <HTTPSArea {...https.loaded} />,
     "sign-in": () => auth.loaded && <SignInArea {...auth.loaded} />,
     sso: () => auth.loaded && <SsoArea {...auth.loaded} />,
     codes: () => auth.loaded && <EmailCodesArea {...auth.loaded} />,
