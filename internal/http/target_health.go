@@ -20,7 +20,7 @@ const (
 	healthAsleep = "asleep"
 	// followChecks is how soon a hub hears what the checking hub found out.
 	followChecks = 5 * time.Second
-	wokenLately  = 10 * time.Minute
+	startsWithin = 10 * time.Minute
 )
 
 // evaluateTargetsHealth asks every target. One that answers is enough.
@@ -47,10 +47,20 @@ func (s *Server) evaluateTargetHealth(ctx context.Context, item domain.Service, 
 		}
 	}
 	health := s.evaluateServiceHealth(ctx, view)
-	if health.Status == "unhealthy" && target.MAC != "" && !strings.Contains(health.Error, "returned status") {
+	if health.Status == "unhealthy" && target.MAC != "" && !awake(target, health.Error) {
 		health.Status, health.Reason = healthAsleep, healthAsleep
 	}
 	return health
+}
+
+// awake is a machine that answers although the app on it does not. Right after
+// waking up it may still be starting the app.
+func awake(target domain.ServiceTarget, problem string) bool {
+	return strings.Contains(problem, "returned status") || (strings.Contains(problem, "refused") && !wokenLately(target, time.Now()))
+}
+
+func wokenLately(target domain.ServiceTarget, now time.Time) bool {
+	return target.WokenAt != nil && now.Sub(*target.WokenAt) < startsWithin
 }
 
 func summarizeTargets(targets []domain.ServiceTarget, all map[uint]serviceHealthInfo) serviceHealthInfo {
@@ -132,7 +142,7 @@ func checkIsDue(item domain.Service, known map[stateKey]domain.MonitorState, now
 	for _, target := range item.Targets {
 		if state, seen := known[stateKey{domain.MonitorKindTarget, target.ID}]; !seen || state.OK {
 			continue
-		} else if state.Reason != healthAsleep || (target.WokenAt != nil && now.Sub(*target.WokenAt) < wokenLately) {
+		} else if state.Reason != healthAsleep || wokenLately(target, now) {
 			return true
 		}
 	}

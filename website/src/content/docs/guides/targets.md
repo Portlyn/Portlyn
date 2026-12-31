@@ -28,4 +28,6 @@ When somebody opens the service and no target answers, Portlyn sends the wake-up
 
 The packet does not leave its network, so the hub or one of the nodes has to be in the same network as the machine. A hub in Docker only reaches the LAN with host networking. The node agent has to be up to date, older ones cannot send the packet.
 
+A machine that is on but refuses the connection counts as a failed service, not as a sleeping one.
+
 **Wake** on the service page sends the packet right away.

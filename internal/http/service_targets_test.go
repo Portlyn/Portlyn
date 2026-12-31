@@ -207,7 +207,7 @@ func TestOneTargetThatAnswersIsEnough(t *testing.T) {
 
 func TestASleepingMachineIsNoOutage(t *testing.T) {
 	f := newTargetsFixture(t)
-	f.service([]domain.ServiceTarget{{URL: "http://127.0.0.1:1", MAC: "00:11:22:33:44:55"}}, nil)
+	f.service([]domain.ServiceTarget{{URL: "http://192.0.2.1", MAC: "00:11:22:33:44:55"}}, nil)
 	checks, err := f.monitorChecks(t.Context())
 	if err != nil || len(checks) != 2 {
 		t.Fatalf("%+v %v", checks, err)
@@ -216,6 +216,19 @@ func TestASleepingMachineIsNoOutage(t *testing.T) {
 		if check.OK || !check.Settling || check.Reason != healthAsleep {
 			t.Fatalf("%+v", check)
 		}
+	}
+}
+
+func TestAMachineThatRefusesIsAwake(t *testing.T) {
+	f := newTargetsFixture(t)
+	item := f.service([]domain.ServiceTarget{{URL: "http://127.0.0.1:1", MAC: "00:11:22:33:44:55"}}, nil)
+	if info := f.evaluateServiceHealth(t.Context(), item); info.Status != "unhealthy" {
+		t.Fatalf("%+v", info)
+	}
+	woken := time.Now().Add(-time.Minute)
+	item.Targets[0].WokenAt = &woken
+	if info := f.evaluateServiceHealth(t.Context(), item); info.Status != healthAsleep {
+		t.Fatalf("the app is still starting: %+v", info)
 	}
 }
 
@@ -231,7 +244,7 @@ func TestServicesDecideHowTheyAreChecked(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer target.Close()
-	item := f.service([]domain.ServiceTarget{{URL: target.URL + "/app"}, {URL: "http://127.0.0.1:1", MAC: "00:11:22:33:44:55"}}, func(item *domain.Service) {
+	item := f.service([]domain.ServiceTarget{{URL: target.URL + "/app"}, {URL: "http://192.0.2.1", MAC: "00:11:22:33:44:55"}}, func(item *domain.Service) {
 		item.HealthPath, item.HealthStatus, item.HealthInterval = "/status?deep=1", 204, 300
 	})
 	round := monitor.New(monitor.Options{Store: f.monitoring, Checks: f.monitorChecks})
@@ -244,10 +257,11 @@ func TestServicesDecideHowTheyAreChecked(t *testing.T) {
 	if info.Status != "healthy" || len(info.Targets) != 2 || asked.Load() != 1 {
 		t.Fatalf("%+v, asked %d times", info, asked.Load())
 	}
-	item.HealthStatus = 200
+	item.HealthStatus, item.Targets = 200, item.Targets[:1]
 	if info := f.evaluateServiceHealth(t.Context(), item); info.Status != "unhealthy" || info.Error != "returned status 204" {
 		t.Fatalf("%+v", info)
 	}
+	item.Targets = item.Targets[:2]
 	now := time.Now()
 	woken := now.Add(-time.Minute)
 	recent, late := now.Add(-30*time.Second), now.Add(-290*time.Second)
