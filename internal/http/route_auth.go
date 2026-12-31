@@ -47,7 +47,9 @@ func (s *Server) handleGetRouteAuthService(w stdhttp.ResponseWriter, r *stdhttp.
 	writeJSON(w, stdhttp.StatusOK, response)
 }
 
-const routeAuthServiceLookupRateLimit = 60
+// Every opened service asks once, also for people who are signed in, and a whole
+// household or office comes from one address.
+const routeAuthServiceLookupRateLimit = 300
 
 func (s *Server) handleCreateSessionBridgeToken(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	var req sessionBridgeTokenRequest
