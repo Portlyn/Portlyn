@@ -55,7 +55,7 @@ func TestLiveAnswersWithTheNextRequest(t *testing.T) {
 
 func TestAnExportCannotRunFormulas(t *testing.T) {
 	g, recorder := withRequestLog(t)
-	recorder.Record(accesslog.Entry{Time: time.Now(), Host: "app.example.com", Path: "/a", Status: 200, UserAgent: `=HYPERLINK("https://evil.example")`})
+	recorder.Record(accesslog.Entry{Time: time.Now(), Host: "app.example.com", Path: "/a", Status: 200, UserAgent: `=HYPERLINK("https://evil.example")`, Way: "key", KeyName: "=1+1"})
 	recorder.Record(accesslog.Entry{Time: time.Now(), Host: "app.example.com", Path: "/b", Status: 500})
 	for range 100 {
 		if len(recorder.List(accesslog.Filter{}, 10)) == 2 {
@@ -68,8 +68,12 @@ func TestAnExportCannotRunFormulas(t *testing.T) {
 	rec := httptest.NewRecorder()
 	g.Router().ServeHTTP(rec, req)
 	rows, err := csv.NewReader(rec.Body).ReadAll()
-	if err != nil || len(rows) != 2 || rows[1][4] != "/a" || !strings.HasPrefix(rows[1][16], "'=HYPERLINK") {
+	if err != nil || len(rows) != 2 {
 		t.Fatalf("%q %v", rows, err)
+	}
+	column := func(name string) string { return rows[1][slices.Index(rows[0], name)] }
+	if column("Path") != "/a" || column("Let in by") != "key" || column("Key") != "'=1+1" || !strings.HasPrefix(column("Browser"), "'=HYPERLINK") {
+		t.Fatalf("%q", rows)
 	}
 	if !strings.Contains(rec.Header().Get("Content-Disposition"), ".csv") {
 		t.Fatal("the browser would not save it")
