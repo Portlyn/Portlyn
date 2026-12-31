@@ -69,8 +69,9 @@ func (s *PortForwardStore) Create(ctx context.Context, item *domain.PortForward)
 
 // Update moves the forward to a new tunnel port when its target changes. The
 // node keeps serving its last known mapping until it polls again, and reusing
-// the port would send new traffic to the old target in the meantime.
-func (s *PortForwardStore) Update(ctx context.Context, item *domain.PortForward) error {
+// the port would send new traffic to the old target in the meantime. Columns in
+// keep stay as they are in the database.
+func (s *PortForwardStore) Update(ctx context.Context, item *domain.PortForward, keep ...string) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current domain.PortForward
 		err := tx.First(&current, item.ID).Error
@@ -83,7 +84,7 @@ func (s *PortForwardStore) Update(ctx context.Context, item *domain.PortForward)
 		if err := reservePorts(tx, item, targetChanged(current, *item)); err != nil {
 			return err
 		}
-		return tx.Omit("Node", "created_at").Save(item).Error
+		return tx.Omit(append(keep, "Node", "created_at")...).Save(item).Error
 	})
 }
 

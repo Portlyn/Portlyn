@@ -90,7 +90,7 @@ func (s *Server) handleJoin(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	if err != nil || !link.Active(time.Now()) {
-		writeErrorRequest(w, r, stdhttp.StatusNotFound, "link_ended", "this link does not work any more")
+		linkEnded(w, r)
 		return
 	}
 	if s.hidesVisitors(addr) {
@@ -106,6 +106,10 @@ func (s *Server) handleJoin(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		s.describeJoin(r, *link, *guest, addr, &out)
 	}
 	writeJSON(w, stdhttp.StatusOK, out)
+}
+
+func linkEnded(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	writeErrorRequest(w, r, stdhttp.StatusNotFound, "link_ended", "this link does not work any more")
 }
 
 // hidesVisitors is true for the Docker host. Everybody it stands in for would
@@ -139,6 +143,8 @@ func (s *Server) joinAs(w stdhttp.ResponseWriter, r *stdhttp.Request, link domai
 
 	guest, err := s.joins.Join(r.Context(), link.ID, keyHash, name, addr)
 	switch {
+	case errors.Is(err, store.ErrNotFound):
+		linkEnded(w, r)
 	case errors.Is(err, store.ErrGuestRemoved):
 		writeErrorRequest(w, r, stdhttp.StatusForbidden, "guest_removed", "you were removed from this link")
 	case errors.Is(err, store.ErrJoinLinkFull):

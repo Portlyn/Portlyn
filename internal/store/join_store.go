@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"portlyn/internal/domain"
 )
@@ -71,10 +72,19 @@ func (s *JoinStore) Create(ctx context.Context, item *domain.JoinLink, ports []u
 	})
 }
 
+// Update changes name and end, and the ports unless they are nil. It does not
+// use Save, that would bring back a link that was ended in the meantime.
 func (s *JoinStore) Update(ctx context.Context, item *domain.JoinLink, ports []uint) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Omit("Ports", "Guests", "created_at").Save(item).Error; err != nil {
-			return err
+		result := tx.Model(&domain.JoinLink{ID: item.ID}).Select("name", "expires_at").Updates(item)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		if ports == nil {
+			return nil
 		}
 		if err := tx.Where("join_link_id = ?", item.ID).Delete(&domain.JoinLinkPort{}).Error; err != nil {
 			return err
@@ -120,6 +130,15 @@ func (s *JoinStore) Delete(ctx context.Context, id uint) error {
 func (s *JoinStore) Join(ctx context.Context, link uint, keyHash, name string, addr netip.Addr) (*domain.JoinGuest, error) {
 	var guest domain.JoinGuest
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The lock keeps guests who join at the same time within the limits.
+		var current domain.JoinLink
+		err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).First(&current, link).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && !current.Active(time.Now())) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
 		var guests []domain.JoinGuest
 		if err := tx.Where("join_link_id = ?", link).Order("id asc").Find(&guests).Error; err != nil {
 			return err
@@ -146,7 +165,11 @@ func (s *JoinStore) Join(ctx context.Context, link uint, keyHash, name string, a
 			guest.SetAddress(addr)
 		}
 		guest.SeenAt = time.Now().UTC()
-		return tx.Omit("JoinLink").Save(&guest).Error
+		if guest.ID == 0 {
+			return tx.Omit("JoinLink").Create(&guest).Error
+		}
+		// Without the removed flag, the owner may set it right now.
+		return tx.Model(&guest).Select("name", "ipv4", "ipv6", "seen_at").Updates(&guest).Error
 	})
 	if err != nil {
 		return nil, err
@@ -161,7 +184,7 @@ func (s *JoinStore) AddAddress(ctx context.Context, link, guest uint, addr netip
 		return err
 	}
 	for _, known := range item.Guests {
-		if known.ID == guest && item.Active(time.Now()) {
+		if known.ID == guest {
 			_, err := s.Join(ctx, link, known.KeyHash, "", addr)
 			return err
 		}

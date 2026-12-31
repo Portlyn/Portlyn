@@ -191,11 +191,7 @@ func (s *Server) handleUpdateJoinLink(w stdhttp.ResponseWriter, r *stdhttp.Reque
 			return
 		}
 	}
-	ports := portIDs(*item)
-	if req.PortForwardIDs != nil {
-		ports = distinct(req.PortForwardIDs)
-	}
-	if err := s.joins.Update(r.Context(), item, ports); err != nil {
+	if err := s.joins.Update(r.Context(), item, distinct(req.PortForwardIDs)); err != nil {
 		s.joinPortsError(w, err)
 		return
 	}
