@@ -211,7 +211,7 @@ func (s *Server) handleCreateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 		AccessMethodConfig: buildAccessMethodConfig(req.AccessMethod, req.AccessMethodConfig, nil),
 		AccessRules:        toAccessRules(req.AccessRules),
 	}
-	if !s.checkGroupRules(w, r, nil, item.AccessRules) {
+	if !s.checkGroupRules(w, r, nil, item.AccessRules) || !s.referencesExist(w, r, nil, nil, req.ServiceIDs) {
 		return
 	}
 	if err := s.serviceGroups.Create(r.Context(), item); err != nil {
@@ -281,6 +281,9 @@ func (s *Server) handleUpdateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 		if !s.checkGroupRules(w, r, before, item.AccessRules) {
 			return
 		}
+	}
+	if req.ServiceIDs != nil && !s.referencesExist(w, r, nil, nil, *req.ServiceIDs) {
+		return
 	}
 	if err := s.serviceGroups.Update(r.Context(), item); err != nil {
 		s.handleWriteError(w, err, "A service group with this name already exists")
@@ -353,6 +356,10 @@ func (s *Server) handleAddServiceGroupService(w stdhttp.ResponseWriter, r *stdht
 		s.handleStoreError(w, err)
 		return
 	}
+	if _, err := s.serviceGroups.GetByID(r.Context(), id); err != nil {
+		s.handleStoreError(w, err)
+		return
+	}
 	if err := s.serviceGroups.AddService(r.Context(), id, req.ServiceID); err != nil {
 		s.internalError(w, err)
 		return
@@ -377,6 +384,10 @@ func (s *Server) handleDeleteServiceGroupService(w stdhttp.ResponseWriter, r *st
 	}
 	serviceID, ok := s.parseIDParam(w, r, "serviceId")
 	if !ok {
+		return
+	}
+	if _, err := s.services.GetByID(r.Context(), serviceID); err != nil {
+		s.handleStoreError(w, err)
 		return
 	}
 	if err := s.serviceGroups.RemoveService(r.Context(), id, serviceID); err != nil {

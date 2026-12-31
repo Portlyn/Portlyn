@@ -302,6 +302,9 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 	item.LoginHosts = loginHosts
+	if !s.referencesExist(w, r, item.NodeID, req.ServiceGroupIDs, nil) {
+		return
+	}
 	s.routes.Lock()
 	defer s.routes.Unlock()
 	if !s.routeIsFree(w, r, *item, nil) {
@@ -533,7 +536,11 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 
-	if !s.routeIsFree(w, r, *item, &previous) {
+	var groupIDs []uint
+	if req.ServiceGroupIDs != nil {
+		groupIDs = *req.ServiceGroupIDs
+	}
+	if !s.referencesExist(w, r, item.NodeID, groupIDs, nil) || !s.routeIsFree(w, r, *item, &previous) {
 		return
 	}
 	if req.Enabled != nil {
