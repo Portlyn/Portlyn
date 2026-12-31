@@ -1,13 +1,13 @@
 import { IconAlertTriangle, IconCertificate, IconServer2, IconSettings, IconSitemap } from "@tabler/icons-react";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { LockdownButton } from "@/components/lockdown/lockdown-button";
 import { AccessRequests } from "@/components/overview/access-requests";
 import type { Problem } from "@/components/system/problems";
 import { AppIcon, IconTile } from "@/components/ui/app-icon";
-import { LinkButton } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { EmptyRow } from "@/components/ui/empty";
-import { Panel, PanelHead } from "@/components/ui/panel";
+import { Panel, PanelFoot, PanelHead } from "@/components/ui/panel";
 import type { AccessRequest } from "@/lib/people";
 import type { Service } from "@/lib/types";
 import styles from "./overview.module.css";
@@ -18,6 +18,8 @@ const icons: Record<string, ReactElement> = {
   Settings: <IconSettings />,
   Server: <IconServer2 />
 };
+
+const SHORT = 6;
 
 export function ProblemsPanel({
   problems,
@@ -30,6 +32,7 @@ export function ProblemsPanel({
   requests: AccessRequest[];
   onAnswered: () => Promise<void>;
 }) {
+  const [all, setAll] = useState(false);
   return (
     <Panel>
       <PanelHead title="Needs attention">
@@ -37,7 +40,7 @@ export function ProblemsPanel({
       </PanelHead>
       <AccessRequests requests={requests} services={services} onAnswered={onAnswered} />
       {problems.length === 0 && requests.length === 0 ? <EmptyRow>Nothing right now.</EmptyRow> : null}
-      {problems.map((problem) => {
+      {(all ? problems : problems.slice(0, SHORT)).map((problem) => {
         const service = services.find((item) => item.id === problem.service || item.name === problem.service);
         return (
           <div key={problem.key} className={styles.item}>
@@ -54,6 +57,12 @@ export function ProblemsPanel({
           </div>
         );
       })}
+      {problems.length > SHORT ? (
+        <PanelFoot>
+          <span>{all ? "" : `${problems.length - SHORT} more`}</span>
+          <Button onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</Button>
+        </PanelFoot>
+      ) : null}
     </Panel>
   );
 }

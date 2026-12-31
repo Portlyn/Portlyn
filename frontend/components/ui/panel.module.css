@@ -15,7 +15,9 @@
 }
 
 .head h2 {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
   margin-inline-end: auto;
   font-size: 15px;
   font-weight: 600;
