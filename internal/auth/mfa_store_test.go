@@ -13,6 +13,7 @@ import (
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/store"
+	"portlyn/internal/store/storetest"
 )
 
 func newStoreBackedService(t *testing.T) (*Service, *store.UserStore) {
@@ -23,10 +24,9 @@ func newStoreBackedService(t *testing.T) (*Service, *store.UserStore) {
 
 func newServiceWithDatabase(t *testing.T) (*Service, *store.UserStore, *gorm.DB) {
 	t.Helper()
-	db, err := store.NewDatabase(config.Config{
-		DatabaseDriver: "sqlite",
-		DatabasePath:   filepath.Join(t.TempDir(), "portlyn.db"),
-	})
+	path := filepath.Join(t.TempDir(), "portlyn.db")
+	storetest.Migrated(t, path)
+	db, err := store.NewDatabase(config.Config{DatabaseDriver: "sqlite", DatabasePath: path})
 	if err != nil {
 		t.Fatalf("new database: %v", err)
 	}

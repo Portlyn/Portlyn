@@ -32,7 +32,7 @@ func TestLockdownWhileAnotherProcessWrites(t *testing.T) {
 			select {
 			case <-stop:
 				return
-			default:
+			case <-time.After(time.Millisecond): // without a pause the other side may never get the lock
 				_ = NewAuditStore(hub, nil).Create(ctx, &domain.AuditLog{Timestamp: time.Now(), Action: "service_access"})
 			}
 		}

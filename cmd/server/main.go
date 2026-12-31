@@ -203,11 +203,7 @@ func main() {
 	routingStore := store.NewRoutingStore(db)
 	loginTokenStore := store.NewLoginTokenStore(db)
 	auditStore := store.NewAuditStore(db, []byte(cfg.AuditHMACSecret))
-	if result, err := auditStore.VerifyChain(context.Background()); err != nil {
-		logger.Error("audit log integrity verification failed", "error", err)
-	} else {
-		logger.Info("audit log integrity verified", "entries", result.Verified, "latest_id", result.LatestID)
-	}
+	go verifyAuditLog(auditStore, logger)
 	appSettingsStore := store.NewAppSettingsStore(db)
 	appSettingsStore.SetDataEncryptionSecrets(cfg.DataEncryptionSecrets())
 	sessionStore := store.NewSessionStore(db)

@@ -1,8 +1,6 @@
 ---
 title: Networks, rules and lockdown
 description: Name your networks, decide by where a visitor comes from, and close everything at once.
-sidebar:
-  order: 5
 ---
 
 ## Named networks

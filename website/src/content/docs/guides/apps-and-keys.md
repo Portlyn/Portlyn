@@ -1,8 +1,6 @@
 ---
 title: Mobile apps and scripts
 description: Let apps, scripts and other programs reach a service that asks for a sign-in.
-sidebar:
-  order: 3
 ---
 
 A mobile app or a script cannot use a sign-in page. There are two ways to let it in, and a service can use both.

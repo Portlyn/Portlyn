@@ -1,8 +1,6 @@
 ---
 title: Docker containers
 description: Find running containers and publish them with one click or by label.
-sidebar:
-  order: 5
 ---
 
 The hub and the node agent list the containers on their machine as soon as they may read the Docker or Podman socket. Under **Services**, **Found on your servers** shows those without a service. **Publish** opens the form with name, address and port filled in. The service follows when the container gets another address.

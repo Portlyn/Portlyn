@@ -1,8 +1,6 @@
 ---
 title: Using the API
 description: Base URL, authentication, and error format for the Portlyn control plane.
-sidebar:
-  order: 5
 ---
 
 Everything the dashboard does goes through a JSON API under `/api/v1`. The full endpoint list is in the [API reference](/api/); this page covers the parts you need before you start poking at it.

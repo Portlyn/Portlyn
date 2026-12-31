@@ -1,8 +1,6 @@
 ---
 title: Maintenance, redirects and headers
 description: What visitors get while a service is off, how to send them elsewhere, and the settings under More.
-sidebar:
-  order: 5
 ---
 
 ## Paused and under maintenance

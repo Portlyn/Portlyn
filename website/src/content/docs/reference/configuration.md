@@ -1,15 +1,13 @@
 ---
 title: Configuration
 description: The environment variables that matter, and what init sets for you.
-sidebar:
-  order: 1
 ---
 
 Everything is driven by environment variables, usually through the `.env` that `init` writes. Run `portlyn doctor` any time to check the whole set at once.
 
 ## The minimum for production
 
-```env
+```ini
 FRONTEND_BASE_URL=https://portlyn.example.com
 ADMIN_EMAIL=you@example.com
 ADMIN_PASSWORD=a long random value
@@ -31,14 +29,14 @@ Each secret has to be unique and at least 32 characters. `init` generates them; 
 
 Postgres, which the Docker stack uses:
 
-```env
+```ini
 DATABASE_DRIVER=postgres
 DATABASE_URL=postgres://user:pass@host:5432/portlyn?sslmode=require
 ```
 
 SQLite, the default for the standalone binary:
 
-```env
+```ini
 DATABASE_DRIVER=sqlite
 DATABASE_PATH=/var/lib/portlyn/portlyn.db
 ```

@@ -74,6 +74,15 @@ func runAuditSubcommand(args []string) error {
 	return nil
 }
 
+func verifyAuditLog(auditStore *store.AuditStore, logger *slog.Logger) {
+	result, err := auditStore.VerifyChain(context.Background())
+	if err != nil {
+		logger.Error("audit log integrity verification failed", "error", err)
+		return
+	}
+	logger.Info("audit log integrity verified", "entries", result.Verified, "latest_id", result.LatestID)
+}
+
 const (
 	auditRetentionFirstRun = time.Minute
 	auditRetentionInterval = time.Hour

@@ -19,11 +19,14 @@ import (
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/store"
+	"portlyn/internal/store/storetest"
 )
 
 func newChecker(t *testing.T) *Checker {
 	t.Helper()
-	db, err := store.NewDatabase(config.Config{DatabaseDriver: "sqlite", DatabasePath: filepath.Join(t.TempDir(), "portlyn.db")})
+	path := filepath.Join(t.TempDir(), "portlyn.db")
+	storetest.Migrated(t, path)
+	db, err := store.NewDatabase(config.Config{DatabaseDriver: "sqlite", DatabasePath: path})
 	if err != nil {
 		t.Fatal(err)
 	}

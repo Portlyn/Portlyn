@@ -1,8 +1,6 @@
 ---
 title: Requests and traffic
 description: Find a request, see how much traffic a service gets and block an address.
-sidebar:
-  order: 7
 ---
 
 ## Requests

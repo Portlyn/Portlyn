@@ -9,12 +9,15 @@
     "preview": "astro preview"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.42.6",
-    "astro": "^7.4.2",
-    "sharp": "^0.35.5",
-    "starlight-openapi": "^0.27.0"
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.6",
+    "sharp": "^0.35.6",
+    "starlight-openapi": "^0.27.4"
   },
   "overrides": {
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
+    "domutils": "^4.1.2",
     "form-data": "^4.0.6"
   }
 }

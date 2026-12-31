@@ -1,8 +1,6 @@
 ---
 title: Where does it sit?
 description: How to configure TLS and the ACME challenge for the three common network setups.
-sidebar:
-  order: 1
 ---
 
 The right ACME challenge and proxy settings depend on how traffic reaches the hub. Three cases cover almost everyone.
@@ -11,7 +9,7 @@ The right ACME challenge and proxy settings depend on how traffic reaches the hu
 
 The hub has a public address and ports 80 and 443 are open. Point an `A`/`AAAA` record at it.
 
-```env
+```ini
 FRONTEND_BASE_URL=https://portlyn.example.com
 ```
 
@@ -21,7 +19,7 @@ HTTP-01 works with no extra config, since Let's Encrypt can reach port 80. You d
 
 Cloudflare terminates TLS and forwards to you, so the client IP arrives in a header and Cloudflare eats the HTTP-01 challenge.
 
-```env
+```ini
 FRONTEND_BASE_URL=https://portlyn.example.com
 ACME_DNS_PROVIDER=cloudflare
 ACME_DNS_CLOUDFLARE_API_TOKEN=...
@@ -35,7 +33,7 @@ Use DNS-01 so issuance doesn't depend on inbound port 80. Set `TRUSTED_PROXY_CID
 
 Nothing inbound reaches the hub. Home lab, CGNAT, that sort of thing. HTTP-01 is out.
 
-```env
+```ini
 FRONTEND_BASE_URL=https://portlyn.example.com
 ACME_DNS_PROVIDER=cloudflare
 ACME_DNS_CLOUDFLARE_API_TOKEN=...

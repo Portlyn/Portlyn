@@ -1,8 +1,6 @@
 ---
 title: Install on a server
 description: One container, one-line install, manual binary, or Docker Compose, plus how to verify a release.
-sidebar:
-  order: 2
 ---
 
 ## One container

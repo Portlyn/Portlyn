@@ -138,7 +138,7 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	if tlsConfig := upstreamTLSClientConfig(item); tlsConfig != nil {
 		transport.TLSClientConfig = tlsConfig
 	}
-	client := &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: probeTransport(transport, item)}
+	client := &stdhttp.Client{Timeout: targetTimeout, CheckRedirect: noRedirect, Transport: probeTransport(transport, item)}
 	if item.NodeID != nil && item.Node != nil && s.tunnel != nil {
 		nodeTarget, viaNode := domain.ResolveNodeTarget(item, item.TargetURL)
 		srv := s.tunnel.Server()
@@ -152,14 +152,14 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 			if tlsConfig := upstreamTLSClientConfig(item); tlsConfig != nil {
 				tunnelTransport.TLSClientConfig = tlsConfig
 			}
-			client = &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: probeTransport(tunnelTransport, item)}
+			client = &stdhttp.Client{Timeout: targetTimeout, CheckRedirect: noRedirect, Transport: probeTransport(tunnelTransport, item)}
 		}
 	}
 
 	if item.PassHostHeader {
 		probeHost = domain.ServiceHost(item)
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	probeCtx, cancel := context.WithTimeout(ctx, targetTimeout)
 	defer cancel()
 	started := time.Now()
 	err := probeHTTPHealthTarget(probeCtx, client, HTTPHealthTarget{

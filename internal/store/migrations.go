@@ -181,6 +181,7 @@ var migrations = []Migration{
 	clientCertificates,
 	languages,
 	startPagePorts,
+	auditTextColumns,
 	changesAndSources,
 }
 

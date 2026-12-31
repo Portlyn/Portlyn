@@ -1,4 +1,4 @@
-FROM node:24.22.1-alpine AS frontend
+FROM node:26.15.1-alpine AS frontend
 
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
@@ -20,7 +20,7 @@ COPY --from=frontend /src/out/ ./cmd/server/frontend_dist/
 
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 WORKDIR /app
 

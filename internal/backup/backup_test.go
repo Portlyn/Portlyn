@@ -3,6 +3,10 @@ package backup
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -19,9 +23,10 @@ import (
 
 const passphrase = "correct horse battery"
 
-func TestMain(m *testing.M) {
-	workFactor = 10
-	os.Exit(m.Run())
+func TestGuessingAPassphraseStaysSlow(t *testing.T) {
+	if workFactor < 18 {
+		t.Fatalf("work factor %d", workFactor)
+	}
 }
 
 func openDatabase(t *testing.T, cfg config.Config) *gorm.DB {
@@ -45,13 +50,32 @@ func sqliteDatabase(t *testing.T) *gorm.DB {
 	return openDatabase(t, config.Config{DatabaseDriver: "sqlite", DatabasePath: filepath.Join(t.TempDir(), "portlyn.db")})
 }
 
+var auditKey = []byte("audit key")
+
+// oldAuditEntry is signed as version 1.7 did it, with what PostgreSQL cannot keep.
+func oldAuditEntry() *domain.AuditLog {
+	entry := &domain.AuditLog{
+		Timestamp: time.Date(2026, 12, 30, 1, 2, 3, 123456789, time.UTC), Action: "login", ResourceType: "auth",
+		Path: "/a\x00b", UserAgent: strings.Repeat("u", 600), Details: `{"quote":"\"","line":"a\nb"}`,
+	}
+	signed, _ := json.Marshal(map[string]any{
+		"prev_hash": "", "timestamp": entry.Timestamp.Format(time.RFC3339Nano), "request_id": "", "user_id": nil,
+		"action": entry.Action, "resource_type": entry.ResourceType, "resource_id": nil, "method": "", "host": "",
+		"path": entry.Path, "status_code": 0, "latency_ms": 0, "remote_addr": "", "user_agent": entry.UserAgent, "details": entry.Details,
+	})
+	mac := hmac.New(sha256.New, auditKey)
+	mac.Write(signed)
+	entry.Hash = hex.EncodeToString(mac.Sum(nil))
+	return entry
+}
+
 func fill(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	for _, item := range []any{
 		&domain.User{Email: "lena@example.com", PasswordHash: "hash", Role: domain.RoleAdmin, Active: true},
 		&domain.Domain{Name: "example.com", Type: "root", IPAllowlist: domain.JSONStringSlice{"10.0.0.0/8"}},
 		&domain.DistributedKV{Bucket: "certmagic", Key: "k", Value: []byte{0, 255}, ModifiedAt: time.Date(2026, 12, 31, 1, 2, 3, 0, time.UTC)},
-		&domain.AuditLog{Timestamp: time.Now().UTC(), Action: "login", ResourceType: "auth", Details: `{"quote":"\"","line":"a\nb"}`},
+		oldAuditEntry(),
 	} {
 		if err := db.Create(item).Error; err != nil {
 			t.Fatal(err)
@@ -156,4 +180,9 @@ func TestMovingBetweenPostgresAndSQLite(t *testing.T) {
 	back := sqliteDatabase(t)
 	restore(t, write(t, postgres), back)
 	check(t, back)
+	for name, db := range map[string]*gorm.DB{"SQLite": source, "PostgreSQL": postgres, "SQLite again": back} {
+		if result, err := store.NewAuditStore(db, auditKey).VerifyChain(context.Background()); err != nil || result.Verified != 1 {
+			t.Errorf("audit log on %s: %+v %v", name, result, err)
+		}
+	}
 }

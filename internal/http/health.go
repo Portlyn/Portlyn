@@ -12,6 +12,9 @@ import (
 	"portlyn/internal/domain"
 )
 
+// targetTimeout is how long a target may take to answer a check.
+var targetTimeout = 1500 * time.Millisecond
+
 const (
 	HealthLevelOK    = "ok"
 	HealthLevelWarn  = "warn"
@@ -113,7 +116,7 @@ func (c httpTargetsHealthCheck) Check(ctx context.Context) error {
 	}
 	client := c.client
 	if client == nil {
-		client = &http.Client{Timeout: 1500 * time.Millisecond}
+		client = &http.Client{Timeout: targetTimeout}
 	}
 	targets, err := c.list(ctx)
 	if err != nil {

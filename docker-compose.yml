@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17.11-alpine
+    image: postgres:17.12-alpine
     restart: unless-stopped
     init: true
     security_opt: ["no-new-privileges:true"]
@@ -138,7 +138,7 @@ services:
       service: "portlyn"
 
   loki:
-    image: grafana/loki:3.7.6
+    image: grafana/loki:3.7.11
     restart: unless-stopped
     init: true
     security_opt: ["no-new-privileges:true"]
@@ -184,7 +184,7 @@ services:
       - "2375"
 
   alloy:
-    image: grafana/alloy:v1.18.1
+    image: grafana/alloy:v1.23.0
     restart: unless-stopped
     init: true
     security_opt: ["no-new-privileges:true"]
@@ -197,7 +197,7 @@ services:
       - portlyn_alloy_data:/var/lib/alloy/data
 
   grafana:
-    image: grafana/grafana:13.2.0
+    image: grafana/grafana:13.4.1
     restart: unless-stopped
     init: true
     security_opt: ["no-new-privileges:true"]

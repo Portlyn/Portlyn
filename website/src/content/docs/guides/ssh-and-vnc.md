@@ -1,8 +1,6 @@
 ---
 title: SSH and VNC in the browser
 description: Open a shell or a desktop on its own address, without a client and without an open port.
-sidebar:
-  order: 5
 ---
 
 Create a service, choose **SSH** or **VNC** and enter host and port. If the machine is behind a node, choose the node and enter the address as the node sees it. Older node agents work without an update.

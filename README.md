@@ -18,11 +18,11 @@
 </p>
 
 <p align="center">
-  <a href="#overview">Overview</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#installation">Installation</a> ·
-  <a href="#use-cases">Use cases</a> ·
-  <a href="https://docs.portlyn.dev">Documentation</a> ·
+  <a href="#overview">Overview</a> |
+  <a href="#features">Features</a> |
+  <a href="#installation">Installation</a> |
+  <a href="#use-cases">Use cases</a> |
+  <a href="https://docs.portlyn.dev">Documentation</a> |
   <a href="SECURITY.md">Security</a>
 </p>
 
@@ -39,9 +39,9 @@
 
 Portlyn is a self hosted reverse proxy that combines routing, TLS, identity, and a WireGuard tunnel in a single Go binary. It exposes private services on your own domain over HTTPS, gates them with the authentication method that fits each route, and can reach machines behind NAT or CGNAT through an embedded userspace tunnel.
 
-It is built for homelabs and small teams that want one process instead of stitching together Traefik, Authelia or Authentik, Crowdsec, and WireGuard separately. Configuration lives in an admin UI; routes, identity providers, certificates, nodes, and audit are all first class resources.
+It is built for homelabs and small teams that want one process instead of stitching together Traefik, Authelia or Authentik, and WireGuard separately. Configuration lives in an admin UI; routes, identity providers, certificates, nodes, and audit are all first class resources.
 
-The hub runs as a standalone binary on a Linux host or as a Docker Compose stack with PostgreSQL, Loki, Alloy, and Grafana. The node agent is a separate small binary that dials out to the hub over WireGuard, so the machines behind the firewall never listen for inbound traffic.
+The hub runs as one container, as a standalone binary, or as a Docker Compose stack with PostgreSQL, Loki, Alloy, and Grafana. The node agent is a separate small binary that dials out to the hub over WireGuard, so the machines behind the firewall never listen for inbound traffic.
 
 ## Features
 
@@ -106,7 +106,9 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Hash chained audit log with previous hash verification and optional retention (`AUDIT_RETENTION_DAYS`)
 - Request log with search, live view and CSV export, kept in daily files for as long as you choose
 - Traffic per service, port and country, with alerts for a monthly limit
+- Alerts by email and webhook when a service, a node, a certificate or a backup fails, and uptime per service
 - Webhook fan out to Slack, Discord, ntfy, and generic JSON, signed with HMAC-SHA256
+- One encrypted backup file, nightly copies, and a restore that also moves between SQLite and PostgreSQL
 - Per service exposure scanner with DNS, TLS, header, redirect, and auth posture checks
 - The whole setup as a YAML file: export, dry run, apply, follow a file from Git, import from Pangolin and Nginx Proxy Manager
 - Access tester and per request decision trace for troubleshooting policy denials
@@ -149,7 +151,7 @@ sudo portlyn
 
 It keeps its data in the current folder and prints the same link. For scripted installs, `portlyn init --non-interactive` writes a `.env` file with secrets and the admin account, and `portlyn doctor` validates the whole environment in one pass.
 
-Just want to try it locally (no domain, no TLS, no root)? `PORTLYN_DOMAIN=localhost ./portlyn init --non-interactive && ./portlyn` → dashboard on `http://localhost:8000`.
+To try the binary locally without a domain, TLS or root, run `PORTLYN_DOMAIN=localhost ./portlyn init --non-interactive && ./portlyn` and open `http://localhost:8000`.
 
 For production installs, verify the SHA-256 checksum and the Sigstore signature of the binary before running it. The full verification procedure is in [docs/INSTALL.md](docs/INSTALL.md).
 
@@ -166,6 +168,10 @@ docker compose --env-file .env.docker up -d
 The Compose stack follows the current major version of `ghcr.io/portlyn/portlyn`. Pin it with `PORTLYN_IMAGE_TAG=v1.2.3`. The admin UI ships inside that image, so there is no separate frontend container. To build it locally, add the dev overlay (`-f docker-compose.yml -f docker-compose.dev.yml up -d --build`).
 
 Detailed steps for release verification with Cosign, node agent enrollment, configuration, and the production checklist are in [docs/INSTALL.md](docs/INSTALL.md).
+
+### Update
+
+`docker pull ghcr.io/portlyn/portlyn:1` and a new container on the same volume, or `sudo portlyn update` for the binary. Read the upgrade notes in the [changelog](CHANGELOG.md) first. Details are in [Update](https://docs.portlyn.dev/operations/update/).
 
 ## Use cases
 

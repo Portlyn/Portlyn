@@ -1,8 +1,6 @@
 ---
 title: API tokens
 description: Bearer tokens for CI and automation, without CSRF or MFA getting in the way.
-sidebar:
-  order: 4
 ---
 
 People log in with a session cookie, CSRF, and MFA. Scripts shouldn't have to. An API token is a long-lived bearer token you create once, hand to CI, and revoke when you're done.

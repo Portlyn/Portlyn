@@ -273,6 +273,9 @@ func insertRow(ctx context.Context, tx *gorm.DB, table loadTable, row Row) error
 			continue
 		}
 		stored, _ := field.ValueOf(ctx, record)
+		if text, ok := stored.(string); ok && tx.Dialector.Name() == "postgres" {
+			stored = storableText(text)
+		}
 		columns = append(columns, tx.Statement.Quote(name))
 		values = append(values, stored)
 	}

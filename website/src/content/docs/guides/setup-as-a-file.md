@@ -1,8 +1,6 @@
 ---
 title: Setup as a file
 description: Export the setup, keep it in Git and apply it to a hub.
-sidebar:
-  order: 8
 ---
 
 The whole setup fits into a YAML file: settings, nodes, networks, users, groups, sign-in providers, client authorities, DNS providers, domains, service groups, services, ports and webhooks.

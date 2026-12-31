@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,12 @@ import (
 
 	"portlyn/internal/domain"
 )
+
+// computeLegacyAuditHash signs like a hub that was built with the first JSON encoder.
+func computeLegacyAuditHash(key []byte, prevHash string, item *domain.AuditLog) string {
+	encoded, _ := json.Marshal(auditHashPayload(prevHash, item, legacyInvalidUTF8Marker))
+	return signAuditPayload(key, []byte(strings.ReplaceAll(string(encoded), legacyInvalidUTF8Marker, legacyInvalidUTF8Escape)))
+}
 
 func invalidUTF8AuditLog() domain.AuditLog {
 	return domain.AuditLog{
@@ -64,6 +71,32 @@ func TestVerifyAcceptsRowsHashedByEitherJSONEncoder(t *testing.T) {
 	}
 }
 
+func TestVerifyAcceptsWhatPostgresKeptOfAnOldEntry(t *testing.T) {
+	key := []byte("test-key")
+	old := domain.AuditLog{ID: 1, Action: "login", Path: "/a\x00b", Timestamp: time.Date(2026, 10, 1, 12, 0, 0, 123456789, time.UTC)}
+	old.Hash = computeAuditHash(key, "", &old)
+
+	kept := old
+	kept.Path = storableText(old.Path)
+	kept.Timestamp = old.Timestamp.Truncate(time.Microsecond).In(time.FixedZone("", 7200))
+	if err := VerifyAuditHashChain(key, []domain.AuditLog{kept}); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, change := range map[string]func(*domain.AuditLog){
+		"time":        func(item *domain.AuditLog) { item.Timestamp = item.Timestamp.Add(time.Microsecond) },
+		"nanoseconds": func(item *domain.AuditLog) { item.Timestamp = old.Timestamp.Add(1) },
+		"path":        func(item *domain.AuditLog) { item.Path = "/ab" },
+		"action":      func(item *domain.AuditLog) { item.Action = "logout" },
+	} {
+		changed := kept
+		change(&changed)
+		if err := VerifyAuditHashChain(key, []domain.AuditLog{changed}); err == nil {
+			t.Errorf("a changed %s was accepted", name)
+		}
+	}
+}
+
 func TestAuditCreateStoresValidUTF8AndKeepsChainAfterLegacyRows(t *testing.T) {
 	s := newAuditTestStore(t)
 	ctx := context.Background()
@@ -100,5 +133,47 @@ func TestAuditTimeSurvivesPostgres(t *testing.T) {
 	sanitizeAuditLog(&item)
 	if got := item.Timestamp.Nanosecond(); got != 123456000 {
 		t.Fatalf("the time is hashed with %d ns", got)
+	}
+}
+
+func TestAuditLogNamesAnotherKey(t *testing.T) {
+	s := newAuditTestStore(t)
+	ctx := context.Background()
+	if _, err := s.VerifyChain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	other := NewAuditStore(s.db, []byte("another-key"))
+	if _, err := other.VerifyChain(ctx); !errors.Is(err, ErrAuditKey) {
+		t.Fatalf("before the first entry: %v", err)
+	}
+	if err := s.Create(ctx, &domain.AuditLog{Action: "login", Timestamp: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.VerifyChain(ctx); !errors.Is(err, ErrAuditKey) {
+		t.Fatalf("with entries: %v", err)
+	}
+	if err := s.db.Model(&domain.AuditLog{}).Where("1 = 1").Update("action", "logout").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.VerifyChain(ctx); err == nil || errors.Is(err, ErrAuditKey) {
+		t.Fatalf("a changed entry: %v", err)
+	}
+	if _, err := other.Compact(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.VerifyChain(ctx); err != nil {
+		t.Fatalf("after signing again: %v", err)
+	}
+}
+
+func BenchmarkVerifyEntryFromPostgres(b *testing.B) {
+	key := []byte("test-key")
+	item := domain.AuditLog{ID: 1, Action: "login", UserAgent: strings.Repeat("x", 120), Timestamp: time.Date(2026, 10, 1, 12, 0, 0, 123456500, time.UTC)}
+	item.Hash = computeAuditHash(key, "", &item)
+	item.Timestamp = item.Timestamp.Truncate(time.Microsecond)
+	for b.Loop() {
+		if err := VerifyAuditHashChain(key, []domain.AuditLog{item}); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

@@ -1,8 +1,6 @@
 ---
 title: First boot and TLS
 description: How Portlyn is reachable before it has a real certificate, and how to reach it by IP.
-sidebar:
-  order: 2
 ---
 
 The hub answers on HTTPS the moment it starts, before any real certificate exists. It generates a short-lived self-signed cert on demand for whatever hostname (or IP) a client asks for.
@@ -34,7 +32,7 @@ Sometimes you want the Proxmox/Portainer flow: hit `https://<server-ip>`, log in
 sudo portlyn init --non-interactive --domain 192.168.1.50 --admin-email you@example.com
 ```
 
-Now the IP is the admin host, the self-signed cert matches it, and it's reachable from your LAN. Later, add the real domain (the [setup wizard](/guides/dns-providers/#from-the-dashboard) does it in the UI), point `FRONTEND_BASE_URL` at it, and restart.
+Now the IP is the admin host, the self-signed cert matches it, and it's reachable from your LAN. Later, add the real domain (the [setup wizard](/guides/dns-providers/#in-the-dashboard) does it in the UI), point `FRONTEND_BASE_URL` at it, and restart.
 
 If you'd rather keep `FRONTEND_BASE_URL` on the domain but still reach the box by IP while DNS isn't ready yet, set `BOOTSTRAP_ADMIN_ENABLED=true` (the default from `init`) together with `BOOTSTRAP_ADMIN_ALLOW_REMOTE=true`. That drops the "local requests only" guard on the bootstrap dashboard.
 
