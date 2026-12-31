@@ -127,7 +127,7 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadForStart()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Portlyn cannot start: the configuration has errors.")
 		fmt.Fprintln(os.Stderr, "")
@@ -149,6 +149,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if cfg.KeysMade && db.Migrator().HasTable("users") {
+		_ = os.Remove(config.KeysPath())
+		logger.Error("this database belongs to a hub with other keys; set them before you start it, they are in its .env file or in a backup")
+		os.Exit(1)
+	}
 	if snapshot, err := store.SnapshotBeforeMigration(context.Background(), db, cfg.DatabasePath, time.Now()); err != nil {
 		logger.Warn("failed to copy the database before the update", "error", err)
 	} else if snapshot != "" {

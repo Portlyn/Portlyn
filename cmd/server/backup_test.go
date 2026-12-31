@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"portlyn/internal/config"
 )
 
 func TestReplaceInEnvFile(t *testing.T) {
@@ -63,5 +65,40 @@ func TestBackupAndRestoreFromTheCommandLine(t *testing.T) {
 	content, _ := os.ReadFile(filepath.Join(other, ".env"))
 	if !strings.Contains(string(content), secrets("x")) || strings.Contains(string(content), "yyyy") {
 		t.Fatalf("the keys were not taken over:\n%s", content)
+	}
+}
+
+func TestRestoreIntoAnEmptyVolume(t *testing.T) {
+	clean := func(dir string) {
+		t.Chdir(dir)
+		for _, name := range generatedSecretKeys {
+			t.Setenv(name, "")
+		}
+		t.Setenv("DATABASE_PATH", filepath.Join(dir, "data", "portlyn.db"))
+		t.Setenv("HTTP_ADDR", "127.0.0.1:1")
+	}
+	t.Setenv(passphraseVariable, "correct horse battery")
+	file := filepath.Join(t.TempDir(), "hub.backup")
+
+	first := t.TempDir()
+	clean(first)
+	if _, err := config.LoadForStart(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runMigrateSubcommand(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := runBackup([]string{file}); err != nil {
+		t.Fatal(err)
+	}
+	second := t.TempDir()
+	clean(second)
+	if err := runRestore([]string{"--yes", file}); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := os.ReadFile(filepath.Join(first, "data", "keys.env"))
+	got, _ := os.ReadFile(filepath.Join(second, "data", "keys.env"))
+	if len(want) == 0 || string(want) != string(got) {
+		t.Fatalf("other keys after the restore:\n%s\n%s", want, got)
 	}
 }

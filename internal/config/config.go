@@ -107,6 +107,7 @@ type Config struct {
 	CrowdSecFailOpen                bool
 	HealthExposeVersion             bool
 	AuditHMACSecret                 string
+	KeysMade                        bool
 	BackupDir                       string
 	BackupKeep                      int
 	BackupPassphrase                string
@@ -150,8 +151,18 @@ type ValidationIssue struct {
 	Hint    string `json:"hint,omitempty"`
 }
 
-func Load() (Config, error) {
+// Load reads the settings for a command.
+func Load() (Config, error) { return load(false) }
+
+// LoadForStart also makes the keys when a new hub has none.
+func LoadForStart() (Config, error) { return load(true) }
+
+func load(createKeys bool) (Config, error) {
 	_ = godotenv.Load()
+	keysMade, err := useKeysFile(createKeys && !getEnvBool("ALLOW_INSECURE_DEV_MODE", false))
+	if err != nil {
+		return Config{}, err
+	}
 	secrets := make(map[string]string, 7)
 	allowInsecureDevMode := getEnvBool("ALLOW_INSECURE_DEV_MODE", false)
 
@@ -274,8 +285,9 @@ func Load() (Config, error) {
 		AllowPrivateUpstreams:           getEnvBool("PROXY_ALLOW_PRIVATE_UPSTREAMS", true),
 	}
 
+	cfg.KeysMade = keysMade
 	if cfg.BackupDir == "" {
-		cfg.BackupDir = defaultBackupDir(cfg)
+		cfg.BackupDir = filepath.Join(dataDir(), "backups")
 	}
 	return cfg, cfg.Validate()
 }
@@ -521,13 +533,6 @@ func (cfg Config) BackupPassword() string {
 		return cfg.BackupPassphrase
 	}
 	return cfg.DataEncryptionSecret
-}
-
-func defaultBackupDir(cfg Config) string {
-	if cfg.DatabaseURL != "" && cfg.DatabaseDriver != "sqlite" {
-		return filepath.Join(filepath.Dir(cfg.CertificateStorageDir), "backups")
-	}
-	return filepath.Join(filepath.Dir(cfg.DatabasePath), "backups")
 }
 
 func (cfg Config) DataEncryptionSecrets() []string {

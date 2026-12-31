@@ -50,7 +50,7 @@ func runBackup(args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, db, err := openForMaintenance()
+	cfg, db, err := openForMaintenance(config.Load)
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func runRestore(args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, db, err := openForMaintenance()
+	cfg, db, err := openForMaintenance(config.LoadForStart)
 	if err != nil {
 		return err
 	}
@@ -119,11 +119,11 @@ func runRestore(args []string) error {
 	return applySecrets(cfg.Secrets(), reader.Manifest.Secrets)
 }
 
-func openForMaintenance() (config.Config, *gorm.DB, error) {
+func openForMaintenance(load func() (config.Config, error)) (config.Config, *gorm.DB, error) {
 	if err := enterDataDirectory(); err != nil {
 		return config.Config{}, nil, err
 	}
-	cfg, err := config.Load()
+	cfg, err := load()
 	if err != nil {
 		return cfg, nil, fmt.Errorf("load config: %w", err)
 	}
@@ -227,6 +227,14 @@ func applySecrets(current, restored map[string]string) error {
 		}
 	}
 	if len(changed) == 0 {
+		fmt.Println("Start Portlyn again.")
+		return nil
+	}
+	if inUse, err := godotenv.Read(config.KeysPath()); err == nil && inUse["DATA_ENCRYPTION_SECRET"] == current["DATA_ENCRYPTION_SECRET"] {
+		if err := config.WriteKeys(config.KeysPath(), restored); err != nil {
+			return fmt.Errorf("the data is restored, but its keys could not be written: %w", err)
+		}
+		sameOwnerAsDirectory(config.KeysPath())
 		fmt.Println("Start Portlyn again.")
 		return nil
 	}
