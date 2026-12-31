@@ -14,7 +14,7 @@ import (
 
 const (
 	pageLimit  = 1000
-	pageBytes  = 64 << 20
+	pageBytes  = 256 << 20
 	pageTime   = 2 * time.Second
 	refusedTop = 20
 )
