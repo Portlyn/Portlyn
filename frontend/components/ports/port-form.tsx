@@ -146,7 +146,7 @@ export function PortForm({
         {item?.join_required ? (
           <Switch
             label="Only friends who joined by link"
-            checked={draft.joinRequired}
+            checked={draft.joinRequired ?? false}
             onChange={(joinRequired) => update({ joinRequired })}
           />
         ) : null}

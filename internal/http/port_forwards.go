@@ -192,7 +192,12 @@ func (s *Server) handleUpdatePortForward(w stdhttp.ResponseWriter, r *stdhttp.Re
 	if !s.checkPortForward(w, r, *item) || !s.checkPlaceRules(w, before, portPlaceRules(*item)) {
 		return
 	}
-	if err := s.portForwards.Update(r.Context(), item); err != nil {
+	var keep []string
+	if req.JoinRequired == nil {
+		// A link created in the meantime has closed the port.
+		keep = append(keep, "join_required")
+	}
+	if err := s.portForwards.Update(r.Context(), item, keep...); err != nil {
 		s.portForwardStoreError(w, err)
 		return
 	}

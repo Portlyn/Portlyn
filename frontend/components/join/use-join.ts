@@ -74,6 +74,10 @@ export function useJoin() {
 
   useEffect(() => {
     void load();
+    // Another link in the same tab changes only the part behind the #.
+    const reload = () => window.location.reload();
+    window.addEventListener("hashchange", reload);
+    return () => window.removeEventListener("hashchange", reload);
   }, [load]);
 
   const joined = view?.joined ?? false;

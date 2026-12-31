@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"portlyn/internal/auth"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
@@ -356,5 +358,32 @@ func TestLocalHubLinksToTheVisitedName(t *testing.T) {
 	}
 	if got := server.joinBaseURL(request("192.0.2.1")); got != "http://127.0.0.1:18080" {
 		t.Fatalf("header of a stranger: %q", got)
+	}
+}
+
+func TestSavingAPortDoesNotReopenIt(t *testing.T) {
+	hub := newGameHub(t, nil, "")
+	port := hub.port(map[string]any{"name": "game", "protocol": "tcp", "listen_port": freeTCPPort(t)})
+	created := false
+	// The owner creates a link while the change of the port is on its way.
+	err := hub.db.Callback().Query().After("gorm:query").Register("test:link", func(db *gorm.DB) {
+		if !created && db.Statement.Table == "port_forwards" {
+			created = true
+			db.Session(&gorm.Session{NewDB: true}).Exec("UPDATE port_forwards SET join_required = true WHERE id = ?", port.ID)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved portForwardResponse
+	path := fmt.Sprintf("/port-forwards/%d", port.ID)
+	if status := hub.call(http.MethodPatch, path, "", map[string]any{"name": "other"}, &saved); status != http.StatusOK || !created {
+		t.Fatalf("patch: %d", status)
+	}
+	if !saved.JoinRequired || saved.Name != "other" {
+		t.Fatalf("the port is open again: %+v", saved.PortForward)
+	}
+	if status := hub.call(http.MethodPatch, path, "", map[string]any{"join_required": false}, &saved); status != http.StatusOK || saved.JoinRequired {
+		t.Fatalf("the owner cannot open the port: %d", status)
 	}
 }

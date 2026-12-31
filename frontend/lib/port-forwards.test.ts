@@ -34,6 +34,11 @@ describe("payloadFrom", () => {
     });
   });
 
+  it("leaves a port alone that a link may have closed since", () => {
+    expect(payloadFrom(draft, true)?.join_required).toBeUndefined();
+    expect(payloadFrom({ ...draft, joinRequired: false }, true)?.join_required).toBe(false);
+  });
+
   it("clears the node only on edits", () => {
     expect(payloadFrom(draft, false)).not.toHaveProperty("clear_node_id");
     expect(payloadFrom(draft, true)?.clear_node_id).toBe(true);

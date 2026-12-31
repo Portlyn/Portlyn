@@ -54,7 +54,8 @@ export interface PortForwardDraft {
   proxyProtocol: "1" | "2" | null;
   game: string | null;
   hostname: string;
-  joinRequired: boolean;
+  /** Missing while the port is open to others, a link may close it before the form is saved. */
+  joinRequired?: boolean;
   limits: Limits;
 }
 
@@ -69,7 +70,7 @@ export function draftFrom(item?: PortForward | null): PortForwardDraft {
     proxyProtocol: item?.proxy_protocol ? (item.proxy_protocol_version === 1 ? "1" : "2") : null,
     game: item?.game || null,
     hostname: item?.hostname ?? "",
-    joinRequired: item?.join_required ?? false,
+    joinRequired: item?.join_required || undefined,
     limits: limitsOf(item)
   };
 }
