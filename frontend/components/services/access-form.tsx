@@ -29,6 +29,11 @@ import type { AccessWindow, Group, Service, ServiceGroup } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 
 /** What to confirm when a change opens the service to people who could not get in before. */
+/** The group with the lowest number decides, so groups before the chosen one have to go. */
+function groupIDsFor(service: Service, chosen: number) {
+  return [chosen, ...(service.service_groups ?? []).map((group) => group.id).filter((id) => id > chosen)];
+}
+
 function wideningOf(service: Service, draft: AccessDraft, group: ServiceGroup | undefined, allowlist: string[], names: PlaceNames) {
   const before = whoOf(effectiveSource(service));
   const after = draft.who === "inherit" ? group && whoOf(sourceOfGroup(group)) : draft.who;
@@ -77,7 +82,7 @@ export function AccessForm({
     onSubmit({
       use_group_policy: draft.who === "inherit",
       ...(draft.who === "inherit"
-        ? { auth_policy: "authenticated", ...(serviceGroup ? { service_group_ids: [serviceGroup.id] } : {}) }
+        ? { auth_policy: "authenticated", ...(serviceGroup ? { service_group_ids: groupIDsFor(service, serviceGroup.id) } : {}) }
         : { access_policy: access.policy, auth_policy: authPolicyOf(access.policy) }),
       access_method: access.method,
       access_method_config: access.config,
