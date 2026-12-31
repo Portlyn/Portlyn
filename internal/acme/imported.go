@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -155,14 +156,7 @@ func (m *Manager) Import(ctx context.Context, item *domain.Certificate, own *Own
 			return err
 		}
 	}
-	for _, name := range replaced {
-		if name = normalizeDomain(name); !slices.Contains(own.Names, name) {
-			if err := m.tlsStore.DeleteCertificate(ctx, name); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return m.release(ctx, replaced)
 }
 
 // Remove deletes the files of a certificate that is gone. Others for the same
@@ -170,15 +164,31 @@ func (m *Manager) Import(ctx context.Context, item *domain.Certificate, own *Own
 func (m *Manager) Remove(ctx context.Context, item *domain.Certificate) error {
 	names := certificateNames(item)
 	if !item.Imported {
-		if err := m.PurgeCertificateData(ctx, names); err != nil {
-			return err
-		}
-	} else {
 		for _, name := range names {
-			if err := m.tlsStore.DeleteCertificate(ctx, name); err != nil {
+			if err := m.storage.DeleteCertificatesForDomain(ctx, normalizeDomain(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
 		}
+	}
+	return m.release(ctx, names)
+}
+
+// release takes names out of service. An imported certificate keeps its names,
+// nobody could bring its file back.
+func (m *Manager) release(ctx context.Context, names []string) error {
+	imported, err := m.certificates.ImportedNames(ctx)
+	if err != nil {
+		return err
+	}
+	free := map[string]bool{}
+	for _, name := range names {
+		if name = normalizeDomain(name); imported[name] {
+			continue
+		}
+		if err := m.tlsStore.DeleteCertificate(ctx, name); err != nil {
+			return err
+		}
+		free[name] = true
 	}
 	others, err := m.certificates.List(ctx)
 	if err != nil {
@@ -186,7 +196,7 @@ func (m *Manager) Remove(ctx context.Context, item *domain.Certificate) error {
 	}
 	for _, other := range others {
 		if other.Imported || other.Status == domain.CertificateStatusFailed || !slices.ContainsFunc(certificateNames(&other), func(name string) bool {
-			return slices.Contains(names, name)
+			return free[normalizeDomain(name)]
 		}) {
 			continue
 		}
