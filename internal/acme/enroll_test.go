@@ -276,3 +276,19 @@ func TestEditDuringAnAttemptIsNotLost(t *testing.T) {
 		t.Fatalf("asked for %v", asked)
 	}
 }
+
+func TestDuckDNSIsNotAskedForOtherDomains(t *testing.T) {
+	hub := newTestHub(t)
+	ctx := context.Background()
+	provider := hub.provider(t, "duck")
+	provider.Type = domain.DNSProviderTypeDuckDNS
+	if err := hub.dnsProviders.Update(ctx, &provider); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"example.com": false, "home.duckdns.org": true} {
+		found, err := hub.ProviderFor(ctx, hub.domain(t, name))
+		if err != nil || (found != nil) != want {
+			t.Errorf("%s: got %v %v", name, found, err)
+		}
+	}
+}

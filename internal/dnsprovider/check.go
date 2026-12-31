@@ -84,7 +84,7 @@ func (c *Client) list(ctx context.Context, known []string) ([]string, error) {
 		return zones, nil
 	}
 	for _, name := range known {
-		if strings.HasSuffix(plain(name), c.Type.nameServers[0]) {
+		if CouldHold(c.Type.Type, name) {
 			zones = append(zones, plain(name))
 		}
 	}
@@ -114,6 +114,12 @@ func (c *Client) failure(err error, reason string) Result {
 		}
 	}
 	return Result{Status: domain.DNSTestFailed, Error: c.Type.Label + " " + reason + ". It answered: " + message, Zones: []string{}}
+}
+
+// CouldHold is false for names that can never be at a provider. Duck DNS has only
+// its own.
+func CouldHold(kind, name string) bool {
+	return kind != domain.DNSProviderTypeDuckDNS || strings.HasSuffix(plain(name), ".duckdns.org")
 }
 
 // ZoneFor returns the zone that holds the records of a name.
