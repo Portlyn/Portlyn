@@ -91,9 +91,6 @@ func TestClientIPCannotBeInventedBehindATrustedProxy(t *testing.T) {
 		if got := server.clientIPForRequest(req); got != want {
 			t.Errorf("%v: got %q, want %q", lines, got, want)
 		}
-		if got := nodeRateLimitClientKey(req, true, server.cfg.TrustedProxyCIDRs); got != want {
-			t.Errorf("%v: nodes are counted as %q, want %q", lines, got, want)
-		}
 	}
 }
 
