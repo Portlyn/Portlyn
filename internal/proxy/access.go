@@ -48,7 +48,7 @@ func (m *Manager) enforceAccessMethod(w http.ResponseWriter, r *http.Request, ro
 		return nil, nil, true
 	case domain.AccessMethodOIDCOnly:
 		user, groupIDs, session, status, ok := m.authenticateProxySession(r)
-		if ok && !m.auth.SingleSignOnAccepted(r.Context(), user, session, route.EffectiveMethodConfig) {
+		if ok && !auth.SingleSignOnAccepted(user, session, route.EffectiveMethodConfig) {
 			ok, status = false, http.StatusUnauthorized
 		}
 		if !ok {

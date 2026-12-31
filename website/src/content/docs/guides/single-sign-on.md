@@ -30,7 +30,7 @@ For groups, Authelia, Pocket ID and Kanidm need the scope `groups` allowed for t
 ## Who gets an account
 
 - **Nobody new**: only existing accounts can sign in.
-- **People with certain email addresses**: new accounts for the domains you list.
+- **People with certain email addresses**: new accounts for the domains you list. Accounts that came through the provider are refused when their domain is no longer listed. Accounts that their owners connected themselves are not affected.
 - **Everybody the provider lets in**: for Google and GitHub that is anyone with an account there.
 
 New accounts can wait for approval. They show up under Users as waiting and on the overview.
@@ -45,7 +45,7 @@ GitHub sends organisations as `acme` and teams as `acme/ops`.
 
 ## Services
 
-A service can be limited to single sign-on under Who gets in, and to certain providers when there are several. What counts is how somebody signed in this time, not whether the account is connected.
+A service can be limited to single sign-on under Who gets in, and to certain providers when there are several. What counts is how somebody signed in this time, not whether the account is connected. API tokens are refused.
 
 ## Environment variables
 

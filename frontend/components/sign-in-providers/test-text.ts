@@ -4,7 +4,7 @@ import type { SignInTest } from "@/lib/sign-in-providers";
 const refusals: Record<string, string> = {
   no_account: "There is no account with this address, and nobody new gets one.",
   no_email: "The provider sent no email address.",
-  email_domain_not_allowed: "New accounts are only for other email domains.",
+  email_domain_not_allowed: "Only other email domains are let in.",
   email_not_verified: "The provider does not say that the email address is confirmed.",
   oidc_link_denied: "There is an account with this address that is not connected. Its owner can connect it under Account and security.",
   inactive_user: "This account is turned off."

@@ -62,15 +62,9 @@ func (s *Service) enabledProviders(ctx context.Context) ([]domain.SignInProvider
 }
 
 // SingleSignOnAccepted decides for a service that only accepts single sign-on. It
-// asks how the session began, an API token has none and stands for its owner.
-func (s *Service) SingleSignOnAccepted(ctx context.Context, user *domain.User, session *domain.Session, config domain.JSONObject) bool {
-	if user == nil || !user.Active {
-		return false
-	}
-	if session != nil {
-		return session.ProviderID != nil && domain.ProviderAccepted(config, *session.ProviderID)
-	}
-	return domain.ProviderAccepted(config, s.ConnectedProviders(ctx, user.ID)...)
+// asks how the session began, so an API token never gets in.
+func SingleSignOnAccepted(user *domain.User, session *domain.Session, config domain.JSONObject) bool {
+	return user != nil && user.Active && session != nil && session.ProviderID != nil && domain.ProviderAccepted(config, *session.ProviderID)
 }
 
 func (s *Service) ConnectedProviders(ctx context.Context, userID uint) []uint {

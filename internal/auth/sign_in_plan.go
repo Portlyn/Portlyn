@@ -50,8 +50,15 @@ func (s *Service) findAccount(ctx context.Context, p *domain.SignInProvider, who
 	known, err := s.signInProviders.IdentityBySubject(ctx, p.ID, who.Subject)
 	if err == nil {
 		plan.identity = *known
-		plan.user, err = s.users.GetByID(ctx, known.UserID)
-		return err
+		if plan.user, err = s.users.GetByID(ctx, known.UserID); err != nil {
+			return err
+		}
+		// Accounts that their owners connected have an address from somewhere else.
+		madeHere := plan.user.AuthProvider == domain.AuthProviderOIDC && plan.user.AuthProviderRef == who.Subject
+		if madeHere && domainRefused(p, firstNonEmpty(who.Email, plan.user.Email)) {
+			return ErrOIDCEmailBlocked
+		}
+		return nil
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return err
@@ -65,6 +72,9 @@ func (s *Service) findAccount(ctx context.Context, p *domain.SignInProvider, who
 			if !who.EmailVerified || !p.LinkByEmail {
 				return ErrOIDCLinkDenied
 			}
+			if domainRefused(p, who.Email) {
+				return ErrOIDCEmailBlocked
+			}
 			if _, err := s.signInProviders.IdentityOfUser(ctx, p.ID, user.ID); !errors.Is(err, store.ErrNotFound) {
 				return errors.Join(ErrOIDCLinkDenied, err)
 			}
@@ -75,16 +85,12 @@ func (s *Service) findAccount(ctx context.Context, p *domain.SignInProvider, who
 		}
 	}
 
-	switch p.Newcomers {
-	case domain.NewcomersEverybody:
-	case domain.NewcomersDomains:
-		if !slices.Contains(p.EmailDomains, emailDomain(who.Email)) {
-			return ErrOIDCEmailBlocked
-		}
-	default:
+	switch {
+	case p.Newcomers != domain.NewcomersEverybody && p.Newcomers != domain.NewcomersDomains:
 		return ErrOIDCNoAccount
-	}
-	if who.Email == "" {
+	case domainRefused(p, who.Email):
+		return ErrOIDCEmailBlocked
+	case who.Email == "":
 		return ErrOIDCNoEmail
 	}
 	plan.user = &domain.User{
@@ -99,6 +105,10 @@ func (s *Service) findAccount(ctx context.Context, p *domain.SignInProvider, who
 		Username:         who.Username,
 	}
 	return nil
+}
+
+func domainRefused(p *domain.SignInProvider, email string) bool {
+	return p.Newcomers == domain.NewcomersDomains && !slices.Contains(p.EmailDomains, emailDomain(email))
 }
 
 func (s *Service) planRights(ctx context.Context, p *domain.SignInProvider, who *Identity, plan *signInPlan) error {

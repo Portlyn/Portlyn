@@ -233,6 +233,33 @@ func TestExistingAccountsAreOnlyTakenOverWhenAllowed(t *testing.T) {
 	}
 }
 
+func TestTheListOfDomainsAlsoKeepsKnownPeopleOut(t *testing.T) {
+	ctx := context.Background()
+	p := setUpProvider(t, domain.SignInProvider{Newcomers: domain.NewcomersEverybody, LinkByEmail: true})
+	made := p.mustSignIn(t).User
+	p.settings.Newcomers, p.settings.EmailDomains = domain.NewcomersDomains, domain.JSONStringSlice{"example.org"}
+	p.save(t)
+	if _, err := p.signIn(t); !errors.Is(err, ErrOIDCEmailBlocked) {
+		t.Fatalf("an account that the provider made: %v", err)
+	}
+	p.Claims["email"] = ""
+	if _, err := p.signIn(t); !errors.Is(err, ErrOIDCEmailBlocked) {
+		t.Fatalf("without an address: %v", err)
+	}
+
+	max := p.user(t, domain.User{Email: "max@example.com", PasswordHash: "x"})
+	p.Claims["sub"], p.Claims["email"] = "max", "max@example.com"
+	if _, err := p.signIn(t); !errors.Is(err, ErrOIDCEmailBlocked) {
+		t.Fatalf("an account with the same address: %v", err)
+	}
+	if err := p.service.signInProviders.Connect(ctx, &domain.UserIdentity{UserID: max.ID, ProviderID: p.settings.ID, Subject: "max"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.mustSignIn(t).User.ID; got != max.ID || got == made.ID {
+		t.Fatalf("the owner connected account %d, but got %d", max.ID, got)
+	}
+}
+
 func TestAccountsFromAProviderFollowIt(t *testing.T) {
 	p := setUpProvider(t, everybody())
 	id := p.mustSignIn(t).User.ID
@@ -337,13 +364,16 @@ func TestSecondFactorRemembersTheProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := domain.JSONObject{"provider_ids": []any{float64(p.settings.ID)}}
-	if !p.service.SingleSignOnAccepted(ctx, result.User, result.Session, config) {
+	if !SingleSignOnAccepted(result.User, result.Session, config) {
 		t.Fatal("a session with a second factor does not count as single sign-on")
 	}
-	if p.service.SingleSignOnAccepted(ctx, result.User, result.Session, domain.JSONObject{"provider_ids": []any{float64(p.settings.ID + 1)}}) {
+	if SingleSignOnAccepted(result.User, result.Session, domain.JSONObject{"provider_ids": []any{float64(p.settings.ID + 1)}}) {
 		t.Fatal("a service that wants another provider let the session in")
 	}
-	if p.service.SingleSignOnAccepted(ctx, result.User, &domain.Session{}, nil) {
+	if SingleSignOnAccepted(result.User, &domain.Session{}, nil) {
 		t.Fatal("a session that began with a password counts as single sign-on")
+	}
+	if SingleSignOnAccepted(result.User, nil, nil) {
+		t.Fatal("an API token counts as single sign-on")
 	}
 }
