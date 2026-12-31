@@ -362,6 +362,7 @@ type Domain struct {
 	Notes       string          `gorm:"type:text" json:"notes"`
 	IPAllowlist JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"ip_allowlist"`
 	IPBlocklist JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"ip_blocklist"`
+	WWWRedirect string          `gorm:"column:www_redirect;size:16;not null;default:''" json:"www_redirect"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
@@ -465,6 +466,7 @@ type Service struct {
 	AccessWindows        AccessWindowList `gorm:"type:text;not null;default:'[]'" json:"access_windows"`
 	AccessRules          AccessRuleList   `gorm:"type:text;not null;default:'[]'" json:"access_rules"`
 	LoginHosts           JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"login_hosts"`
+	Delivery             ServiceDelivery  `gorm:"type:text;not null;default:'{}'" json:"delivery"`
 	LastDeployedAt       *time.Time       `json:"last_deployed_at"`
 	DeploymentRevision   uint64           `gorm:"not null;default:0" json:"deployment_revision"`
 	Enabled              bool             `gorm:"not null;default:true" json:"enabled"`
