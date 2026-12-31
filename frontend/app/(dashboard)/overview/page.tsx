@@ -57,56 +57,58 @@ export default function OverviewPage() {
       {error ? <LoadError message={error} onRetry={reload} /> : null}
       {services.length === 0 ? <FirstSteps domains={overview.counts.domains} /> : null}
       {services.length > 0 || problems.length > 0 ? <ProblemsPanel problems={problems} services={services} requests={asked} onAnswered={reload} /> : null}
-      <Columns
-        aside={
-          nodes.length > 0 ? (
-            <Panel>
-              <PanelHead title="Nodes">
-                <LinkButton href="/nodes">All</LinkButton>
-              </PanelHead>
-              {nodes.map((node) => {
-                const state = nodeState(node);
-                return (
-                  <div key={node.id} className={styles.item}>
-                    <div>
-                      <strong>{node.name}</strong>
-                      <span>{nodeUse(node, services, ports).label}</span>
+      {services.length === 0 && ports.length === 0 ? null : (
+        <Columns
+          aside={
+            nodes.length > 0 ? (
+              <Panel>
+                <PanelHead title="Nodes">
+                  <LinkButton href="/nodes">All</LinkButton>
+                </PanelHead>
+                {nodes.map((node) => {
+                  const state = nodeState(node);
+                  return (
+                    <div key={node.id} className={styles.item}>
+                      <div>
+                        <strong>{node.name}</strong>
+                        <span>{nodeUse(node, services, ports).label}</span>
+                      </div>
+                      <Status tone={state.tone}>{state.label}</Status>
                     </div>
-                    <Status tone={state.tone}>{state.label}</Status>
-                  </div>
-                );
-              })}
-            </Panel>
-          ) : null
-        }
-      >
-        <TrafficPanel action={<LinkButton href="/traffic">Details</LinkButton>} />
-        <Panel>
-          <PanelHead title="Refused" note="last 24 hours">
-            <LinkButton href="/audit-logs">Audit log</LinkButton>
-          </PanelHead>
-          {refusals.length === 0 ? <EmptyRow>Nobody was turned away.</EmptyRow> : null}
-          {refusals.map((item) => (
-            <div key={item.key} className={styles.item}>
-              {item.service ? (
-                <AppIcon hints={[item.service.name, item.service.target_url]} />
-              ) : (
-                <IconTile>
-                  <IconUser />
-                </IconTile>
-              )}
-              <div>
-                <strong>{item.title}</strong>
-                <span>
-                  {item.text}
-                  {item.count > 1 ? `, ${item.count} times` : ""}
-                </span>
+                  );
+                })}
+              </Panel>
+            ) : null
+          }
+        >
+          <TrafficPanel action={<LinkButton href="/traffic">Details</LinkButton>} />
+          <Panel>
+            <PanelHead title="Refused" note="last 24 hours">
+              <LinkButton href="/audit-logs">Audit log</LinkButton>
+            </PanelHead>
+            {refusals.length === 0 ? <EmptyRow>Nobody was turned away.</EmptyRow> : null}
+            {refusals.map((item) => (
+              <div key={item.key} className={styles.item}>
+                {item.service ? (
+                  <AppIcon hints={[item.service.name, item.service.target_url]} />
+                ) : (
+                  <IconTile>
+                    <IconUser />
+                  </IconTile>
+                )}
+                <div>
+                  <strong>{item.title}</strong>
+                  <span>
+                    {item.text}
+                    {item.count > 1 ? `, ${item.count} times` : ""}
+                  </span>
+                </div>
+                <time dateTime={item.time}>{formatClock(item.time).slice(0, 5)}</time>
               </div>
-              <time dateTime={item.time}>{formatClock(item.time).slice(0, 5)}</time>
-            </div>
-          ))}
-        </Panel>
-      </Columns>
+            ))}
+          </Panel>
+        </Columns>
+      )}
     </PageStack>
   );
 }

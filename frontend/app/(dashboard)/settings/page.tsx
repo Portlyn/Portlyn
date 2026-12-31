@@ -44,7 +44,7 @@ function Settings() {
   const forms: Partial<Record<Area, { error: string | null; reload: () => Promise<void> }>> = { network, requests, tunnel, https };
   const source = forms[area] ?? auth;
   const views: Record<Area, () => ReactNode> = {
-    general: () => auth.loaded && <GeneralArea {...auth.loaded} overview={overview.data} />,
+    general: () => auth.loaded && <GeneralArea {...auth.loaded} />,
     https: () => https.loaded && <HTTPSArea {...https.loaded} />,
     "sign-in": () => auth.loaded && <SignInArea {...auth.loaded} />,
     sso: () => auth.loaded && <SsoArea {...auth.loaded} />,

@@ -2,11 +2,10 @@ import { ExternalButton } from "@/components/ui/button";
 import { CopyLine } from "@/components/ui/notice";
 import { type Fact, Facts, Panel, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
-import { formatDateTime } from "@/lib/format";
 import type { BackupStatus, SystemOverview, TunnelSettings, UpdateStatus } from "@/lib/types";
 import { SetupPanel } from "@/components/setup-file/setup-panel";
 import { BackupPanel } from "./backup-panel";
-import { durationLabel, listenLabel, nameList, onOff, updateLabel, yesNo } from "./labels";
+import { listenLabel, nameList, onOff, updateLabel } from "./labels";
 import styles from "./system.module.css";
 
 function FactPanel({ title, items }: { title: string; items: Fact[] }) {
@@ -50,8 +49,30 @@ export function SystemFacts({ overview, tunnel, update, backups }: SystemFactsPr
             ["Runs as", update.install_method === "docker" ? "Docker container" : "Program"]
           ]}
         />
+        <FactPanel
+          title="State"
+          items={[
+            [
+              "Database",
+              database && database.level !== "ok" ? (
+                <Status key="state" tone="bad">
+                  {database.summary}
+                </Status>
+              ) : (
+                "Answers"
+              )
+            ],
+            ["Nodes online", `${counts.nodes_online} of ${nodes}`],
+            ["Services answering", `${answering} of ${counts.services}`],
+            ["Users", counts.users],
+            ["Failed sign-ins", `${counts.auth_failures_24h} in the last 24 hours`],
+            ["Admins without second factor", security.admins_without_mfa]
+          ]}
+        />
         <BackupPanel backups={backups} />
         <SetupPanel />
+      </div>
+      <div>
         <FactPanel
           title="Addresses"
           items={[
@@ -59,6 +80,16 @@ export function SystemFacts({ overview, tunnel, update, backups }: SystemFactsPr
             ["Services, HTTP", listenLabel(runtime.proxy_http_addr)],
             ["Services, HTTPS", listenLabel(runtime.proxy_https_addr)],
             ["Redirect to HTTPS", onOff(runtime.redirect_http_to_https)]
+          ]}
+        />
+        <FactPanel
+          title="Certificates"
+          items={[
+            ["HTTPS", onOff(runtime.tls_enabled)],
+            ["Automatic requests", onOff(runtime.acme_enabled)],
+            ["Issuers", nameList(certificates.supported_issuers)],
+            ["Checked by", nameList(runtime.acme_challenge_types)],
+            counts.dns_providers > 0 && ["DNS providers", nameList(certificates.dns_provider_types)]
           ]}
         />
         <FactPanel
@@ -73,61 +104,6 @@ export function SystemFacts({ overview, tunnel, update, backups }: SystemFactsPr
             tunnel.server_public_key
               ? ["Public key", <CopyLine key="key" value={tunnel.server_public_key} label="Copy public key" />]
               : null
-          ]}
-        />
-        <FactPanel
-          title="Database"
-          items={[
-            [
-              "State",
-              database && database.level !== "ok" ? (
-                <Status key="state" tone="bad">
-                  {database.summary}
-                </Status>
-              ) : (
-                "Answers"
-              )
-            ],
-            ["Checked", formatDateTime(database?.checked_at ?? overview.checked_at)]
-          ]}
-        />
-      </div>
-      <div>
-        <FactPanel
-          title="Certificates"
-          items={[
-            ["HTTPS", onOff(runtime.tls_enabled)],
-            ["Automatic requests", onOff(runtime.acme_enabled)],
-            ["Issuers", nameList(certificates.supported_issuers)],
-            ["Checked by", nameList(runtime.acme_challenge_types)],
-            ["DNS providers", `${counts.dns_providers}${counts.dns_providers > 0 ? `, ${nameList(certificates.dns_provider_types)}` : ""}`],
-            ["Wildcards", certificates.supports_wildcard ? "Possible" : "Not possible"],
-            ["Several names", certificates.supports_multi_san ? "Possible" : "Not possible"]
-          ]}
-        />
-        <FactPanel
-          title="Cluster"
-          items={[
-            ["Nodes online", `${counts.nodes_online} of ${nodes}`],
-            ["Nodes sign in with", nameList([security.node_heartbeat_auth_mode])],
-            ["Services answering", `${answering} of ${counts.services}`],
-            ["Routes in the proxy", counts.proxy_routes],
-            ["Domains", counts.domains],
-            ["Certificates", counts.certificates],
-            ["Service groups", counts.service_groups]
-          ]}
-        />
-        <FactPanel
-          title="Accounts"
-          items={[
-            ["Users", counts.users],
-            ["Groups", counts.groups],
-            ["Failed sign-ins", `${counts.auth_failures_24h} in the last 24 hours`],
-            ["Admins without second factor", security.admins_without_mfa],
-            ["Second factor for admins", security.require_mfa_for_admins ? "Required" : "Optional"],
-            ["Access token", `Valid for ${durationLabel(security.jwt_ttl_seconds)}`],
-            ["Session", `Valid for ${durationLabel(security.refresh_token_ttl_seconds)}`],
-            ["Secure cookies", yesNo(security.cookie_secure)]
           ]}
         />
       </div>

@@ -194,6 +194,7 @@ export function describeSubject(item: AuditLog, names: AuditNames) {
 
 export function describeActor(item: AuditLog, names: AuditNames) {
   if (item.user_id) return names.user?.get(item.user_id) ?? `Deleted user ${item.user_id}`;
+  if (item.action === "service_down" || item.action === "service_up") return "System";
   const visitor = item.resource_type === "service" || item.resource_type === "proxy_request";
   return text(parseDetails(item.details), "email", "source") || (visitor ? "Visitor" : "System");
 }
