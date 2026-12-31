@@ -489,10 +489,11 @@ func (m *Manager) Handler() http.Handler {
 			}
 		}
 		allowedByRule := matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
+		preflight := !allowedByRule && isCORSPreflight(r)
 
 		var groupIDs []uint
-		sharedLink := !allowedByRule && m.openedBySharedLink(r, route)
-		if allowedByRule {
+		sharedLink := !allowedByRule && !preflight && m.openedBySharedLink(r, route)
+		if allowedByRule || preflight {
 			ok = true
 		} else if sharedLink {
 			user, groupIDs, _, _ = m.authenticateProxyRequest(r)
@@ -503,7 +504,7 @@ func (m *Manager) Handler() http.Handler {
 		if !ok {
 			outcome = "denied"
 			reason = "authz"
-			if writer.Status() == http.StatusFound {
+			if status := writer.Status(); status == http.StatusFound || (status == http.StatusUnauthorized && !m.sentPortlynCredential(r)) {
 				reason = "login_required"
 			}
 			return
@@ -515,11 +516,11 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 
-		if route.EffectivePolicy.AccessMode == domain.AccessModeRestricted && !allowedByRule && !sharedLink {
-			if !isAllowedByRestrictedPolicy(user, groupIDs, route.EffectivePolicy) {
+		if route.EffectivePolicy.AccessMode == domain.AccessModeRestricted && !allowedByRule && !preflight && !sharedLink {
+			if !AllowedByRestrictedPolicy(user, groupIDs, route.EffectivePolicy) {
 				outcome = "denied"
 				reason = "restricted_policy"
-				if expectsTokenAuth(r) || !wantsHTML(r) {
+				if !wantsHTML(r) {
 					writeProxyError(writer, http.StatusForbidden, "forbidden", "restricted service policy denied access")
 				} else {
 					m.redirectToRouteForbidden(writer, r, route)
@@ -614,8 +615,7 @@ func (m *Manager) handleSessionBridge(w http.ResponseWriter, r *http.Request) bo
 		return true
 	}
 	m.auth.SetSessionCookieForHost(w, claims.HostToken, normalizeHost(r.Host), m.forwardedProto(r) == "https")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	http.Redirect(w, r, "/", http.StatusFound)
+	redirectToReturnPath(w, r, r.URL.Query().Get("returnTo"))
 	return true
 }
 
@@ -972,8 +972,18 @@ func wantsHTML(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
-func expectsTokenAuth(r *http.Request) bool {
-	return strings.TrimSpace(r.Header.Get("Authorization")) != ""
+// isCORSPreflight only accepts what a browser sends by itself: a preflight has
+// neither a body nor a cookie, and it names other headers instead of using them.
+func isCORSPreflight(r *http.Request) bool {
+	if r.Method != http.MethodOptions || r.ContentLength != 0 || r.Header.Get("Origin") == "" || r.Header.Get("Access-Control-Request-Method") == "" {
+		return false
+	}
+	for _, name := range []string{"Authorization", "Cookie", "X-Http-Method", "X-Http-Method-Override", "X-Method-Override"} {
+		if _, sent := r.Header[name]; sent {
+			return false
+		}
+	}
+	return true
 }
 
 func compileCIDRs(values []string) ([]netip.Prefix, error) {

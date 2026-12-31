@@ -4,10 +4,12 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"portlyn/internal/domain"
 	"sort"
 	"strings"
 	"time"
+
+	"portlyn/internal/auth"
+	"portlyn/internal/domain"
 )
 
 func (m *Manager) authorizeRequest(w http.ResponseWriter, r *http.Request, route Route) (*domain.User, []uint, bool) {
@@ -26,11 +28,7 @@ func (m *Manager) authorizeRequest(w http.ResponseWriter, r *http.Request, route
 			var authOK bool
 			user, groupIDs, status, authOK = m.authenticateProxyRequest(r)
 			if !authOK {
-				if method == domain.AccessMethodSession && expectsTokenAuth(r) {
-					writeProxyError(w, status, statusCode(status), statusMessage(status))
-				} else {
-					m.redirectToRouteLogin(w, r, route)
-				}
+				m.askToSignIn(w, r, route, status)
 				return nil, nil, false
 			}
 		}
@@ -47,23 +45,18 @@ func (m *Manager) enforceAccessMethod(w http.ResponseWriter, r *http.Request, ro
 		return nil, nil, true
 	case domain.AccessMethodOIDCOnly:
 		user, groupIDs, status, ok := m.authenticateProxyRequest(r)
-		if !ok || user == nil || user.AuthProvider != domain.AuthProviderOIDC || !user.Active {
-			if ok && user != nil && user.AuthProvider != domain.AuthProviderOIDC {
-				status = http.StatusUnauthorized
-			}
-			_ = status
-			m.redirectToRouteLogin(w, r, route)
+		if ok && (user == nil || user.AuthProvider != domain.AuthProviderOIDC || !user.Active) {
+			ok, status = false, http.StatusUnauthorized
+		}
+		if !ok {
+			m.askToSignIn(w, r, route, status)
 			return nil, nil, false
 		}
 		return user, groupIDs, true
 	case domain.AccessMethodPIN, domain.AccessMethodEmailCode:
 		claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID)
-		if err != nil || claims == nil || claims.Method != normalizedAccessMethod(route.EffectiveMethod) {
-			m.redirectToRouteLogin(w, r, route)
-			return nil, nil, false
-		}
-		if normalizedAccessMethod(route.EffectiveMethod) == domain.AccessMethodEmailCode && !routeEmailAllowed(claims.Email, route.EffectiveMethodConfig) {
-			m.redirectToRouteLogin(w, r, route)
+		if err != nil || !m.grantStillHolds(claims.RouteGrant, route) {
+			m.askToSignIn(w, r, route, http.StatusUnauthorized)
 			return nil, nil, false
 		}
 		return nil, nil, true
@@ -71,6 +64,19 @@ func (m *Manager) enforceAccessMethod(w http.ResponseWriter, r *http.Request, ro
 		writeProxyError(w, http.StatusForbidden, "forbidden", "unsupported access method")
 		return nil, nil, false
 	}
+}
+
+// grantStillHolds compares access given earlier with the settings of today.
+func (m *Manager) grantStillHolds(grant auth.RouteGrant, route Route) bool {
+	method := normalizedAccessMethod(route.EffectiveMethod)
+	if grant.Method != method {
+		return false
+	}
+	if method == domain.AccessMethodEmailCode {
+		return routeEmailAllowed(grant.Email, route.EffectiveMethodConfig)
+	}
+	pinHash, _ := route.EffectiveMethodConfig["pin_hash"].(string)
+	return pinHash != "" && grant.PINFingerprint == m.auth.PINFingerprint(pinHash)
 }
 
 func routeEmailAllowed(email string, config domain.JSONObject) bool {
@@ -129,9 +135,15 @@ func (m *Manager) authenticateProxyRequest(r *http.Request) (*domain.User, []uin
 	return user, groupIDs, http.StatusOK, true
 }
 
-func (m *Manager) redirectToRouteLogin(w http.ResponseWriter, r *http.Request, route Route) {
+// askToSignIn sends people to the sign-in page. Scripts and apps cannot use one,
+// they get the status instead.
+func (m *Manager) askToSignIn(w http.ResponseWriter, r *http.Request, route Route, status int) {
+	if !wantsHTML(r) {
+		writeProxyError(w, status, statusCode(status), statusMessage(status))
+		return
+	}
 	if !domain.LoginAllowedOnHost(route.Service, normalizeHost(r.Host)) {
-		refuse(w, r, http.StatusForbidden, "login_not_enabled", "login is not enabled for this subdomain", visitorPage{Title: "No sign-in at this address"})
+		writeVisitorPage(w, http.StatusForbidden, visitorPage{Title: "No sign-in at this address"})
 		return
 	}
 	location := m.auth.BuildRouteLoginURL(r.Context(), route.ServiceID, m.requestURL(r))
@@ -330,7 +342,8 @@ func cloneJSONObject(value domain.JSONObject) domain.JSONObject {
 	return out
 }
 
-func isAllowedByRestrictedPolicy(user *domain.User, groupIDs []uint, policy domain.AccessPolicy) bool {
+// AllowedByRestrictedPolicy refuses everybody while no role and no group is chosen.
+func AllowedByRestrictedPolicy(user *domain.User, groupIDs []uint, policy domain.AccessPolicy) bool {
 	if user == nil {
 		return false
 	}
