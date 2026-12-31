@@ -112,6 +112,10 @@ func TestLabelsDoNothingUntilAnAdminAllowsThem(t *testing.T) {
 	if len(services) != 1 || services[0].AccessMode != domain.AccessModePublic || *services[0].NodeID != h.node.ID || services[0].Subdomain != "who" || services[0].LastDeployedAt == nil {
 		t.Fatalf("got %+v", services)
 	}
+	allowed := labelled("whoami", "172.17.0.2", "host", "who.example.com", "access", "public")
+	if !h.report(allowed) || h.report(allowed) {
+		t.Fatal("the node has to hear about its new target once")
+	}
 	h.allow(false)
 	if services := h.all(); services[0].Enabled {
 		t.Fatal("still published after the permission was taken back")
@@ -337,7 +341,7 @@ func TestAnUnreadableSocketDoesNotPauseAnything(t *testing.T) {
 	h.allow(true)
 	h.report(labelled("whoami", "172.17.0.2", "host", "who.example.com"))
 	h.goneSince(time.Hour)
-	if _, err := h.takeContainers(t.Context(), h.node.ID, domain.ContainerReport{Error: "docker is not reachable"}, true); err != nil {
+	if err := h.takeContainers(t.Context(), h.node.ID, domain.ContainerReport{Error: "docker is not reachable"}, true); err != nil {
 		t.Fatal(err)
 	}
 	if !h.all()[0].Enabled || h.list().Servers[0].Error == "" {

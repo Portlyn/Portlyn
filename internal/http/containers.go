@@ -30,6 +30,9 @@ type containerBook struct {
 
 	mu      sync.Mutex
 	servers map[uint]containerServer
+	// outdated are nodes that do not know their latest targets yet. Their next
+	// report tells them, which is sooner than they would ask.
+	outdated map[uint]bool
 }
 
 type containerServer struct {
@@ -40,7 +43,7 @@ type containerServer struct {
 }
 
 func newContainerBook(containers *store.ContainerStore) *containerBook {
-	return &containerBook{store: containers, owner: fmt.Sprintf("hub-%d", time.Now().UnixNano()), servers: map[uint]containerServer{}}
+	return &containerBook{store: containers, owner: fmt.Sprintf("hub-%d", time.Now().UnixNano()), servers: map[uint]containerServer{}, outdated: map[uint]bool{}}
 }
 
 func (b *containerBook) get(nodeID uint) (containerServer, bool) {
@@ -56,13 +59,27 @@ func (b *containerBook) put(nodeID uint, server containerServer) {
 	b.servers[nodeID] = server
 }
 
+func (b *containerBook) setOutdated(nodeID uint) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.outdated[nodeID] = true
+}
+
+func (b *containerBook) takeOutdated(nodeID uint) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	outdated := b.outdated[nodeID]
+	delete(b.outdated, nodeID)
+	return outdated
+}
+
 // StartContainers watches the containers on the machine of the hub. With
 // several hubs only one of them applies labels.
 func (s *Server) StartContainers(ctx context.Context) {
 	go dockerscan.Watch(ctx, func(report domain.ContainerReport) bool {
 		leads, err := s.leadsContainers(ctx)
 		if err == nil {
-			_, err = s.takeContainers(ctx, 0, report, leads)
+			err = s.takeContainers(ctx, 0, report, leads)
 		}
 		if err != nil && ctx.Err() == nil {
 			s.logger.Warn("containers of this server could not be processed", "error", err)
@@ -78,30 +95,33 @@ func (s *Server) leadsContainers(ctx context.Context) (bool, error) {
 	return s.monitoring.Lead(ctx, containerLeaseName, s.containers.owner, containerLease)
 }
 
-func (s *Server) takeContainers(ctx context.Context, nodeID uint, report domain.ContainerReport, apply bool) (bool, error) {
+func (s *Server) takeContainers(ctx context.Context, nodeID uint, report domain.ContainerReport, apply bool) error {
 	server, _ := s.containers.get(nodeID)
 	server.reportedAt, server.failure = time.Now().UTC(), report.Error
 	if report.Error != "" {
 		s.containers.put(nodeID, server)
-		return false, nil
+		return nil
 	}
 	server.containers = slices.DeleteFunc(report.Containers, func(item domain.Container) bool {
 		return s.validate.Struct(item) != nil || slices.ContainsFunc(item.Ports, func(port domain.ContainerPort) bool { return !validContainerHost(port.Host) })
 	})
 	s.containers.put(nodeID, server)
 	if !apply {
-		return false, nil
+		return nil
 	}
 	return s.applyContainers(ctx, nodeID, server)
 }
 
-func (s *Server) applyContainers(ctx context.Context, nodeID uint, server containerServer) (bool, error) {
+func (s *Server) applyContainers(ctx context.Context, nodeID uint, server containerServer) error {
 	problems, changed, err := s.syncContainers(ctx, nodeID, server.containers)
 	if err == nil {
 		server.problems = problems
 		s.containers.put(nodeID, server)
 	}
-	return changed, err
+	if changed {
+		s.containers.setOutdated(nodeID)
+	}
+	return err
 }
 
 func (s *Server) handleReportContainers(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -126,12 +146,11 @@ func (s *Server) handleReportContainers(w stdhttp.ResponseWriter, r *stdhttp.Req
 	if !s.decodeAndValidate(w, r, &report) {
 		return
 	}
-	changed, err := s.takeContainers(r.Context(), node.ID, report, true)
-	if err != nil {
+	if err := s.takeContainers(r.Context(), node.ID, report, true); err != nil {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, stdhttp.StatusOK, map[string]any{"targets_changed": changed})
+	writeJSON(w, stdhttp.StatusOK, map[string]any{"targets_changed": s.containers.takeOutdated(node.ID)})
 }
 
 type containerResponse struct {
@@ -295,7 +314,7 @@ func (s *Server) handleAllowContainerLabels(w stdhttp.ResponseWriter, r *stdhttp
 		apply = leads
 	}
 	if apply {
-		if _, err := s.applyContainers(r.Context(), nodeID, server); err != nil {
+		if err := s.applyContainers(r.Context(), nodeID, server); err != nil {
 			s.internalError(w, err)
 			return
 		}
@@ -325,6 +344,7 @@ func (s *Server) linkContainer(ctx context.Context, item *domain.Service, req *s
 	if req == nil {
 		return nil
 	}
+	s.containers.setOutdated(nodeIDOf(item))
 	return s.containers.store.SetLink(ctx, &domain.ServiceContainer{
 		ServiceID: item.ID, NodeID: nodeIDOf(item), Name: req.Name, Port: req.Port, TargetURL: item.TargetURL, SeenAt: time.Now().UTC(),
 	})
