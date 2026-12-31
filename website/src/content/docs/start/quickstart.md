@@ -1,8 +1,6 @@
 ---
 title: Quickstart
 description: Run Portlyn with one command, no domain and no TLS.
-sidebar:
-  order: 1
 ---
 
 With Docker:

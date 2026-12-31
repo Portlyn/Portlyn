@@ -1,8 +1,6 @@
 ---
 title: DNS providers
 description: Connect the provider of your domain for wildcard certificates and records.
-sidebar:
-  order: 3
 ---
 
 A DNS provider lets Portlyn prove that a domain is yours without any inbound port, which is the whole point for anything behind NAT. Portlyn then gets one certificate for the domain and its wildcard, and can create the records that lead to your server.
@@ -42,7 +40,7 @@ The hub finds its public address on its network interfaces, by the address of th
 
 For a hands-off install, set the provider in the environment. It's only created if none exists yet. After that the database wins:
 
-```env
+```ini
 ACME_DNS_PROVIDER=cloudflare
 ACME_DNS_CLOUDFLARE_API_TOKEN=...
 ```

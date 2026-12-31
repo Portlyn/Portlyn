@@ -1,8 +1,6 @@
 ---
 title: Coming from Pangolin
 description: How Pangolin's concepts map onto Portlyn, and the steps to move a setup across.
-sidebar:
-  order: 6
 ---
 
 Pangolin and Portlyn solve the same problem in a similar way: a hub on a VPS, an agent on a box behind NAT, a login in front of your services. If you're already running Pangolin, the mental model carries over almost directly. Services, sites and rules can be imported from a blueprint.
@@ -16,16 +14,40 @@ Pangolin and Portlyn solve the same problem in a similar way: a hub on a VPS, an
 | Resource | Service (a host, a target URL, an access policy) |
 | Resource domain / subdomain | Service **Subdomain** and **Domain** |
 | Resource target | [Target](/guides/targets/) of the service: **Host** and **Port**, with **Runs on** set to the node |
-| Maintenance page, custom headers, redirects | [Per service](/guides/service-settings/), without a licence |
+| Maintenance page, custom headers, redirects | [Settings of the service](/guides/service-settings/) |
 | Docker labels (`pangolin.*`) | [`portlyn.*` labels](/guides/docker/) |
 | Password / PIN on a resource | **Who gets in**: people who know a PIN |
-| Client certificates on a resource | [Device certificates](/guides/device-certificates/), made in the dashboard |
+| Client certificates on a resource | [Device certificates](/guides/device-certificates/), from your own authority or made in the dashboard |
 | Email whitelist | **Who gets in**: people with a code by email, limited to addresses or a domain |
 | Shareable link | [**Share**](/guides/share-a-service/) on the page of the service |
 | Resource sessions | **Who is in** on the page of the service |
 | Access token, header auth | [Keys for apps](/guides/apps-and-keys/) on the service |
+| SSH and VNC resources | [SSH and VNC in the browser](/guides/ssh-and-vnc/) |
+| TCP and UDP resources | [Ports](/guides/game-servers/) |
+| Client with private resources | [Phones and laptops](/guides/devices/) with the WireGuard app |
 | SSO / IdP | [Single sign-on](/guides/single-sign-on/) plus Portlyn users |
 | Gerbil + Traefik internals | Built in. Nothing to move. |
+
+## Differences
+
+As of 2026-12-30, from the [documentation of Pangolin](https://docs.pangolin.net) 1.29 and Portlyn 1.8.
+
+| | Pangolin | Portlyn |
+| --- | --- | --- |
+| Licence | AGPL-3, parts under a commercial licence. The Enterprise Edition needs a key, free below 100,000 USD of yearly revenue and up to 25 users and 25 sites | MIT, one edition with everything |
+| Hosted offer | Pangolin Cloud | None, you host it yourself |
+| Runs as | Pangolin with Gerbil and Traefik | One binary or one container |
+| Tenants | Several organizations | One |
+| Remote desktop (RDP) in the browser | Yes | No |
+| Clients | Own apps for Windows, macOS, Linux, iOS and Android, with direct connections where NAT allows it | The official WireGuard app, always through the hub |
+| Several hubs | Clustering in the Enterprise Edition | Shared PostgreSQL and Redis, [without automated failover tests](/operations/ha-deployment/) |
+| Kubernetes, gateway for AI models, DNS filter | Yes | No |
+| Maintenance page, alerts, list of who is in | Enterprise Edition or cloud | Yes |
+| Country rules | You download the database and keep it current | The database [loads and updates itself](/guides/countries/) |
+| Raw ports | Without access rules | [Networks, countries, CrowdSec and join links](/guides/game-servers/) |
+| Client certificates | You bring your own authority | Own authority, or made by the hub |
+
+Take Pangolin if you need organizations, RDP, apps of its own for every device or paid support.
 
 ## What doesn't transfer
 

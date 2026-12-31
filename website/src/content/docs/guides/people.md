@@ -1,8 +1,6 @@
 ---
 title: People and access
 description: Invite somebody, choose what they can open, and answer requests for access.
-sidebar:
-  order: 3
 ---
 
 ## Invite somebody

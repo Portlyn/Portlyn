@@ -1,8 +1,6 @@
 ---
 title: Setup as a file
 description: Export the setup, keep it in Git and apply it to a hub.
-sidebar:
-  order: 8
 ---
 
 The whole setup fits into a YAML file: settings, nodes, users, groups, sign-in providers, DNS providers, domains, service groups, services and ports. Phones and laptops stay out, their keys only exist on the device. So do invitations and requests for access.

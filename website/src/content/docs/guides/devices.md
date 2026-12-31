@@ -1,8 +1,6 @@
 ---
 title: Phones and laptops
 description: Open services without signing in while a device is connected through WireGuard.
-sidebar:
-  order: 6
 ---
 
 A device connects with the official WireGuard app. Add it under Network, Devices, then scan the QR code or download the config. The config is shown once.

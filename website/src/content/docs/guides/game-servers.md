@@ -1,8 +1,6 @@
 ---
 title: Game servers and other ports
 description: Forward raw TCP and UDP ports to a machine behind NAT.
-sidebar:
-  order: 4
 ---
 
 Services in Portlyn speak HTTP. Everything else, like game servers, SSH or a database, goes through **Ports**. The hub listens on a public port and passes the traffic to a target, either through a node or directly.

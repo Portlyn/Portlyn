@@ -1,8 +1,6 @@
 ---
 title: Device certificates
 description: Let phones and computers in with a client certificate, next to the sign-in or without one.
-sidebar:
-  order: 6
 ---
 
 A device certificate (client certificate, mTLS) is a file that is installed on a phone or computer. The browser or app shows it while it connects. That also works for apps that cannot open a sign-in page, for example Home Assistant and Immich.

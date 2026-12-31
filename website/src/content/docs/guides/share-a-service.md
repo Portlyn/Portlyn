@@ -1,8 +1,6 @@
 ---
 title: Share a service
 description: Links for people without an account, and who is in a service right now.
-sidebar:
-  order: 2
 ---
 
 Open a service and click **Share**. Choose a name, when the link ends and how many people it is for. You get the address, a QR code and, on phones, the share menu.

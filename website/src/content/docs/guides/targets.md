@@ -1,8 +1,6 @@
 ---
 title: Several targets and sleeping machines
 description: Let another machine take over when one fails, and wake machines that are asleep.
-sidebar:
-  order: 5
 ---
 
 ## Several targets
