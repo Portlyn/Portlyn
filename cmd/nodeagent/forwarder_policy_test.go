@@ -61,7 +61,9 @@ func TestForwarderOnlyRelaysConnectionsFromHub(t *testing.T) {
 	f := newForwarder(&fakeClient{}, peers)
 	ln := newQueueListener()
 	defer ln.Close()
-	go f.accept(&activeListener{listener: ln, localAddr: backend.Addr().String()})
+	active, target := &activeListener{listener: ln}, backend.Addr().String()
+	active.localAddr.Store(&target)
+	go f.accept(active)
 
 	rogueLocal, rogueRemote := net.Pipe()
 	defer rogueLocal.Close()

@@ -58,7 +58,7 @@ func TestForwarderReconcileAddsAndRemoves(t *testing.T) {
 	}
 }
 
-func TestForwarderReconcileReopensOnLocalAddrChange(t *testing.T) {
+func TestForwarderReconcileKeepsTheTunnelPortWhenTheLocalAddrChanges(t *testing.T) {
 	client := &fakeClient{}
 	f := newForwarder(client, &peerPolicy{})
 
@@ -66,11 +66,11 @@ func TestForwarderReconcileReopensOnLocalAddrChange(t *testing.T) {
 	first := f.listeners[3000].listener.(*fakeListener)
 
 	f.reconcile([]targetSpec{{ListenPort: 3000, LocalAddr: "127.0.0.1:4000"}})
-	if !first.closed {
-		t.Fatal("expected old listener to be closed when local addr changes")
+	if first.closed || len(client.opened) != 1 {
+		t.Fatal("a tunnel port that was just closed cannot be opened again right away")
 	}
-	if f.listeners[3000].localAddr != "127.0.0.1:4000" {
-		t.Fatalf("expected updated local addr, got %s", f.listeners[3000].localAddr)
+	if got := *f.listeners[3000].localAddr.Load(); got != "127.0.0.1:4000" {
+		t.Fatalf("expected updated local addr, got %s", got)
 	}
 }
 
