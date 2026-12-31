@@ -7,7 +7,7 @@ sidebar:
 
 ## Named networks
 
-**Access**, **Networks** gives addresses a name, such as Home or Office. A name can be chosen wherever a service, a port, a service group or a rule takes addresses. There are three kinds:
+**Access**, **Networks** gives addresses a name, such as Home or Office. A name can be chosen wherever a service, a port, a service group, a rule or a maintenance page takes addresses. There are three kinds:
 
 - **Addresses**: a list of IP addresses and ranges.
 - **Public address of a node**: follows the node when its provider hands out a new address. The hub takes the address from the tunnel and from the heartbeat, for IPv6 it takes the whole `/64`. It forgets an address 15 minutes after the node was last seen with it.
@@ -42,6 +42,7 @@ A service group holds who gets in and the rules. Services that take their access
 - Public services ask to sign in.
 - Shared links, [keys](/guides/apps-and-keys/), PINs, codes by email and rules that let visitors in without an account stop working. New links cannot be made, but links, keys and visits can still be ended.
 - A [device certificate](/guides/device-certificates/) no longer replaces the sign-in. Where it is needed, it is needed next to the sign-in.
+- Open [SSH and VNC](/guides/ssh-and-vnc/) sessions end. People with an account can connect again.
 - Raw ports close and open connections end. A join link of a [game server](/guides/game-servers/) only works when one of its ports stays open.
 
 Services and ports with **Stays open during a lockdown** are left alone. Every hub follows within a few seconds. The dashboard shows a banner until the lockdown ends, and the audit log has both changes.

@@ -13,7 +13,7 @@ Open the address of the service, sign in to Portlyn, then sign in to the machine
 
 ## Who gets in
 
-These services always need an account. They cannot be public, use a PIN or an email code, or be shared by link, and rules that skip the sign-in are refused. Groups, single sign-on, networks, countries, hours and the other rules work as usual. The service needs a host name without a path.
+These services always need an account. They cannot be public, use a PIN or an email code, be shared by link or be opened with a [key](/guides/apps-and-keys/), and rules that skip the sign-in are refused. A [device certificate](/guides/device-certificates/) can be needed next to the sign-in, but does not replace it. Groups, single sign-on, networks, countries, hours and the other rules work as usual. The service needs a host name without a path.
 
 ## Signing in to the machine
 
@@ -37,7 +37,8 @@ If the machine later shows another key, all connections are refused, before a pa
 
 The page of the service lists the open sessions, and an admin can end them. A session also ends
 
-- within a few seconds when the account, its group, the session or a rule no longer allows it
+- within a few seconds when the account, its group, the session, a needed certificate or a rule no longer allows it
+- when a [lockdown](/guides/networks-and-rules/#lockdown) starts, unless the service stays open. People with an account can connect again.
 - after 30 minutes without input
 - when the hub restarts
 

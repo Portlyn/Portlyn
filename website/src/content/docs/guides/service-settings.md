@@ -9,7 +9,7 @@ sidebar:
 
 A paused service answers with a page that says so. Programs get status 503 with `Retry-After`.
 
-**Maintenance** in the menu of a service shows your own message and the expected end. It ends when you turn it off, not at the expected end. Networks listed there still get in, and the normal access rules apply to them. The page can also appear by itself while the target does not answer. There are no alerts for a service under maintenance.
+**Maintenance** in the menu of a service shows your own message and the expected end. It ends when you turn it off, not at the expected end. Addresses and [named networks](/guides/networks-and-rules/#named-networks) listed there still get in, and the normal access rules apply to them. Blocked visitors are refused before they see either page. The page can also appear by itself while the target does not answer. There are no alerts for a service under maintenance.
 
 The pages use the name, the logo and the colors of the sign-in page.
 
