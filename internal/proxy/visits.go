@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"sync"
@@ -19,7 +20,7 @@ const visitCheckInterval = 2 * time.Second
 
 // visitTracker knows the open requests of every visit.
 type visitTracker struct {
-	// accounts remembers visits with an account for as long as they need no update.
+	// accounts remembers visits that are not in a cookie for as long as they need no update.
 	accounts *ttlLRU[string, string]
 	mu       sync.Mutex
 	open     map[string]map[*http.Request]context.CancelFunc
@@ -124,7 +125,17 @@ func (m *Manager) followVisit(r *http.Request, route Route, user *domain.User, w
 			id = claims.VisitID
 		}
 	case access.WayAccount:
-		id = m.accountVisit(r, route, user)
+		if cookie, err := r.Cookie(auth.SessionCookieName); err == nil {
+			id = m.seen(route, cookie.Value, func() (string, error) {
+				return m.auth.SeeAccount(r.Context(), cookie.Value, normalizeHost(r.Host), route.ServiceID, user, m.visitor(r))
+			})
+		}
+	default:
+		if source := sourceOf(r, route, way); source.ID != 0 {
+			id = m.seen(route, visitKey(source, user), func() (string, error) {
+				return m.auth.SeeSource(r.Context(), source, route.ServiceID, user, m.visitor(r))
+			})
+		}
 	}
 	if id == "" {
 		return r, func() {}
@@ -132,16 +143,40 @@ func (m *Manager) followVisit(r *http.Request, route Route, user *domain.User, w
 	return m.visits.follow(id, r)
 }
 
-func (m *Manager) accountVisit(r *http.Request, route Route, user *domain.User) string {
-	cookie, err := r.Cookie(auth.SessionCookieName)
-	if err != nil {
-		return ""
+// sourceOf is empty for whoever needs nothing to get in.
+func sourceOf(r *http.Request, route Route, way string) auth.VisitSource {
+	switch way {
+	case access.WayDevice:
+		if device, _ := deviceOf(r); device != nil {
+			return auth.VisitSource{Method: domain.VisitMethodDevice, ID: device.ID, Name: device.Name}
+		}
+	case access.WayKey:
+		if route.OpenedByKey != nil {
+			return auth.VisitSource{Method: domain.VisitMethodKey, ID: route.OpenedByKey.ID, Name: route.OpenedByKey.Name}
+		}
+	case access.WayCertificate:
+		if item := knownClientCert(r); item != nil {
+			return auth.VisitSource{Method: domain.VisitMethodCertificate, ID: item.ID, Name: item.Name}
+		}
 	}
-	key := strconv.FormatUint(uint64(route.ServiceID), 10) + " " + cookie.Value
+	return auth.VisitSource{}
+}
+
+func visitKey(source auth.VisitSource, user *domain.User) string {
+	person := uint(0)
+	if user != nil {
+		person = user.ID
+	}
+	return fmt.Sprintf("%s %d %d", source.Method, source.ID, person)
+}
+
+// seen writes a visit now and then only, not for every request.
+func (m *Manager) seen(route Route, who string, write func() (string, error)) string {
+	key := strconv.FormatUint(uint64(route.ServiceID), 10) + " " + who
 	if id, known := m.visits.accounts.Get(key); known {
 		return id
 	}
-	id, err := m.auth.SeeAccount(r.Context(), cookie.Value, normalizeHost(r.Host), route.ServiceID, user, m.visitor(r))
+	id, err := write()
 	if err != nil {
 		if m.logger != nil {
 			m.logger.Warn("a visit could not be stored", "service_id", route.ServiceID, "error", err)

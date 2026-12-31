@@ -735,7 +735,9 @@ components:
       properties:
         id: { type: string }
         service_id: { type: integer }
-        method: { type: string, enum: [account, pin, email_code, link] }
+        method: { type: string, enum: [account, pin, email_code, link, device, key, certificate] }
+        source_id: { type: integer, nullable: true, description: 'The device, key or certificate that lets the visitor in' }
+        source_name: { type: string }
         link_id: { type: integer, nullable: true }
         user_id: { type: integer, nullable: true }
         email: { type: string }
@@ -2230,6 +2232,7 @@ paths:
       responses:
         "204": { description: Ended }
         "404": { description: Not found or already over }
+        "409": { description: 'The visitor came with a device, a key or a certificate and would be let in again. Block or revoke that instead.' }
 
   /services/{id}/uptime:
     get:
