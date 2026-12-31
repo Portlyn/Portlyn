@@ -43,6 +43,7 @@ export function UserServices({ user }: { user: User }) {
               key: "direct",
               label: "Direct access",
               width: "110px",
+              align: "end",
               render: (service) =>
                 service.can_be_direct || service.direct ? (
                   <Switch
