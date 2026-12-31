@@ -61,8 +61,8 @@ func runExport(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer done()
 	data, err := hub.export(ctx)
+	done()
 	if err != nil {
 		return err
 	}
@@ -92,8 +92,8 @@ func runApply(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer done()
 	result, err := hub.apply(ctx, file, apihttp.SetupOptions{DryRun: *dryRun, Prune: *prune})
+	done()
 	if err != nil {
 		return fmt.Errorf("nothing was changed\n  %s", strings.ReplaceAll(err.Error(), "\n", "\n  "))
 	}
@@ -125,13 +125,17 @@ func printSetupResult(w io.Writer, result *apihttp.SetupResult, dryRun bool) {
 	for _, note := range result.Notes {
 		fmt.Fprintln(w, "note:", note)
 	}
+	count := "1 change"
+	if len(result.Changes) != 1 {
+		count = fmt.Sprintf("%d changes", len(result.Changes))
+	}
 	switch {
 	case len(result.Changes) == 0:
 		fmt.Fprintln(w, "nothing to change")
 	case dryRun:
-		fmt.Fprintf(w, "%d changes, none applied\n", len(result.Changes))
+		fmt.Fprintln(w, count+", not applied")
 	default:
-		fmt.Fprintf(w, "%d changes applied\n", len(result.Changes))
+		fmt.Fprintln(w, count+" applied")
 	}
 }
 
