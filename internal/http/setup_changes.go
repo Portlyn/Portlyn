@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -153,8 +154,20 @@ func valueText(value any) string {
 		return strconv.FormatFloat(typed, 'f', -1, 64)
 	case []any:
 		parts := make([]string, 0, len(typed))
+		separator := ", "
 		for _, item := range typed {
+			if _, isMap := item.(map[string]any); isMap {
+				separator = "; "
+			}
 			parts = append(parts, valueText(item))
+		}
+		return strings.Join(parts, separator)
+	case map[string]any:
+		var parts []string
+		for _, name := range slices.Sorted(maps.Keys(typed)) {
+			if !isEmptyValue(typed[name]) {
+				parts = append(parts, name+" "+valueText(typed[name]))
+			}
 		}
 		return strings.Join(parts, ", ")
 	}

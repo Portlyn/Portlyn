@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -79,6 +80,14 @@ func differing(fields, defaults map[string]any, prefix string) map[string]any {
 		}
 		if isMap {
 			value = differing(inner, nil, prefix)
+		} else if list, isList := value.([]any); isList {
+			list = slices.Clone(list)
+			for i := range list {
+				if item, isMap := list[i].(map[string]any); isMap {
+					list[i] = differing(item, nil, prefix)
+				}
+			}
+			value = list
 		}
 		out[name] = value
 	}

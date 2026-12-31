@@ -106,6 +106,17 @@ func (r *setupRun) applyEntry(kind *setupKind, entry setup.Entry) error {
 	if err != nil {
 		return err
 	}
+	identity := setupAddress(kind.section, wanted)
+	if identity == "" {
+		identity = nameKey(kind.section, name)
+		if id, known := r.ids[kind.section][identity]; known && id == 0 {
+			return &missingNameError{word: kind.word, name: name, twice: true}
+		}
+	}
+	identity = kind.section + "/" + identity
+	if r.listed[identity] {
+		return errors.New("is in the file twice")
+	}
 	current := r.find(kind, wanted)
 	var have map[string]any
 	if current != nil {
@@ -141,7 +152,11 @@ func (r *setupRun) applyEntry(kind *setupKind, entry setup.Entry) error {
 		body["access_method"] = textOf(wanted["access_method"])
 		body["access_method_config"] = openSecrets(wanted["access_method_config"])
 	}
-	return r.send(kind, name, current, wanted, body)
+	if err := r.send(kind, name, current, wanted, body); err != nil {
+		return err
+	}
+	r.listed[identity] = true
+	return nil
 }
 
 func (r *setupRun) send(kind *setupKind, name string, current *setupItem, wanted, body map[string]any) error {

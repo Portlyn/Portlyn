@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	stdhttp "net/http"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -84,7 +85,7 @@ func (s *Server) ApplySetup(ctx context.Context, file *setup.File, opts SetupOpt
 	s.setup.applying.Lock()
 	defer s.setup.applying.Unlock()
 
-	lookUpTargets(file)
+	lookUpTargets(ctx, file)
 	var run *setupRun
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
@@ -115,6 +116,7 @@ type setupRun struct {
 
 	ids      map[string]map[string]uint
 	seen     map[string]map[uint]bool
+	listed   map[string]bool
 	secrets  map[string][]string
 	live     []setupReplay
 	problems []string
@@ -138,7 +140,7 @@ func (s *Server) newSetupRun(ctx context.Context, tx *gorm.DB, file *setup.File,
 	inside.geoip = s.geoip
 	run := &setupRun{
 		ctx: ctx, s: inside, file: file, opts: opts, marks: marks,
-		ids: map[string]map[string]uint{}, seen: map[string]map[uint]bool{}, secrets: map[string][]string{},
+		ids: map[string]map[string]uint{}, seen: map[string]map[uint]bool{}, listed: map[string]bool{}, secrets: map[string][]string{},
 		result: SetupResult{Changes: []SetupChange{}, Notes: []string{}},
 	}
 	if run.before, err = inside.readSetup(ctx); err != nil {
@@ -178,6 +180,10 @@ func (r *setupRun) do() error {
 	r.applySettings()
 	for i := range setupKinds {
 		if err := r.applySection(&setupKinds[i]); err != nil {
+			// A known problem can be the reason for the internal error.
+			if len(r.problems) > 0 {
+				break
+			}
 			return err
 		}
 	}
@@ -261,7 +267,14 @@ func (r *setupRun) call(handler func(*Server) stdhttp.HandlerFunc, method string
 	return r.s.callHandler(r.ctx, handler(r.s), method, ids, body)
 }
 
-func (s *Server) callHandler(ctx context.Context, handler stdhttp.HandlerFunc, method string, ids map[string]uint, body any) (map[string]any, error) {
+func (s *Server) callHandler(ctx context.Context, handler stdhttp.HandlerFunc, method string, ids map[string]uint, body any) (_ map[string]any, err error) {
+	// Nothing else would keep a panic from ending the hub when it follows a file.
+	defer func() {
+		if reason := recover(); reason != nil {
+			s.logger.Error("setup: a request panicked", "error", reason, "stack", string(debug.Stack()))
+			err = errInternalSetup
+		}
+	}()
 	route := chi.NewRouteContext()
 	for name, id := range ids {
 		route.URLParams.Add(name, fmt.Sprint(id))
@@ -277,7 +290,7 @@ func (s *Server) callHandler(ctx context.Context, handler stdhttp.HandlerFunc, m
 
 // lookUpTargets asks for the addresses of all targets at once beforehand. The
 // transaction would otherwise keep the database waiting for the name server.
-func lookUpTargets(file *setup.File) {
+func lookUpTargets(ctx context.Context, file *setup.File) {
 	limit := make(chan struct{}, 16)
 	var wg sync.WaitGroup
 	for _, entry := range file.Entries[setup.Services] {
@@ -285,7 +298,9 @@ func lookUpTargets(file *setup.File) {
 		wg.Go(func() {
 			limit <- struct{}{}
 			defer func() { <-limit }()
-			_ = validateServiceTargetURL(target)
+			if ctx.Err() == nil {
+				_ = validateServiceTargetURL(target)
+			}
 		})
 	}
 	wg.Wait()

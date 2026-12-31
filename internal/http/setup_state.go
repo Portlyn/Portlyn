@@ -258,7 +258,7 @@ func sameValue(a, b any) bool {
 			return true
 		}
 		text, isText := b.(string)
-		return !isText || text == "" || secret.same(text)
+		return b == nil || (isText && (text == "" || secret.same(text)))
 	}
 	if _, ok := b.(storedSecret); ok {
 		return sameValue(b, a)
@@ -277,6 +277,11 @@ func sameValue(a, b any) bool {
 			}
 		}
 		return true
+	}
+	list, listOK := a.([]any)
+	other, otherOK := b.([]any)
+	if listOK && otherOK {
+		return slices.EqualFunc(list, other, sameValue)
 	}
 	return (isEmptyValue(a) && isEmptyValue(b)) || reflect.DeepEqual(a, b)
 }
