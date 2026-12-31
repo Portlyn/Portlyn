@@ -173,6 +173,13 @@ func TestCodeRequestsDoNotRevealAccounts(t *testing.T) {
 		return rec.Code, keys
 	}
 
+	offered := func() bool {
+		return strings.Contains(callAPI(t, server, http.MethodGet, "/api/v1/auth/config", "", "").Body.String(), `"otp_enabled":true`)
+	}
+	if offered() {
+		t.Error("codes are offered without a mail server")
+	}
+
 	addresses := []string{"lena@example.com", "off@example.com", "nobody@example.com"}
 	for _, email := range addresses {
 		if code, _ := request(email); code != http.StatusConflict {
@@ -187,6 +194,9 @@ func TestCodeRequestsDoNotRevealAccounts(t *testing.T) {
 	settings.SMTPEnabled, settings.SMTPHost, settings.SMTPPort, settings.SMTPFromEmail = true, "127.0.0.1", listener.Addr().(*net.TCPAddr).Port, "hub@example.com"
 	if err := server.appSettings.Upsert(ctx, settings); err != nil {
 		t.Fatal(err)
+	}
+	if !offered() {
+		t.Error("codes are not offered although there is a mail server")
 	}
 	// More often than the limit allows, so the limited answer is covered too.
 	for range 12 {

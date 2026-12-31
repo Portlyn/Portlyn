@@ -68,7 +68,7 @@ Valid until %s UTC.
 
 %s
 
-— Sent by Portlyn
+Sent by Portlyn
 `, title, intro, code, expiresAt.UTC().Format("2006-01-02 15:04:05"), outro)
 }
 
@@ -77,7 +77,7 @@ func testEmailText() string {
 
 This is a test email sent from Portlyn. SMTP delivery is working.
 
-— Sent by Portlyn
+Sent by Portlyn
 `
 }
 
