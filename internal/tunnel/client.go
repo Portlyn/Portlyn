@@ -43,6 +43,7 @@ type Client struct {
 	proxy    *SubnetProxy
 	tunnelIP netip.Addr
 	started  bool
+	silence  time.Duration
 }
 
 func NewClient(opts ClientOptions) *Client {
@@ -55,7 +56,7 @@ func NewClient(opts ClientOptions) *Client {
 	if opts.LogLevel == 0 {
 		opts.LogLevel = device.LogLevelError
 	}
-	return &Client{options: opts, tunnelIP: opts.TunnelIP}
+	return &Client{options: opts, tunnelIP: opts.TunnelIP, silence: 30 * time.Second}
 }
 
 func (c *Client) Started() bool {
@@ -147,11 +148,46 @@ func (c *Client) Start(ctx context.Context) error {
 	c.proxy = proxy
 	c.started = true
 
+	go c.watchHub(ctx, dev, pubHex)
 	go func() {
 		<-ctx.Done()
 		c.Stop()
 	}()
 	return nil
+}
+
+// watchHub looks for the hub again when it falls silent. The hub sends a
+// keepalive every 25 seconds, so silence means that it restarted or moved.
+func (c *Client) watchHub(ctx context.Context, dev *device.Device, hubKeyHex string) {
+	var hubKey device.NoisePublicKey
+	if err := hubKey.FromHex(hubKeyHex); err != nil {
+		return
+	}
+	ticker := time.NewTicker(c.silence / 6)
+	defer ticker.Stop()
+	received, heard := int64(0), time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-dev.Wait():
+			return
+		case <-ticker.C:
+		}
+		if rx, _ := c.Stats(); rx != received {
+			received, heard = rx, time.Now()
+			continue
+		}
+		if time.Since(heard) < c.silence {
+			continue
+		}
+		if endpoint, err := resolveEndpoint(c.options.ServerEndpoint); err == nil {
+			_ = dev.IpcSet(fmt.Sprintf("public_key=%s\nupdate_only=true\nendpoint=%s\n", hubKeyHex, endpoint))
+		}
+		if hub := dev.LookupPeer(hubKey); hub != nil {
+			_ = hub.SendHandshakeInitiation(false)
+		}
+	}
 }
 
 func (c *Client) SetSubnets(subnets []netip.Prefix) {
