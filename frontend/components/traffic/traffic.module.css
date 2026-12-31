@@ -226,7 +226,16 @@ a.tile:hover span {
     padding-block: 10px;
   }
 
+  .item > div {
+    flex-basis: calc(100% - 43px);
+  }
+
   .item > button {
     margin-inline-start: 43px;
+  }
+
+  .axis > :nth-child(2) {
+    order: 1;
+    flex-basis: 100%;
   }
 }
