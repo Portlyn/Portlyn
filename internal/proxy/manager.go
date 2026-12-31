@@ -193,6 +193,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		ResponseHeaderTimeout: responseTimeout,
 		ForceAttemptHTTP2:     true,
 	}
+	noticeSilence(transport, silentTarget)
 	if options.LocalCacheTTL <= 0 {
 		options.LocalCacheTTL = 5 * time.Second
 	}
@@ -212,6 +213,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 			ExpectContinueTimeout: 1 * time.Second,
 			ResponseHeaderTimeout: responseTimeout,
 		}
+		noticeSilence(tunnelTransport, silentTarget)
 	}
 
 	manager := &Manager{
