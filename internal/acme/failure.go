@@ -61,7 +61,21 @@ func retryDelay(failures int) time.Duration {
 	return delay
 }
 
+// nameError tells which name of a certificate an attempt failed for.
+type nameError struct {
+	name string
+	err  error
+}
+
+func (e *nameError) Error() string { return e.name + ": " + e.err.Error() }
+func (e *nameError) Unwrap() error { return e.err }
+
 func classify(err error, item *domain.Certificate) *Failure {
+	name := firstCertificateName(item)
+	var failed *nameError
+	if errors.As(err, &failed) {
+		name = failed.name
+	}
 	var known *Failure
 	if errors.As(err, &known) {
 		return known
@@ -75,24 +89,35 @@ func classify(err error, item *domain.Certificate) *Failure {
 	}
 	var problem acmeproblem.Problem
 	if errors.As(err, &problem) {
-		return classifyProblem(problem, item)
+		return classifyProblem(problem, item, name)
 	}
 	var network net.Error
 	switch {
 	case strings.Contains(err.Error(), "propagat"):
 		return &Failure{Code: domain.CertificateFailureNotPropagated, Message: "The record was created at the DNS provider, but the name servers did not show it in time"}
 	case strings.Contains(err.Error(), "could not determine zone"):
-		return &Failure{Code: domain.CertificateFailureNoRecord, Message: "No name server is responsible for " + firstCertificateName(item) + ". Is the domain registered?"}
+		return &Failure{Code: domain.CertificateFailureNoRecord, Message: "No name server is responsible for " + name + ". Is the domain registered?"}
 	case errors.Is(err, context.DeadlineExceeded):
 		return &Failure{Code: domain.CertificateFailureOther, Message: "It took too long"}
 	case errors.As(err, &network):
 		return &Failure{Code: domain.CertificateFailureIssuerDown, Message: "The certificate authority cannot be reached: " + network.Error()}
 	default:
-		return &Failure{Code: domain.CertificateFailureOther, Message: err.Error()}
+		return &Failure{Code: domain.CertificateFailureOther, Message: cause(err).Error()}
 	}
 }
 
-func classifyProblem(problem acmeproblem.Problem, item *domain.Certificate) *Failure {
+// cause leaves out what the libraries put in front, the log has all of it.
+func cause(err error) error {
+	for {
+		inner := errors.Unwrap(err)
+		if inner == nil {
+			return err
+		}
+		err = inner
+	}
+}
+
+func classifyProblem(problem acmeproblem.Problem, item *domain.Certificate, name string) *Failure {
 	detail := problem.Detail
 	for _, sub := range problem.Subproblems {
 		detail += ". " + sub.Detail
@@ -113,15 +138,18 @@ func classifyProblem(problem acmeproblem.Problem, item *domain.Certificate) *Fai
 		failure.Code = domain.CertificateFailureIssuerDown
 	case acmeproblem.ProblemTypeConnection, acmeproblem.ProblemTypeTLS:
 		failure.Code = domain.CertificateFailureNotReachable
+		failure.Message = "Let's Encrypt got no answer for " + name + ". Port 80 has to be open in the firewall and forwarded by the router"
 	case acmeproblem.ProblemTypeUnauthorized, acmeproblem.ProblemTypeIncorrectResponse:
 		failure.Code = domain.CertificateFailureNotPropagated
 		if !overDNS {
 			failure.Code = domain.CertificateFailurePointsElsewhere
+			failure.Message = "Another server answered when Let's Encrypt asked for " + name
 		}
 	case acmeproblem.ProblemTypeDNS:
-		failure.Code = domain.CertificateFailureNoRecord
-		if overDNS {
-			failure.Code = domain.CertificateFailureNotPropagated
+		failure.Code = domain.CertificateFailureNotPropagated
+		if !overDNS {
+			failure.Code = domain.CertificateFailureNoRecord
+			failure.Message = "Let's Encrypt found no DNS record for " + name
 		}
 	}
 	return failure

@@ -93,6 +93,7 @@ const (
 	CertificateStepName  = "name"
 	CertificateStepReach = "reach"
 	CertificateStepOrder = "order"
+	CertificateStepWait  = "wait"
 )
 
 const (

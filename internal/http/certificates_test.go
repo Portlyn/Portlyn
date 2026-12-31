@@ -55,9 +55,10 @@ func (o *outsideNames) CheckAll(ctx context.Context, names []string) []dnscheck.
 	return out
 }
 
-func (o *outsideNames) Public(context.Context) ([]netip.Addr, bool) { return o.public, false }
-func (o *outsideNames) Reach(context.Context, dnscheck.Status) bool { return true }
-func (o *outsideNames) Forget(...string)                            {}
+func (o *outsideNames) Public(context.Context) ([]netip.Addr, bool)  { return o.public, false }
+func (o *outsideNames) Reach(context.Context, dnscheck.Status) bool  { return true }
+func (o *outsideNames) Forget(...string)                             {}
+func (o *outsideNames) NameServers(context.Context, string) []string { return nil }
 func (o *outsideNames) Zone(context.Context, string) (string, []string, error) {
 	return "example.com", o.servers, nil
 }

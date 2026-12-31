@@ -135,6 +135,20 @@ func TestProviderIsRecognizedByItsNameServers(t *testing.T) {
 	}
 }
 
+func TestAnswersAreReadable(t *testing.T) {
+	for text, want := range map[string]string{
+		`status 403: {"success":false,"errors":[{"code":9109,"message":"Invalid access token"}],"result":null}`:            "Invalid access token",
+		`Invalid http response status, {"status":"ERROR","message":"Invalid API key. (002)"} for endpoint /domain/listAll`: "Invalid API key. (002)",
+		`unexpected status code 401: {"detail":"Invalid token."}`:                                                          "Invalid token.",
+		`Unauthorized (401)`: "Unauthorized (401)",
+		`map{broken`:         "map{broken",
+	} {
+		if got := spoken(text); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 func TestCheckSignsInAndWrites(t *testing.T) {
 	ctx := context.Background()
 	zone := &fakeZone{}

@@ -149,6 +149,30 @@ func TestAddressesComeFromTheNameServersOfTheDomain(t *testing.T) {
 	}
 }
 
+func TestZoneIsReadFromEveryAnswer(t *testing.T) {
+	answer := new(dns.Msg)
+	answer.Rcode = dns.RcodeServerFailure
+	answer.Ns = []dns.RR{&dns.SOA{Hdr: dns.RR_Header{Name: "Example.com.", Rrtype: dns.TypeSOA}}}
+	if got := zoneIn(answer, "nope.example.com"); got != "example.com" {
+		t.Errorf("got %q", got)
+	}
+	// The alias www.example.org leads into the zone example.com.
+	if got := zoneIn(answer, "www.example.org"); got != "" {
+		t.Errorf("a foreign zone was taken: %q", got)
+	}
+}
+
+func TestNameServersThatAnswer(t *testing.T) {
+	resolver, _ := testResolver()
+	if got := resolver.NameServers(context.Background(), "photos.example.com"); !slices.Equal(got, []string{"192.0.2.53:53"}) {
+		t.Errorf("got %v", got)
+	}
+	resolver.query = func(context.Context, netip.Addr, string, uint16) (*dns.Msg, error) { return nil, errors.New("blocked") }
+	if got := resolver.NameServers(context.Background(), "photos.example.com"); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+}
+
 func TestSilenceIsNotAMissingRecord(t *testing.T) {
 	resolver, _ := testResolver()
 	resolver.system = &fakeSystem{down: true}

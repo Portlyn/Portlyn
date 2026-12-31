@@ -2,6 +2,7 @@ package dnsprovider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -173,7 +174,46 @@ func (c *Client) wrap(err error) error {
 	if errors.As(err, &known) {
 		return err
 	}
-	return &Error{Provider: c.Type.Label, Message: c.redact(err.Error()), Unreachable: unreachable(err)}
+	return &Error{Provider: c.Type.Label, Message: c.redact(spoken(err.Error())), Unreachable: unreachable(err)}
+}
+
+// spoken takes the sentence out of an answer in JSON.
+func spoken(text string) string {
+	start := strings.IndexAny(text, "{[")
+	if start < 0 {
+		return text
+	}
+	var answer any
+	if err := json.NewDecoder(strings.NewReader(text[start:])).Decode(&answer); err != nil {
+		return text
+	}
+	if found := message(answer); found != "" {
+		return found
+	}
+	return text
+}
+
+func message(answer any) string {
+	switch answer := answer.(type) {
+	case map[string]any:
+		for _, key := range []string{"message", "msg", "detail", "error"} {
+			if found, ok := answer[key].(string); ok && found != "" {
+				return found
+			}
+		}
+		for _, item := range answer {
+			if found := message(item); found != "" {
+				return found
+			}
+		}
+	case []any:
+		for _, item := range answer {
+			if found := message(item); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
 }
 
 func (c *Client) redact(text string) string {

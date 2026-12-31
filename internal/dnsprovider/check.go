@@ -113,7 +113,7 @@ func (c *Client) failure(err error, reason string) Result {
 			return Result{Status: domain.DNSTestUnreachable, Error: c.Type.Label + " cannot be reached", Zones: []string{}}
 		}
 	}
-	return Result{Status: domain.DNSTestFailed, Error: c.Type.Label + " " + reason + ". Its answer: " + message, Zones: []string{}}
+	return Result{Status: domain.DNSTestFailed, Error: c.Type.Label + " " + reason + ". It answered: " + message, Zones: []string{}}
 }
 
 // ZoneFor returns the zone that holds the records of a name.

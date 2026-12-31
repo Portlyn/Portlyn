@@ -5,10 +5,13 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/caddyserver/certmagic"
+	"github.com/libdns/libdns"
 
 	"portlyn/internal/dnsprovider"
 	"portlyn/internal/domain"
@@ -90,7 +93,7 @@ func (m *Manager) bringUpToDate(ctx context.Context, item *domain.Certificate, f
 		m.setStep(ctx, item, domain.CertificateStepOrder)
 		for _, name := range names {
 			if err := m.obtain(ctx, item, name, force); err != nil {
-				return nil, err
+				return nil, &nameError{name, err}
 			}
 		}
 	}
@@ -115,7 +118,7 @@ func (m *Manager) setStep(ctx context.Context, item *domain.Certificate, step st
 }
 
 func (m *Manager) obtainOverACME(ctx context.Context, item *domain.Certificate, name string, force bool) error {
-	magic, issuer, stop, err := m.configForCertificate(ctx, item)
+	magic, issuer, stop, err := m.configForCertificate(ctx, item, name)
 	if err != nil {
 		return err
 	}
@@ -138,6 +141,10 @@ func (m *Manager) newHTTPChallengeConfig() (*certmagic.Config, *certmagic.ACMEIs
 
 func (m *Manager) magicFor(template certmagic.ACMEIssuer) (*certmagic.Config, *certmagic.ACMEIssuer, func()) {
 	template.DisableTLSALPNChallenge = true
+	// The hub answers the challenge itself, behind a router often not on port 80.
+	if _, port, err := net.SplitHostPort(m.cfg.ProxyHTTPAddr); err == nil {
+		template.AltHTTPPort, _ = strconv.Atoi(port)
+	}
 	var magic *certmagic.Config
 	cache := certmagic.NewCache(certmagic.CacheOptions{
 		GetConfigForCert: func(certmagic.Certificate) (*certmagic.Config, error) {
@@ -150,7 +157,7 @@ func (m *Manager) magicFor(template certmagic.ACMEIssuer) (*certmagic.Config, *c
 	return magic, issuer, cache.Stop
 }
 
-func (m *Manager) configForCertificate(ctx context.Context, item *domain.Certificate) (*certmagic.Config, *certmagic.ACMEIssuer, func(), error) {
+func (m *Manager) configForCertificate(ctx context.Context, item *domain.Certificate, name string) (*certmagic.Config, *certmagic.ACMEIssuer, func(), error) {
 	template := certmagic.ACMEIssuer{
 		CA:    certificateAuthorityURL(item.Issuer, m.cfg.ACMECAURL),
 		Email: m.email(ctx),
@@ -166,14 +173,31 @@ func (m *Manager) configForCertificate(ctx context.Context, item *domain.Certifi
 		}
 		template.DNS01Solver = &certmagic.DNS01Solver{
 			DNSManager: certmagic.DNSManager{
-				DNSProvider:        client,
+				DNSProvider:        recordWriter{client, func() { m.setStep(ctx, item, domain.CertificateStepWait) }},
 				TTL:                2 * time.Minute,
 				PropagationTimeout: client.Propagation(),
+				// The resolver of the system may know another version of the domain.
+				Resolvers: m.names.NameServers(ctx, name),
 			},
 		}
 	}
 	magic, issuer, stop := m.magicFor(template)
 	return magic, issuer, stop, nil
+}
+
+// recordWriter reports when the provider accepted a record. From then on the
+// name servers decide how long it takes.
+type recordWriter struct {
+	*dnsprovider.Client
+	accepted func()
+}
+
+func (w recordWriter) AppendRecords(ctx context.Context, zone string, items []libdns.Record) ([]libdns.Record, error) {
+	written, err := w.Client.AppendRecords(ctx, zone, items)
+	if err == nil {
+		w.accepted()
+	}
+	return written, err
 }
 
 // OpenProvider connects to the account of a DNS provider with its stored credentials.

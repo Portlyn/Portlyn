@@ -13,7 +13,6 @@ import (
 
 	"github.com/caddyserver/certmagic"
 	"github.com/miekg/dns"
-	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -71,8 +70,40 @@ func NewResolver() *Resolver {
 	}
 }
 
+// findApex asks the resolver of the system. Many routers answer SERVFAIL for a
+// name that does not exist, the zone is in the answer all the same.
 func findApex(ctx context.Context, name string) (string, error) {
-	return certmagic.FindZoneByFQDN(ctx, zap.NewNop(), name, certmagic.RecursiveNameservers(nil))
+	var last error
+	for candidate := dns.Fqdn(name); strings.Count(candidate, ".") > 1; _, candidate, _ = strings.Cut(candidate, ".") {
+		question := new(dns.Msg).SetQuestion(candidate, dns.TypeSOA)
+		for _, server := range certmagic.RecursiveNameservers(nil) {
+			answer, _, err := (&dns.Client{Timeout: queryTimeout}).ExchangeContext(ctx, question, server)
+			if err != nil {
+				last = err
+				continue
+			}
+			if zone := zoneIn(answer, name); zone != "" {
+				return zone, nil
+			}
+			break
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+	}
+	if last != nil {
+		return "", last
+	}
+	return "", errors.New("no zone found for " + name)
+}
+
+func zoneIn(answer *dns.Msg, name string) string {
+	for _, record := range slices.Concat(answer.Answer, answer.Ns) {
+		if soa, ok := record.(*dns.SOA); ok && dns.IsSubDomain(soa.Hdr.Name, dns.Fqdn(name)) {
+			return clean(soa.Hdr.Name)
+		}
+	}
+	return ""
 }
 
 func exchange(ctx context.Context, server netip.Addr, name string, kind uint16) (*dns.Msg, error) {
@@ -221,6 +252,22 @@ func (r *Resolver) Zone(ctx context.Context, name string) (string, []string, err
 	}
 	r.zones[name] = found
 	return found.name, found.servers, nil
+}
+
+// NameServers returns the addresses of name servers that answer for the domain of
+// a name right now, or nothing when they cannot be reached from here.
+func (r *Resolver) NameServers(ctx context.Context, name string) []string {
+	zone, servers, err := r.Zone(ctx, name)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, server := range r.serverAddresses(ctx, servers) {
+		if answer, err := r.query(ctx, server, zone, dns.TypeSOA); err == nil && answer.Authoritative {
+			out = append(out, net.JoinHostPort(server.String(), "53"))
+		}
+	}
+	return out
 }
 
 func (r *Resolver) serverAddresses(ctx context.Context, servers []string) []netip.Addr {

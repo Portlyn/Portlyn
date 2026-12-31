@@ -62,6 +62,7 @@ type Names interface {
 	Public(ctx context.Context) (addresses []netip.Addr, fixed bool)
 	Reach(ctx context.Context, status dnscheck.Status) bool
 	Zone(ctx context.Context, name string) (zone string, nameServers []string, err error)
+	NameServers(ctx context.Context, name string) []string
 	Forget(names ...string)
 }
 

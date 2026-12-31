@@ -245,7 +245,7 @@ components:
           type: string
           description: Why the last attempt failed, empty when it did not.
           enum: ["", no_record, points_elsewhere, private_address, address_unknown, not_reachable, provider_missing, provider_refused, provider_unreachable, not_propagated, rate_limited, caa, name_refused, email_refused, issuer_unreachable, acme_off, other]
-        step: { type: string, enum: ["", name, reach, order], description: What the hub is doing right now. }
+        step: { type: string, enum: ["", name, reach, order, wait], description: What the hub is doing right now. }
         imported: { type: boolean, description: Brought along as a file. Never renewed by the hub. }
         challenge_type: { type: string, enum: [http-01, dns-01] }
         issuer: { type: string, enum: [letsencrypt_prod, letsencrypt_staging] }
@@ -1184,6 +1184,11 @@ paths:
   /domains/dns:
     get:
       summary: Where the public domains point to
+      parameters:
+        - in: query
+          name: fresh
+          schema: { type: boolean }
+          description: Ask the name servers again instead of using answers that are a few seconds old.
       responses:
         "200": { description: List, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DomainDNS" } } } } }
 

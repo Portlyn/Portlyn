@@ -100,7 +100,7 @@ func TestUnreachableHubAsksInGrowingIntervals(t *testing.T) {
 		t.Errorf("the authority was asked %d times", asked)
 	}
 	stored := hub.only(t)
-	if stored.FailureCode != domain.CertificateFailureNotReachable || !strings.Contains(stored.LastError, "Timeout") {
+	if stored.FailureCode != domain.CertificateFailureNotReachable || !strings.Contains(stored.LastError, "example.com. Port 80") {
 		t.Errorf("got %s %q", stored.FailureCode, stored.LastError)
 	}
 
@@ -141,6 +141,20 @@ func TestFailuresAreNamed(t *testing.T) {
 		if got := classify(tc.err, tc.item); got.Code != tc.code || got.Message == "" {
 			t.Errorf("%v: got %+v, want %s", tc.err, got, tc.code)
 		}
+	}
+}
+
+func TestUnknownFailureShowsItsCause(t *testing.T) {
+	err := fmt.Errorf("example.com: obtaining certificate: %w", fmt.Errorf("presenting: %w", errors.New("disk is full")))
+	if got := classify(err, &domain.Certificate{}); got.Message != "disk is full" {
+		t.Fatalf("got %q", got.Message)
+	}
+}
+
+func TestChallengeIsAnsweredOnTheOwnPort(t *testing.T) {
+	hub := newTestHub(t, func(cfg *config.Config) { cfg.ProxyHTTPAddr = "0.0.0.0:8000" })
+	if port := hub.httpACMEIssuer.AltHTTPPort; port != 8000 {
+		t.Fatalf("the challenge would be answered on port %d", port)
 	}
 }
 

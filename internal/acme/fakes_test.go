@@ -64,6 +64,8 @@ func (f *fakeNames) Zone(context.Context, string) (string, []string, error) {
 	return "", nil, errors.New("nobody knows")
 }
 
+func (f *fakeNames) NameServers(context.Context, string) []string { return nil }
+
 func (f *fakeNames) Forget(...string) {}
 
 // fakeAuthority issues what it is asked for, or answers with an error.

@@ -70,12 +70,17 @@ func (s *Server) handleListDomainDNS(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if s.names() == nil {
 		out = out[:0]
 	} else {
+		fresh := parseBoolQuery(r, "fresh")
 		var group sync.WaitGroup
 		slots := make(chan struct{}, 8)
 		for i, item := range domains {
 			group.Go(func() {
 				slots <- struct{}{}
 				defer func() { <-slots }()
+				if fresh {
+					names, _ := wantedNames(item, services)
+					s.names().Forget(lookupNames(names)...)
+				}
 				out[i] = s.domainDNS(ctx, item, services)
 			})
 		}
@@ -86,12 +91,8 @@ func (s *Server) handleListDomainDNS(w stdhttp.ResponseWriter, r *stdhttp.Reques
 
 func (s *Server) domainDNS(ctx context.Context, item domain.Domain, services []domain.Service) domainDNS {
 	names, needed := wantedNames(item, services)
-	asked := make([]string, len(names))
-	for i, name := range names {
-		asked[i] = strings.Replace(name, "*.", wildcardLabel, 1)
-	}
 	out := domainDNS{DomainID: item.ID, Domain: item.Name, State: dnscheck.StateHere, Addresses: []netip.Addr{}, Records: []dnsRecord{}, NameServers: []string{}}
-	for i, status := range s.names().CheckAll(ctx, asked) {
+	for i, status := range s.names().CheckAll(ctx, lookupNames(names)) {
 		status.Name = names[i]
 		out.Names = append(out.Names, nameStatus{Status: status, Needed: needed[names[i]]})
 	}
@@ -114,6 +115,14 @@ func (s *Server) domainDNS(ctx context.Context, item domain.Domain, services []d
 		out.ProviderID = &provider.ID
 		kind, _ := dnsprovider.TypeOf(provider.Type)
 		out.CreatesRecords = kind.CreatesRecords
+	}
+	return out
+}
+
+func lookupNames(names []string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = strings.Replace(name, "*.", wildcardLabel, 1)
 	}
 	return out
 }
@@ -186,7 +195,7 @@ func (s *Server) handleLookupName(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), providerTimeout)
 	defer cancel()
-	if r.URL.Query().Get("fresh") == "true" {
+	if parseBoolQuery(r, "fresh") {
 		s.names().Forget(name, wildcardLabel+name)
 	}
 	out := s.domainDNS(ctx, domain.Domain{Name: name}, nil)
@@ -272,9 +281,7 @@ func (s *Server) handleCreateDomainRecords(w stdhttp.ResponseWriter, r *stdhttp.
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create_records", "domain", &item.ID, map[string]any{
 		"domain": item.Name, "names": names, "addresses": addresses, "replaced": req.Replace,
 	})
-	for _, name := range names {
-		s.names().Forget(name, strings.Replace(name, "*.", wildcardLabel, 1))
-	}
+	s.names().Forget(lookupNames(names)...)
 	s.retryNames(r.Context())
 	w.WriteHeader(stdhttp.StatusNoContent)
 }
