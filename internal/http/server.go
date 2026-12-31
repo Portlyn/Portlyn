@@ -651,7 +651,11 @@ func (s *Server) handleDismissBootstrap(w stdhttp.ResponseWriter, r *stdhttp.Req
 
 func (s *Server) decodeAndValidate(w stdhttp.ResponseWriter, r *stdhttp.Request, target any) bool {
 	if err := decodeStrictJSON(r, target); err != nil {
-		writeErrorRequest(w, r, stdhttp.StatusBadRequest, "invalid_json", describeJSONError(err))
+		code := "invalid_json"
+		if errors.As(err, new(textError)) {
+			code = "validation_error"
+		}
+		writeErrorRequest(w, r, stdhttp.StatusBadRequest, code, describeJSONError(err))
 		return false
 	}
 	if err := s.validate.Struct(target); err != nil {
