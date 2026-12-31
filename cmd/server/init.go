@@ -13,8 +13,8 @@ import (
 )
 
 const initBanner = `
-Portlyn — initial setup
-=======================
+Portlyn initial setup
+=====================
 This wizard generates a complete .env so the server can boot in dev or prod.
 You can re-run it at any time; existing .env files are preserved unless --force is set.
 `
