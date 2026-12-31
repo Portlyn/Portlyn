@@ -105,8 +105,13 @@ func (s *UserStore) UpdateColumns(ctx context.Context, id uint, values map[strin
 }
 
 func (s *UserStore) Delete(ctx context.Context, id uint) error {
-	return deleteRow(s.db.WithContext(ctx), &domain.User{}, id, "user_id",
-		&domain.Session{}, &domain.LoginToken{}, &domain.UserCredential{}, &domain.GroupMembership{})
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := forgetPerson(tx, id); err != nil {
+			return err
+		}
+		return deleteRow(tx, &domain.User{}, id, "user_id",
+			&domain.Session{}, &domain.LoginToken{}, &domain.UserCredential{}, &domain.GroupMembership{}, &domain.AccessRequest{})
+	})
 }
 
 func (s *UserStore) CountActiveAdmins(ctx context.Context, excludeUserID *uint) (int64, error) {

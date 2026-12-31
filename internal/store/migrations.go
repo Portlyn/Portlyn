@@ -229,6 +229,7 @@ var migrations = []Migration{
 			return db.Migrator().DropTable(&domain.UptimeHour{}, &domain.MonitorState{})
 		},
 	},
+	{ID: "0016_people", Up: addPeople, Down: dropPeople},
 }
 
 var countryDatabaseColumns = []struct {
