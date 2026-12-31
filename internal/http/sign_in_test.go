@@ -290,6 +290,37 @@ func TestPINHandoverKeepsThePort(t *testing.T) {
 	}
 }
 
+func TestCodeHandoverUsesTheSchemeOfTheHub(t *testing.T) {
+	for _, test := range []struct {
+		dashboard, proto, scheme string
+	}{
+		{"http://192.168.1.5:8000", "http", "http"},
+		{"http://portlyn.example.com", "https", "https"},
+		{"https://portlyn.example.com", "https", "https"},
+		{"https://portlyn.example.com", "http", "https"},
+		{"https://portlyn.example.com", "", "https"},
+	} {
+		server, cleanup := newIntegrationServer(t, func(cfg *config.Config) {
+			cfg.FrontendBaseURL, cfg.AllowInsecureDevMode = test.dashboard, false
+			cfg.TrustedProxyCIDRs = []string{"192.0.2.0/24"}
+		})
+		service := addService(t, server, domain.Service{Name: "Wiki", AccessMode: domain.AccessModeAuthenticated, AccessMethod: domain.AccessMethodPIN, Enabled: true})
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/route-auth/pin?returnTo="+url.QueryEscape("http://wiki.example.com/page"), nil)
+		if test.proto != "" {
+			request.Header.Set("X-Forwarded-Proto", test.proto)
+		}
+		stored, err := server.services.GetByID(t.Context(), service.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		address, err := server.buildRouteAccessBridgeURL(request, stored, auth.RouteGrant{Method: domain.AccessMethodPIN})
+		if err != nil || !strings.HasPrefix(address, test.scheme+"://wiki.example.com/") {
+			t.Errorf("%+v: %q %v", test, address, err)
+		}
+		cleanup()
+	}
+}
+
 func TestAPIHSTSLeavesOtherSubdomainsAlone(t *testing.T) {
 	server, cleanup := newIntegrationServer(t, func(cfg *config.Config) { cfg.AllowInsecureDevMode = false })
 	defer cleanup()
