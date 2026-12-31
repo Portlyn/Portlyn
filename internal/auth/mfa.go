@@ -341,14 +341,7 @@ func (s *Service) BootstrapRequired(ctx context.Context, user *domain.User) bool
 	if user.MFAEnabled {
 		return false
 	}
-	if user.Role != domain.RoleAdmin {
-		return false
-	}
-	settings, _ := s.settings.Get(ctx)
-	if settings == nil || !settings.RequireMFAForAdmins {
-		return false
-	}
-	return !s.userHasPasskey(ctx, user.ID)
+	return s.MFARequiredForUser(ctx, user) && !s.userHasPasskey(ctx, user.ID)
 }
 
 func (s *Service) BootstrapAccessAllowed(ctx context.Context, user *domain.User, session *domain.Session) bool {
@@ -365,11 +358,8 @@ func (s *Service) MFARequiredForUser(ctx context.Context, user *domain.User) boo
 	if user == nil || user.Role != domain.RoleAdmin {
 		return false
 	}
-	settings, err := s.settings.Get(ctx)
-	if err != nil {
-		return !errors.Is(err, store.ErrNotFound)
-	}
-	return settings.RequireMFAForAdmins
+	required, err := s.settings.RequiresMFAForAdmins(ctx)
+	return err != nil || required
 }
 
 func (s *Service) bootstrapDismissAllowed(ctx context.Context, user *domain.User) bool {

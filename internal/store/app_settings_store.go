@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -17,7 +19,16 @@ const appSettingsSingletonID uint = 1
 type AppSettingsStore struct {
 	db                  *gorm.DB
 	dataEncryptionBytes [][]byte
+	adminMFA            atomic.Pointer[adminMFA]
 }
+
+// adminMFA is asked for with every request of an admin.
+type adminMFA struct {
+	required bool
+	read     time.Time
+}
+
+const adminMFALifetime = time.Second
 
 func NewAppSettingsStore(db *gorm.DB) *AppSettingsStore {
 	return &AppSettingsStore{db: db}
@@ -50,12 +61,30 @@ func (s *AppSettingsStore) Get(ctx context.Context) (*domain.AppSettings, error)
 	return nil, err
 }
 
+// RequiresMFAForAdmins may be a second behind another hub.
+func (s *AppSettingsStore) RequiresMFAForAdmins(ctx context.Context) (bool, error) {
+	if known := s.adminMFA.Load(); known != nil && time.Since(known.read) < adminMFALifetime {
+		return known.required, nil
+	}
+	now := time.Now()
+	settings, err := s.Get(ctx)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	s.adminMFA.Store(&adminMFA{required: settings.RequireMFAForAdmins, read: now})
+	return settings.RequireMFAForAdmins, nil
+}
+
 func (s *AppSettingsStore) Upsert(ctx context.Context, item *domain.AppSettings) error {
 	item.ID = appSettingsSingletonID
 	encrypted := *item
 	if err := s.encryptSecretFields(&encrypted); err != nil {
 		return err
 	}
+	defer s.adminMFA.Store(nil)
 	return s.db.WithContext(ctx).Save(&encrypted).Error
 }
 
