@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	stdhttp "net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -51,6 +52,11 @@ func (s *Server) handleExportSetup(w stdhttp.ResponseWriter, r *stdhttp.Request)
 // with an admin account could read the environment and the files of the hub.
 func (s *Server) handleApplySetup(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	data, err := io.ReadAll(io.LimitReader(r.Body, setup.MaxBytes+1))
+	var tooLarge *stdhttp.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeError(w, stdhttp.StatusRequestEntityTooLarge, "invalid_setup", fmt.Sprintf("the file is larger than %d KB", tooLarge.Limit>>10))
+		return
+	}
 	if err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "invalid_setup", "the file could not be read")
 		return
@@ -73,15 +79,7 @@ func (s *Server) handleApplySetup(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	writeJSON(w, stdhttp.StatusOK, result)
 }
 
-var (
-	lockedEntryPath    = regexp.MustCompile(`/api/v1/([a-z-]+)/(\d+)(?:/(?:members|services)(?:/(\d+))?)?$`)
-	lockedSettingsPath = map[string]string{
-		"/api/v1/settings/auth":    "",
-		"/api/v1/settings/alerts":  "alert_",
-		"/api/v1/settings/network": "",
-		"/api/v1/tunnel/settings":  "tunnel_",
-	}
-)
+var lockedEntryPath = regexp.MustCompile(`/api/v1/([a-z-]+)/(\d+)(?:/(?:members|services)(?:/(\d+))?)?$`)
 
 // setupLockMiddleware keeps what comes from the setup file from being changed
 // elsewhere, where the next start would undo it.
@@ -95,8 +93,10 @@ func (s *Server) setupLockMiddleware(next stdhttp.Handler) stdhttp.Handler {
 }
 
 func (s *Server) setupAllows(w stdhttp.ResponseWriter, r *stdhttp.Request) bool {
-	if prefix, ok := lockedSettingsPath[r.URL.Path]; ok {
-		return s.setupAllowsSettings(w, r, prefix)
+	for _, group := range setupSettings {
+		if r.URL.Path == group.path {
+			return s.setupAllowsSettings(w, r, group.prefix, reflect.New(reflect.TypeOf(group.request)).Interface())
+		}
 	}
 	match := lockedEntryPath.FindStringSubmatch(r.URL.Path)
 	if match == nil {
@@ -110,7 +110,7 @@ func (s *Server) setupAllows(w stdhttp.ResponseWriter, r *stdhttp.Request) bool 
 	section := setupKinds[kind].section
 	if section == setup.Users && r.Method == stdhttp.MethodPatch {
 		// The file only has the first password, so a new one can be set here.
-		fields, ok := peekFields(w, r)
+		fields, ok := peekFields(w, r, &updateUserRequest{})
 		if user, err := s.users.GetByID(r.Context(), uint(id)); ok && err == nil && !isEmptyValue(fields["password"]) {
 			delete(fields, "password")
 			current := jsonMap(user)
@@ -138,7 +138,11 @@ func (s *Server) setupAllowsMembers(w stdhttp.ResponseWriter, r *stdhttp.Request
 		ids = append(ids, uint(id))
 	}
 	if r.Method != stdhttp.MethodDelete {
-		fields, _ := peekFields(w, r)
+		var request any = &updateServiceGroupRequest{}
+		if r.Method == stdhttp.MethodPost {
+			request = &serviceGroupServiceRequest{}
+		}
+		fields, _ := peekFields(w, r, request)
 		if id, ok := fields["service_id"].(float64); ok {
 			ids = append(ids, uint(id))
 		}
@@ -170,7 +174,7 @@ func (s *Server) setupAllowsMembers(w stdhttp.ResponseWriter, r *stdhttp.Request
 	return true
 }
 
-func (s *Server) setupAllowsSettings(w stdhttp.ResponseWriter, r *stdhttp.Request, prefix string) bool {
+func (s *Server) setupAllowsSettings(w stdhttp.ResponseWriter, r *stdhttp.Request, prefix string, request any) bool {
 	marks, err := s.setupMarks().List(r.Context())
 	if err != nil {
 		s.internalError(w, err)
@@ -186,10 +190,10 @@ func (s *Server) setupAllowsSettings(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return false
 	}
 	current := settingsFields(settings)
-	fields, _ := peekFields(w, r)
+	fields, _ := peekFields(w, r, request)
 	for name, value := range fields {
 		index := slices.IndexFunc(marks, func(mark domain.SetupFileEntry) bool { return mark.Key == prefix+name })
-		if index >= 0 && value != nil && !sameValue(current[prefix+name], value) {
+		if index >= 0 && !sameValue(current[prefix+name], value) {
 			writeSetupLock(w, name+" comes", marks[index].File)
 			return false
 		}
@@ -215,13 +219,20 @@ func writeSetupLock(w stdhttp.ResponseWriter, what, file string) {
 	writeError(w, stdhttp.StatusConflict, "comes_from_file", fmt.Sprintf("%s from %s, change it there", what, file))
 }
 
-// peekFields reads the body and puts it back for the handler.
-func peekFields(w stdhttp.ResponseWriter, r *stdhttp.Request) (map[string]any, bool) {
+// peekFields reads the body like the handler does and puts it back. The type
+// matters, because names of fields also count in capital letters.
+func peekFields(w stdhttp.ResponseWriter, r *stdhttp.Request, request any) (map[string]any, bool) {
 	data, err := io.ReadAll(stdhttp.MaxBytesReader(w, r.Body, 4<<20))
 	r.Body = io.NopCloser(bytes.NewReader(data))
 	if err != nil {
 		return nil, false
 	}
-	var fields map[string]any
-	return fields, json.Unmarshal(data, &fields) == nil
+	ok := json.NewDecoder(bytes.NewReader(data)).Decode(request) == nil
+	fields, values := map[string]any{}, reflect.ValueOf(request).Elem()
+	for i, field := range requestFields(values.Type(), func(*setupField) bool { return true }) {
+		if value := values.Field(i); value.Kind() != reflect.Pointer || !value.IsNil() {
+			fields[field.name] = jsonMap(map[string]any{"": value.Interface()})[""]
+		}
+	}
+	return fields, ok
 }

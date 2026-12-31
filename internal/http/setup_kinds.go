@@ -170,17 +170,17 @@ func SetupFieldOrder(section string) []string {
 // setupSettings are the requests that change settings. The prefix keeps names
 // apart that only make sense on their own page.
 var setupSettings = []struct {
+	path    string
 	request any
 	prefix  string
-	skip    []string
 	handler func(*Server) stdhttp.HandlerFunc
 	// live settings also start or stop something in the running hub.
 	live bool
 }{
-	{request: updateAuthSettingsRequest{}, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateAuthSettings }},
-	{request: updateAlertSettingsRequest{}, prefix: "alert_", handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateAlertSettings }},
-	{request: updateNetworkSettingsRequest{}, live: true, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateNetworkSettings }},
-	{request: updateTunnelSettingsRequest{}, prefix: "tunnel_", live: true, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateTunnelSettings }},
+	{path: "/api/v1/settings/auth", request: updateAuthSettingsRequest{}, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateAuthSettings }},
+	{path: "/api/v1/settings/alerts", request: updateAlertSettingsRequest{}, prefix: "alert_", handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateAlertSettings }},
+	{path: "/api/v1/settings/network", request: updateNetworkSettingsRequest{}, live: true, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateNetworkSettings }},
+	{path: "/api/v1/tunnel/settings", request: updateTunnelSettingsRequest{}, prefix: "tunnel_", live: true, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateTunnelSettings }},
 }
 
 func setupSettingFields() []setupField {

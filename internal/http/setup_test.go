@@ -343,11 +343,16 @@ func TestSetupFileLocksItsEntries(t *testing.T) {
 		{"PATCH", "/users/" + user, `{"password":"another-password","role":"admin"}`, 200},
 		{"PATCH", "/service-groups/" + itoa(media[0].ID), `{"description":"x"}`, 409},
 		{"PATCH", "/service-groups/" + itoa(extra), `{"service_ids":[` + service + `]}`, 409},
+		{"PATCH", "/service-groups/" + itoa(extra), `{"Service_IDs":[` + service + `]}`, 409},
 		{"POST", "/service-groups/" + itoa(extra) + "/services", `{"service_id":` + service + `}`, 409},
 		{"PATCH", "/service-groups/" + itoa(extra), `{"description":"x"}`, 200},
 		{"PATCH", "/settings/auth", `{"auth_brand_name":"Other"}`, 409},
 		{"PATCH", "/settings/auth", `{"auth_brand_name":"Home","auth_login_title":"Hello"}`, 200},
+		{"PATCH", "/settings/auth", `{"Auth_Brand_Name":"Other"}`, 409},
+		{"PATCH", "/settings/auth", `{"auth_brand_name":"Home","AUTH_BRAND_NAME":"Other"}`, 409},
 		{"PATCH", "/settings/alerts", `{"emails":[]}`, 409},
+		{"PATCH", "/settings/alerts", `{}`, 409},
+		{"PATCH", "/users/" + user, `{"password":"another-password","Role":"viewer"}`, 409},
 		{"PATCH", "/tunnel/settings", `{"server_endpoint":"x.example.com"}`, 409},
 		{"POST", "/setup/apply", "services:\n  - {name: Films, domain: example.com, subdomain: films, target_url: 'http://10.0.0.1'}\n", 400},
 	} {
@@ -413,12 +418,16 @@ func TestApplySetupOverTheAPINeverReadsSecretsOfTheHub(t *testing.T) {
 	}
 }
 
-func TestSetupWithSeveralHubsOnPostgres(t *testing.T) {
+func onTestPostgres(t *testing.T) func(*config.Config) {
 	dsn := os.Getenv("PORTLYN_TEST_POSTGRES_URL")
 	if dsn == "" {
 		t.Skip("set PORTLYN_TEST_POSTGRES_URL to an empty database to run this test")
 	}
-	onPostgres := func(cfg *config.Config) { cfg.DatabaseDriver, cfg.DatabaseURL = "postgres", dsn }
+	return func(cfg *config.Config) { cfg.DatabaseDriver, cfg.DatabaseURL = "postgres", dsn }
+}
+
+func TestSetupWithSeveralHubsOnPostgres(t *testing.T) {
+	onPostgres := onTestPostgres(t)
 	hubs := []*Server{newSetupTestServer(t, onPostgres), newSetupTestServer(t, onPostgres)}
 	file := filepath.Join(t.TempDir(), "home.yaml")
 	if err := os.WriteFile(file, []byte(wholeSetup), 0o600); err != nil {
