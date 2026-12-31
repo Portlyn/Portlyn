@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"slices"
 	"testing"
 	"time"
@@ -25,6 +26,16 @@ func testChanges(t *testing.T, db *gorm.DB) {
 	mustCreate(t, db, link)
 	visit := &domain.Visit{ID: "v", ServiceID: item.ID, Method: "pin", FirstSeenAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour)}
 	mustCreate(t, db, visit)
+	joins, port := NewJoinStore(db), &domain.PortForward{Name: "Survival", Protocol: "tcp", ListenPort: 25565, TargetHost: "192.0.2.1", TargetPort: 25565}
+	mustCreate(t, db, port)
+	party := &domain.JoinLink{Name: "Friends", TokenHash: "y"}
+	if err := joins.Create(ctx, party, []uint{port.ID}); err != nil {
+		t.Fatal(err)
+	}
+	guest, err := joins.Join(ctx, party.ID, "browser", "Tom", netip.MustParseAddr("203.0.113.5"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	changes, visits := NewChangeStore(db), NewVisitStore(db)
 
 	for _, step := range []struct {
@@ -55,6 +66,12 @@ func testChanges(t *testing.T, db *gorm.DB) {
 			}
 			return nil
 		}},
+		{"guest moves", false, func() error {
+			_, err := joins.Join(ctx, party.ID, "browser", "Tom", netip.MustParseAddr("203.0.113.6"))
+			return err
+		}},
+		{"guest removed", true, func() error { return joins.SetGuestRemoved(ctx, party.ID, guest.ID, true) }},
+		{"join link gone", true, func() error { return joins.Delete(ctx, party.ID) }},
 		{"key gone", true, func() error { return db.Delete(key).Error }},
 	} {
 		before, err := changes.Stamp(ctx)

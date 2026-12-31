@@ -32,6 +32,7 @@ var decisive = map[string][]string{
 	"domains":                   nil,
 	"group_memberships":         nil,
 	"groups":                    nil,
+	"join_links":                nil,
 	"named_networks":            nil,
 	"port_forwards":             nil,
 	"service_group_memberships": nil,
@@ -49,6 +50,7 @@ var decisive = map[string][]string{
 // ending names the tables that are written all the time and count only when one
 // of their rows ends.
 var ending = map[string]string{
+	"join_guests":    "removed",
 	"sessions":       "revoked_at",
 	"service_visits": "ended_at",
 }
