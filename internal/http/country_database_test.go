@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"portlyn/internal/accesslog"
+	"portlyn/internal/auth"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
@@ -54,7 +55,22 @@ func newGeoServer(t *testing.T) *geoServer {
 			return server.countryUploads.Load(ctx, string(kind))
 		},
 	}))
-	return &geoServer{Server: server, t: t, dir: dir, token: loginAsAdmin(t, server, "geo@example.com", "StrongPass123!")}
+	server.auth.SetAPITokenStore(server.apiTokens)
+	g := &geoServer{Server: server, t: t, dir: dir}
+	g.signIn(domain.RoleAdmin)
+	return g
+}
+
+func (g *geoServer) signIn(role string) {
+	g.t.Helper()
+	prefix, token, hash, err := auth.GenerateAPIToken()
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	if err := g.apiTokens.Create(context.Background(), &domain.APIToken{Name: role, Prefix: prefix, TokenHash: hash, Role: role}); err != nil {
+		g.t.Fatal(err)
+	}
+	g.token = token
 }
 
 // call sends a request from the given address, through a trusted proxy.
@@ -288,6 +304,12 @@ func TestUploadRefusesWhatIsNotADatabase(t *testing.T) {
 	}
 	if status := g.send("DELETE", path, "", nil); status != http.StatusOK {
 		t.Fatalf("got %d", status)
+	}
+	g.signIn(domain.RoleViewer)
+	for _, method := range []string{"POST", "DELETE"} {
+		if status := g.send(method, path, "", nil); status != http.StatusForbidden {
+			t.Fatalf("a viewer got %d", status)
+		}
 	}
 }
 
