@@ -31,6 +31,8 @@ type RouteGrant struct {
 	Method         string `json:"method"`
 	Email          string `json:"email,omitempty"`
 	PINFingerprint string `json:"pin,omitempty"`
+	// VisitID is empty in cookies from before 1.8, which end by themselves.
+	VisitID string `json:"visit,omitempty"`
 }
 
 type RouteAccessClaims struct {
@@ -207,16 +209,15 @@ func (s *Service) PINFingerprint(pinHash string) string {
 	return hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
-func (s *Service) SetRouteAccessCookie(w http.ResponseWriter, grant RouteGrant) error {
+func (s *Service) setRouteAccessCookie(w http.ResponseWriter, grant RouteGrant, expiresAt time.Time) error {
 	now := time.Now().UTC()
-	grant.Email = strings.ToLower(strings.TrimSpace(grant.Email))
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, RouteAccessClaims{
 		RouteGrant: grant,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    s.issuer,
 			Subject:   fmt.Sprintf("route:%d", grant.ServiceID),
 			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(s.routeAuthTTL)),
+			ExpiresAt: jwt.NewNumericDate(expiresAt),
 		},
 	})
 	signed, err := token.SignedString(s.jwtSigningSecret)
@@ -230,7 +231,7 @@ func (s *Service) SetRouteAccessCookie(w http.ResponseWriter, grant RouteGrant) 
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   !s.allowInsecureDevMode,
-		MaxAge:   int(s.routeAuthTTL.Seconds()),
+		MaxAge:   int(expiresAt.Sub(now).Seconds()),
 	})
 	return nil
 }

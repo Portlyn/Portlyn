@@ -57,6 +57,7 @@ type Manager struct {
 	deniedAudit               *denialThrottle
 	forwarders                *forwarderDetector
 	forwarderHook             func(context.Context, domain.ForwarderReport)
+	visits                    *visitTracker
 }
 
 type RuntimeRoute struct {
@@ -220,6 +221,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		clientCertHeaderSecret:    options.ClientCertHeaderSecret,
 		accessLog:                 options.AccessLog,
 		deniedAudit:               newDenialThrottle(time.Minute, 60),
+		visits:                    newVisitTracker(),
 	}
 	if options.EmbeddedAdminUI != nil {
 		manager.adminUI = withStaticSecurityHeaders(options.EmbeddedAdminUI, options.EmbeddedAdminUIScriptHashes)
@@ -243,6 +245,7 @@ func (m *Manager) Start(ctx context.Context) {
 		if m.forwarders != nil {
 			go m.runForwarderDetection(ctx)
 		}
+		go m.watchVisits(ctx)
 		if m.bus == nil {
 			return
 		}
@@ -543,6 +546,11 @@ func (m *Manager) Handler() http.Handler {
 			reason = degradedReason
 			refuse(writer, r, http.StatusServiceUnavailable, "target_degraded", "target temporarily degraded after repeated upstream failures", notAnswering(route))
 			return
+		}
+		if !allowedByRule && !preflight {
+			tied, leave := m.followVisit(r, route, user, sharedLink)
+			defer leave()
+			r = tied
 		}
 		m.stripPortlynCredentials(r)
 		if strings.HasPrefix(r.URL.Path, "/") && canonicalPath != r.URL.Path {

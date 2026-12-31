@@ -319,6 +319,33 @@ components:
         url: { type: string, format: uri }
         token: { type: string }
         expires_at: { type: string, format: date-time }
+    SharedLink:
+      type: object
+      properties:
+        id: { type: integer }
+        service_id: { type: integer }
+        name: { type: string }
+        max_uses: { type: integer, description: Number of people, 0 for no limit }
+        uses: { type: integer }
+        expires_at: { type: string, format: date-time, nullable: true }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    Visit:
+      type: object
+      properties:
+        id: { type: string }
+        service_id: { type: integer }
+        method: { type: string, enum: [account, pin, email_code, link] }
+        link_id: { type: integer, nullable: true }
+        user_id: { type: integer, nullable: true }
+        email: { type: string }
+        remote_addr: { type: string }
+        user_agent: { type: string }
+        country: { type: string, description: Two letters, empty when unknown }
+        first_seen_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        own: { type: boolean, description: The visit belongs to the session that asks }
 
     Group:
       type: object
@@ -963,7 +990,8 @@ paths:
         required: true
         schema: { type: integer }
     post:
-      summary: Issue a single-use magic-link URL for temporary access
+      summary: Share a service with one person
+      description: Same as a link with max_uses 1. New clients should use /services/{id}/links.
       requestBody:
         content:
           application/json:
@@ -976,6 +1004,88 @@ paths:
         "201":
           description: Magic link
           content: { application/json: { schema: { $ref: "#/components/schemas/MagicLinkResponse" } } }
+
+  /services/{id}/links:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    get:
+      summary: List the shared links of a service that have not ended
+      responses:
+        "200":
+          description: Links, the newest first
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SharedLink" } } } }
+    post:
+      summary: Share a service with people who have no account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                expires_at: { type: string, format: date-time, nullable: true, description: Access ends at this time. Without it the link has no end. }
+                max_uses: { type: integer, minimum: 0, maximum: 1000, default: 1, description: Number of people, 0 for no limit }
+      responses:
+        "201":
+          description: The link. Its address is only shown here.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SharedLink"
+                  - type: object
+                    properties:
+                      url: { type: string, format: uri }
+
+  /services/{id}/links/{linkId}:
+    delete:
+      summary: End a shared link and the access of everybody who came in with it
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+        - in: path
+          name: linkId
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Ended }
+        "404": { description: Not found or already over }
+
+  /services/{id}/visits:
+    get:
+      summary: List who is in a service
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Up to 200 visits, the last seen first
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Visit" } } } }
+
+  /services/{id}/visits/{visitId}:
+    delete:
+      summary: End a visit
+      description: A visit with an account ends its session, which signs that browser out everywhere.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+        - in: path
+          name: visitId
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Ended }
+        "404": { description: Not found or already over }
 
   /services/{id}/uptime:
     get:

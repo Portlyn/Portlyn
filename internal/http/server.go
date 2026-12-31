@@ -400,6 +400,11 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Delete("/port-forwards/{id}", s.handleDeletePortForward)
 
 				r.Post("/services/{id}/magic-link", s.handleIssueMagicLink)
+				r.Get("/services/{id}/links", s.handleListSharedLinks)
+				r.Post("/services/{id}/links", s.handleCreateSharedLink)
+				r.Delete("/services/{id}/links/{linkId}", s.handleEndSharedLink)
+				r.Get("/services/{id}/visits", s.handleListVisits)
+				r.Delete("/services/{id}/visits/{visitId}", s.handleEndVisit)
 
 				r.Get("/audit-webhooks", s.handleListAuditWebhooks)
 				r.Post("/audit-webhooks", s.handleCreateAuditWebhook)

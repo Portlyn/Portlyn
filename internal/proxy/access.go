@@ -58,7 +58,7 @@ func (m *Manager) enforceAccessMethod(w http.ResponseWriter, r *http.Request, ro
 		return user, groupIDs, true
 	case domain.AccessMethodPIN, domain.AccessMethodEmailCode:
 		claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID)
-		if err != nil || !m.grantStillHolds(claims.RouteGrant, route) {
+		if err != nil || !m.grantStillHolds(claims.RouteGrant, route) || !m.auth.VisitLasts(r.Context(), claims, m.visitor(r)) {
 			m.askToSignIn(w, r, route, http.StatusUnauthorized)
 			return nil, nil, false
 		}

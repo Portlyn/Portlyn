@@ -38,7 +38,7 @@ func TestSharedLinkOpensServicesThatNeedAnAccount(t *testing.T) {
 			route.Service = domain.Service{ID: 3, Name: "Photos", Path: "/album"}
 			route.AccessRules = []domain.AccessRule{{Name: "no admin", Action: domain.AccessRuleDeny, Paths: []string{"/album/admin"}}}
 			manager, service := newSharingManager(t, route)
-			link, err := service.IssueMagicLink(context.Background(), 3, time.Hour, auth.RequestMetadata{}, "")
+			link, err := service.IssueMagicLink(context.Background(), 3, time.Hour, "")
 			if err != nil {
 				t.Fatal(err)
 			}

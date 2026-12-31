@@ -54,6 +54,7 @@ type Service struct {
 	metrics                 *observability.Metrics
 	passkeyChecker          func(ctx context.Context, userID uint) bool
 	apiTokens               APITokenStore
+	visits                  *store.VisitStore
 }
 
 func (s *Service) SetPasskeyChecker(fn func(ctx context.Context, userID uint) bool) {

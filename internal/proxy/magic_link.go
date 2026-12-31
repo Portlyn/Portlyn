@@ -5,10 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"portlyn/internal/auth"
+	"portlyn/internal/domain"
 )
-
-const sharedLinkMethod = "magic_link"
 
 func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 	path := normalizePath(r.URL.Path)
@@ -25,32 +23,34 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 		writeProxyError(w, http.StatusBadRequest, "invalid_token", "missing magic link token")
 		return true
 	}
+	// The token opens the service for as long as the link lasts, keep it out of the log.
+	r.URL.Path = prefix
 	host := normalizeHost(r.Host)
 	route, ok := m.sharedRoute(r, host)
 	if !ok {
 		writeProxyError(w, http.StatusNotFound, "route_not_found", "no service matches this host")
 		return true
 	}
-	remoteAddr := r.RemoteAddr
-	if ip, err := m.realClientIP(r); err == nil {
-		remoteAddr = ip.String()
+	if claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID); err == nil && m.auth.CameWithLink(r.Context(), claims, token) {
+		http.Redirect(w, r, safeRedirectPath(route.Path), http.StatusSeeOther)
+		return true
 	}
 	// Messengers load links for a preview, so only the button uses the link up.
-	open := m.auth.CheckMagicLink
-	if r.Method == http.MethodPost {
-		open = m.auth.ConsumeMagicLink
+	opens := r.Method == http.MethodPost
+	visitor := m.visitor(r)
+	var err error
+	if opens {
+		err = m.auth.OpenMagicLink(r.Context(), w, route.ServiceID, token, visitor)
+	} else {
+		err = m.auth.CheckMagicLink(r.Context(), route.ServiceID, token, visitor.RemoteAddr)
 	}
-	if err := open(r.Context(), route.ServiceID, token, remoteAddr); err != nil {
+	if err != nil {
 		refuse(w, r, http.StatusForbidden, "invalid_magic_link", "magic link is invalid or expired",
 			visitorPage{Title: "This link no longer works", Text: "Ask the person who sent it for a new one."})
 		return true
 	}
-	if r.Method != http.MethodPost {
+	if !opens {
 		writeVisitorPage(w, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
-		return true
-	}
-	if err := m.auth.SetRouteAccessCookie(w, auth.RouteGrant{ServiceID: route.ServiceID, Method: sharedLinkMethod}); err != nil {
-		writeProxyError(w, http.StatusInternalServerError, "cookie_error", "could not establish route access")
 		return true
 	}
 	http.Redirect(w, r, safeRedirectPath(route.Path), http.StatusSeeOther)
@@ -89,5 +89,5 @@ func (m *Manager) openedBySharedLink(r *http.Request, route Route) bool {
 		return false
 	}
 	claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID)
-	return err == nil && claims != nil && claims.Method == sharedLinkMethod
+	return err == nil && claims.Method == domain.LoginTokenScopeMagicLink && m.auth.VisitLasts(r.Context(), claims, m.visitor(r))
 }

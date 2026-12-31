@@ -50,6 +50,7 @@ func newGate(t *testing.T, options ManagerOptions, routes ...routing.RouteConfig
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.SetVisitStore(store.NewVisitStore(db))
 	options.LocalCacheTTL, options.LocalCacheCapacity = time.Hour, 16
 	manager := NewManager(newFakeRoutingStore(routes...), NewInMemoryConfigCache(), NewInMemoryConfigBus(), service, nil, nil, nil, options)
 	return &gate{manager: manager, auth: service, db: db, users: users}
