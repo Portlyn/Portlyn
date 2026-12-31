@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { Providers, useAuth } from "@/components/providers";
@@ -10,7 +10,12 @@ const place = vi.hoisted(() => ({ pathname: "/" }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => place.pathname }));
 
 function Who() {
-  return <p>{useAuth().user?.email ?? "nobody"}</p>;
+  const { user, logout } = useAuth();
+  return (
+    <button type="button" onClick={() => void logout()}>
+      {user?.email ?? "nobody"}
+    </button>
+  );
 }
 
 let signedIn: boolean;
@@ -56,4 +61,20 @@ it("stays on the sign-in page of a service when the session is over", async () =
   await waitFor(() => expect(screen.getByText("nobody")).toBeInTheDocument());
   expect(router.replace).not.toHaveBeenCalled();
   expect(router.push).not.toHaveBeenCalled();
+});
+
+it("leaves for the sign-in page only after the session has ended", async () => {
+  open("/services");
+  const button = await screen.findByText("lena@example.com");
+  let answer: (response: Response) => void = () => undefined;
+  vi.mocked(globalThis.fetch).mockImplementationOnce(() => new Promise((resolve) => {
+    answer = resolve;
+  }));
+  fireEvent.click(button);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(router.push).not.toHaveBeenCalled();
+  expect(screen.getByText("lena@example.com")).toBeInTheDocument();
+  answer(new Response(JSON.stringify({ ok: true })));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/login"));
+  await waitFor(() => expect(screen.queryByText("lena@example.com")).toBeNull());
 });
