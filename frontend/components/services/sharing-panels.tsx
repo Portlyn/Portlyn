@@ -15,15 +15,18 @@ import type { Service } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useResource } from "@/lib/use-resource";
 import { ShareDialog } from "./share-dialog";
+import styles from "./sharing-panels.module.css";
 import {
   endText,
-  endVisitText,
   guestsText,
   linkName,
   methodLabels,
   type SharedLink,
   usesText,
+  openedText,
   type Visit,
+  type VisitEnd,
+  visitEnd,
   visitorName,
   visitorPlace
 } from "./sharing";
@@ -87,10 +90,15 @@ export function SharingPanels({ service, open, onClose }: { service: Service; op
   const item = ending.item;
   const guests = item && "link" in item ? visits.filter((visit) => visit.link_id === item.link.id).length : 0;
 
-  const end = async () => {
-    if (!item) return;
-    const target = "link" in item ? `${path}/links/${item.link.id}` : `${path}/visits/${encodeURIComponent(item.visit.id)}`;
-    if (await run(() => apiFetch(target, { method: "DELETE" }), "The access could not be ended.")) {
+  const end: VisitEnd | undefined =
+    item &&
+    ("link" in item
+      ? { title: `End ${linkName(item.link)} now?`, text: guestsText(guests), confirm: "End now", path: `${path}/links/${item.link.id}`, method: "DELETE" }
+      : visitEnd(item.visit, links, service));
+
+  const confirmed = async () => {
+    if (!end) return;
+    if (await run(() => apiFetch(end.path, { method: end.method, body: end.body }), "The access could not be ended.")) {
       setEnding({ ...ending, open: false });
       await reload();
     }
@@ -104,7 +112,15 @@ export function SharingPanels({ service, open, onClose }: { service: Service; op
           <DataTable
             items={links}
             rowKey={(link) => link.id}
-            main={(link) => ({ title: linkName(link), sub: <span title={formatDateTime(link.expires_at, "")}>{endText(link)}</span> })}
+            main={(link) => ({
+              title: linkName(link),
+              sub: (
+                <>
+                  <span title={formatDateTime(link.expires_at, "")}>{endText(link)}</span>
+                  <span className={styles.onPhones}>{openedText(link)}</span>
+                </>
+              )
+            })}
             columns={linkColumns((link) => setEnding({ open: true, item: { link } }))}
             empty=""
           />
@@ -145,12 +161,12 @@ export function SharingPanels({ service, open, onClose }: { service: Service; op
       <ConfirmDialog
         open={ending.open}
         onClose={() => setEnding({ ...ending, open: false })}
-        onConfirm={() => void end()}
-        title={item && ("link" in item ? `End ${linkName(item.link)} now?` : `End the visit of ${visitorName(item.visit, links)}?`)}
-        confirmLabel={item && "link" in item ? "End now" : "End"}
+        onConfirm={() => void confirmed()}
+        title={end?.title}
+        confirmLabel={end?.confirm}
         busy={busy}
       >
-        <p>{item && ("link" in item ? guestsText(guests) : endVisitText(item.visit, links))}</p>
+        <p>{end?.text}</p>
       </ConfirmDialog>
     </>
   );

@@ -15,8 +15,11 @@ export interface SharedLink {
 
 export interface Visit {
   id: string;
-  method: "account" | "pin" | "email_code" | "link";
+  method: "account" | "pin" | "email_code" | "link" | "device" | "key" | "certificate";
   link_id: number | null;
+  /** The device, key or certificate that lets the visitor in. */
+  source_id: number | null;
+  source_name: string;
   email: string;
   remote_addr: string;
   user_agent: string;
@@ -30,7 +33,10 @@ export const methodLabels: Record<Visit["method"], string> = {
   account: "Account",
   pin: "PIN",
   email_code: "Email code",
-  link: "Link"
+  link: "Link",
+  device: "Device",
+  key: "Key",
+  certificate: "Certificate"
 };
 
 export type End = "tonight" | "day" | "week" | "date" | "never";
@@ -102,6 +108,13 @@ export function endText(link: Pick<SharedLink, "expires_at">) {
   return link.expires_at ? `Ends ${formatRelative(link.expires_at)}` : "No end";
 }
 
+/** For phones, where the columns with it are hidden. */
+export function openedText(link: Pick<SharedLink, "uses" | "max_uses" | "last_used_at">) {
+  if (!link.last_used_at) return "Not opened yet";
+  const times = link.max_uses > 0 ? `${usesText(link)} times` : plural(link.uses, "time");
+  return `Opened ${times}, last ${formatRelative(link.last_used_at)}`;
+}
+
 export function guestsText(count: number) {
   return count === 0 ? "Nobody can open it any more." : `${plural(count, "visitor")} ${count === 1 ? "loses" : "lose"} access right away.`;
 }
@@ -109,11 +122,61 @@ export function guestsText(count: number) {
 export function visitorName(visit: Visit, links: SharedLink[]) {
   if (visit.own) return `${visit.email} (you)`;
   if (visit.email) return visit.email;
+  if (visit.source_id) return visit.source_name;
   return visit.method === "link" ? linkName(links.find((link) => link.id === visit.link_id)) : "Guest";
 }
 
-export function visitorPlace(visit: Pick<Visit, "user_agent" | "remote_addr" | "country">) {
-  return [describeAgent(visit.user_agent), visit.remote_addr, visit.country && countryName(visit.country)].filter(Boolean).join(", ");
+export function visitorPlace(visit: Pick<Visit, "email" | "source_name" | "user_agent" | "remote_addr" | "country">) {
+  return [visit.email && visit.source_name, describeAgent(visit.user_agent), visit.remote_addr, visit.country && countryName(visit.country)].filter(Boolean).join(", ");
+}
+
+export interface VisitEnd {
+  title: string;
+  text: string;
+  confirm: string;
+  path: string;
+  method: "DELETE" | "PATCH" | "POST";
+  body?: string;
+}
+
+/** A device, a key or a certificate would let the visitor in again right away. */
+export function visitEnd(visit: Visit, links: SharedLink[], service: { id: number }): VisitEnd {
+  const base = `/api/v1/services/${service.id}`;
+  switch (visit.method) {
+    case "device":
+      return {
+        title: `Block ${visit.source_name}?`,
+        text: "The device can no longer connect.",
+        confirm: "Block",
+        path: `/api/v1/clients/${visit.source_id}`,
+        method: "PATCH",
+        body: JSON.stringify({ enabled: false })
+      };
+    case "key":
+      return {
+        title: `Revoke ${visit.source_name}?`,
+        text: "Apps that use this key lose access at once.",
+        confirm: "Revoke",
+        path: `${base}/keys/${visit.source_id}`,
+        method: "DELETE"
+      };
+    case "certificate":
+      return {
+        title: `Revoke ${visit.source_name}?`,
+        text: "The device loses access at once.",
+        confirm: "Revoke",
+        path: `/api/v1/client-certificates/${visit.source_id}/revoke`,
+        method: "POST"
+      };
+    default:
+      return {
+        title: `End the visit of ${visitorName(visit, links)}?`,
+        text: endVisitText(visit, links),
+        confirm: "End",
+        path: `${base}/visits/${encodeURIComponent(visit.id)}`,
+        method: "DELETE"
+      };
+  }
 }
 
 /** What happens beyond the end of the visit itself. */

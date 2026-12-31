@@ -45,6 +45,8 @@ const visit: Visit = {
   id: "a",
   method: "link",
   link_id: 4,
+  source_id: null,
+  source_name: "",
   email: "",
   remote_addr: "203.0.113.5",
   user_agent: "Mozilla/5.0 (iPhone) Safari/604.1",
