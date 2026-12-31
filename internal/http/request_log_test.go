@@ -17,6 +17,7 @@ import (
 	"portlyn/internal/accesslog"
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/limits"
 	"portlyn/internal/monitor"
 	"portlyn/internal/traffic"
 )
@@ -234,6 +235,48 @@ func TestBlockingAnAddressEverywhere(t *testing.T) {
 	}
 	if status := g.send("DELETE", "/blocked-addresses?address=198.51.100.1", "", nil); status != http.StatusConflict {
 		t.Errorf("still blocked by the network, but %d", status)
+	}
+
+	ctx := context.Background()
+	node := &domain.Node{Name: "nas"}
+	bad, office := &domain.NamedNetwork{Name: "Scanners", Kind: domain.NetworkKindAddresses, Addresses: domain.JSONStringSlice{"192.0.2.128/25"}}, &domain.NamedNetwork{Name: "Office", Kind: domain.NetworkKindAddresses, Addresses: domain.JSONStringSlice{"198.18.0.0/24"}}
+	for _, item := range []any{node, bad, office} {
+		if err := g.db.Create(item).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := g.namedNetworks.SaveNodeAddress(ctx, domain.NodeAddress{NodeID: node.ID, Source: domain.NodeAddressTunnel, Family: 4, Address: "198.18.1.9", SeenAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.networks.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for address, owner := range map[string]string{"198.18.0.7": "the network Office", "198.18.1.9": "the node nas", "198.18.1.0/24": "the node nas", "192.168.7.1": "a private network"} {
+		var refused struct {
+			Error struct{ Code, Message string }
+		}
+		if status := g.send("POST", "/blocked-addresses", `{"address":"`+address+`"}`, &refused); status != http.StatusConflict || refused.Error.Code != "own_network" || refused.Error.Message != address+" belongs to "+owner {
+			t.Errorf("%s: %d %+v", address, status, refused.Error)
+		}
+	}
+	if status := g.send("POST", "/blocked-addresses", `{"address":"198.18.0.7","own":true}`, nil); status != http.StatusOK {
+		t.Errorf("with consent: %d", status)
+	}
+	before := lists()
+	ref := limits.NetworkRef(bad.ID)
+	for _, id := range []uint{first.DomainID, second.DomainID} {
+		if err := g.db.Model(&domain.Domain{}).Where("id = ?", id).Update("ip_blocklist", domain.JSONStringSlice{ref}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := g.db.Model(port).Update("ip_blocklist", domain.JSONStringSlice{ref}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if status := g.send("POST", "/blocked-addresses", `{"address":"192.0.2.200"}`, nil); status != http.StatusOK || !slices.Equal(lists(), []string{ref, ref, ref}) {
+		t.Errorf("a named network has it already: %d %v, was %v", status, lists(), before)
+	}
+	if status := g.send("DELETE", "/blocked-addresses?address=192.0.2.200", "", nil); status != http.StatusConflict {
+		t.Errorf("no longer blocked: %d", status)
 	}
 }
 

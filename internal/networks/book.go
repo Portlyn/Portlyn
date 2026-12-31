@@ -109,12 +109,16 @@ func (b *Book) Refresh(ctx context.Context) error {
 	return nil
 }
 
+// Recent tells whether a node still has the address.
+func (b *Book) Recent(item domain.NodeAddress) bool {
+	return !item.SeenAt.Before(b.now().Add(-addressLifetime))
+}
+
 func (b *Book) nodePrefixes(seen []domain.NodeAddress) map[uint][]netip.Prefix {
 	out := make(map[uint][]netip.Prefix)
-	oldest := b.now().Add(-addressLifetime)
 	for _, item := range seen {
 		addr, err := netip.ParseAddr(item.Address)
-		if err != nil || item.SeenAt.Before(oldest) {
+		if err != nil || !b.Recent(item) {
 			continue
 		}
 		if prefix := around(addr); !slices.Contains(out[item.NodeID], prefix) {
