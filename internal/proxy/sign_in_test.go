@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -178,6 +180,34 @@ func TestHostCookieLastsAsLongAsTheSession(t *testing.T) {
 	}
 	if rec := gate.serve(http.MethodGet, "https://wiki.other.test/", asBrowser, cookie); rec.Code != http.StatusFound {
 		t.Fatalf("an expired session still opens the service: %d", rec.Code)
+	}
+}
+
+func TestHandoverAddressIsWorthlessOnceUsed(t *testing.T) {
+	gate := newGate(t, ManagerOptions{}, protectedRoute(echo(t)))
+	login, _ := gate.signIn(t, "lena@example.com", "wiki.other.test", "")
+	token, err := gate.auth.IssueSessionBridgeToken(login.User, login.Session, "wiki.other.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(token, ".")[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := map[string]any{}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		t.Fatal(err)
+	}
+	claims["itself"] = token
+	for name, value := range claims {
+		text, ok := value.(string)
+		if !ok {
+			continue
+		}
+		cookie := &http.Cookie{Name: auth.SessionCookieName, Value: text}
+		if rec := gate.serve(http.MethodGet, "https://wiki.other.test/", nil, cookie); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s from the address opens the service, status %d", name, rec.Code)
+		}
 	}
 }
 

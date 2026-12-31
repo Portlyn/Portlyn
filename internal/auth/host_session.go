@@ -29,8 +29,11 @@ const (
 	hostSessionClockSkew     = 5 * time.Minute
 )
 
+// SessionBridgeClaims travel in an address, which ends up in the history and in
+// logs. They must not contain anything that works after the token was used.
 type SessionBridgeClaims struct {
-	HostToken string `json:"host_token"`
+	UserID    uint   `json:"user_id"`
+	SessionID uint   `json:"session_id"`
 	Host      string `json:"host"`
 	jwt.RegisteredClaims
 }
@@ -75,9 +78,9 @@ func (s *Service) IssueSessionBridgeToken(user *domain.User, session *domain.Ses
 	if s.sessions != nil && session == nil {
 		return "", ErrInvalidToken
 	}
-	hostToken, err := s.issueHostSessionToken(user, session, host)
-	if err != nil {
-		return "", err
+	sessionID := uint(0)
+	if session != nil {
+		sessionID = session.ID
 	}
 	jti, err := randomSessionID()
 	if err != nil {
@@ -85,7 +88,8 @@ func (s *Service) IssueSessionBridgeToken(user *domain.User, session *domain.Ses
 	}
 	now := time.Now().UTC()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, SessionBridgeClaims{
-		HostToken: hostToken,
+		UserID:    user.ID,
+		SessionID: sessionID,
 		Host:      host,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        jti,
@@ -111,25 +115,21 @@ func (s *Service) hostSessionSecret() []byte {
 	return mac.Sum(nil)
 }
 
-func (s *Service) issueHostSessionToken(user *domain.User, session *domain.Session, host string) (string, error) {
-	sessionID := uint(0)
-	if session != nil {
-		sessionID = session.ID
-	}
+func (s *Service) IssueHostSessionToken(claims *SessionBridgeClaims) (string, error) {
 	jti, err := randomSessionID()
 	if err != nil {
 		return "", err
 	}
 	now := time.Now().UTC()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, HostSessionClaims{
-		UserID:    user.ID,
-		SessionID: sessionID,
+		UserID:    claims.UserID,
+		SessionID: claims.SessionID,
 		TokenType: hostSessionTokenType,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        jti,
 			Issuer:    s.issuer,
-			Subject:   fmt.Sprintf("%d", user.ID),
-			Audience:  jwt.ClaimStrings{host},
+			Subject:   fmt.Sprintf("%d", claims.UserID),
+			Audience:  jwt.ClaimStrings{claims.Host},
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(s.hostTokenTTL())),
 		},
@@ -251,6 +251,10 @@ func (s *Service) IsPortlynCredential(token string) bool {
 	if LooksLikeAPIToken(token) {
 		return true
 	}
+	// Apps send headers of any length, only the shape of a token is worth a look.
+	if strings.Count(token, ".") != 2 {
+		return false
+	}
 	for _, key := range [][]byte{s.jwtSigningSecret, s.hostSessionSecret()} {
 		_, err := jwt.Parse(token, func(token *jwt.Token) (any, error) {
 			if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
@@ -276,7 +280,7 @@ func (s *Service) ParseSessionBridgeToken(tokenString string) (*SessionBridgeCla
 		return nil, err
 	}
 	claims, ok := token.Claims.(*SessionBridgeClaims)
-	if !ok || !token.Valid || claims.Subject != sessionBridgeSubject || strings.TrimSpace(claims.HostToken) == "" {
+	if !ok || !token.Valid || claims.Subject != sessionBridgeSubject || claims.UserID == 0 {
 		return nil, ErrInvalidToken
 	}
 	return claims, nil

@@ -133,7 +133,7 @@ func TestHostTokenOfAnEarlierDatabaseIsRefused(t *testing.T) {
 	service, users := newStoreBackedService(t)
 	ctx := context.Background()
 	login := signedInUser(t, service, users)
-	token, err := service.issueHostSessionToken(login.User, login.Session, "wiki.example.com")
+	token, err := service.IssueHostSessionToken(&SessionBridgeClaims{UserID: login.User.ID, SessionID: login.Session.ID, Host: "wiki.example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
