@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	stdhttp "net/http"
 	"slices"
 	"strings"
@@ -33,6 +34,18 @@ func (s *Server) handleSetMyLanguage(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 	s.auth.InvalidateUser(user.ID)
 	w.WriteHeader(stdhttp.StatusNoContent)
+}
+
+// withFreshLanguage reads the language past the session cache. Another hub may have saved it a
+// moment ago, and the browser would go back to the old one.
+func (s *Server) withFreshLanguage(ctx context.Context, user *domain.User) *domain.User {
+	stored, err := s.users.GetByID(ctx, user.ID)
+	if err != nil {
+		return user
+	}
+	fresh := *user
+	fresh.Language = stored.Language
+	return &fresh
 }
 
 // cleanAuthTexts leaves out empty texts, the pages then fall back to the text for all languages.

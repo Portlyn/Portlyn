@@ -499,7 +499,7 @@ func (s *Server) handleMe(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		BootstrapDismissed bool `json:"bootstrap_dismissed"`
 		MFARequiredForRole bool `json:"mfa_required_for_role"`
 	}{
-		User:               user,
+		User:               s.withFreshLanguage(r.Context(), user),
 		BootstrapRequired:  s.auth.BootstrapRequired(r.Context(), user),
 		BootstrapDismissed: dismissed,
 		MFARequiredForRole: s.auth.MFARequiredForUser(r.Context(), user),

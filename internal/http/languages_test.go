@@ -109,6 +109,20 @@ func TestCodesArriveInTheLanguageOfTheAccount(t *testing.T) {
 	}
 }
 
+func TestALanguageSavedByAnotherHubIsKnownAtOnce(t *testing.T) {
+	server, cleanup := newIntegrationServer(t)
+	defer cleanup()
+	user, login := addUser(t, server, "lena@example.com", domain.RoleViewer)
+	for _, language := range []string{"de", "fr"} {
+		if err := server.users.UpdateColumns(t.Context(), user.ID, map[string]any{"language": language}); err != nil {
+			t.Fatal(err)
+		}
+		if rec := callAPI(t, server, http.MethodGet, "/api/v1/me", "", login.Token); !strings.Contains(rec.Body.String(), `"language":"`+language+`"`) {
+			t.Fatalf("not %s: %s", language, rec.Body)
+		}
+	}
+}
+
 func TestOwnTextsOfTheSignInPageByLanguage(t *testing.T) {
 	server, cleanup := newIntegrationServer(t)
 	defer cleanup()
