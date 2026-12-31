@@ -39,11 +39,11 @@ func (s *Server) tunnelView(ctx context.Context) tunnelView {
 func (s *Server) evaluateNodeStatus(node *domain.Node, view tunnelView) {
 	seen := time.Now()
 	if node.LastHeartbeatAt != nil && s.cfg.NodeOfflineAfter > 0 {
-		node.Status = domain.NodeStatusOnline
-		if time.Since(*node.LastHeartbeatAt) > s.cfg.NodeOfflineAfter {
-			node.Status = domain.NodeStatusOffline
+		node.Status = domain.NodeStatusOffline
+		if time.Since(*node.LastHeartbeatAt) <= s.cfg.NodeOfflineAfter {
+			node.Status = domain.NodeStatusOnline
+			seen = *node.LastHeartbeatAt
 		}
-		seen = *node.LastHeartbeatAt
 	}
 	// Only the hub that the packets reach sees the handshake. The others go by
 	// the last report of the node.
