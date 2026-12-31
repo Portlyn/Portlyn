@@ -27,6 +27,8 @@ export interface MainCell {
   sub?: ReactNode;
   icon?: ReactNode;
   href?: string;
+  /** Opens the address in a new tab. */
+  external?: boolean;
   onClick?: () => void;
 }
 
@@ -83,7 +85,7 @@ export function DataTable<T>({
               {cell.icon}
               <span>
                 {cell.href ? (
-                  <Link href={cell.href} className={styles.title}>
+                  <Link href={cell.href} className={styles.title} {...(cell.external && { target: "_blank", rel: "noreferrer" })}>
                     {cell.title}
                   </Link>
                 ) : cell.onClick ? (

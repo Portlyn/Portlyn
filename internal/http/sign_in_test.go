@@ -220,6 +220,10 @@ func TestAppsOfAViewer(t *testing.T) {
 	addService(t, server, domain.Service{Name: "Photos", AccessMode: domain.AccessModePublic, Enabled: true})
 	addService(t, server, domain.Service{Name: "Wiki", AccessMode: domain.AccessModeAuthenticated, Enabled: true})
 	addService(t, server, domain.Service{Name: "Nobody", AccessMode: domain.AccessModeRestricted, Enabled: true})
+	paused := addService(t, server, domain.Service{Name: "Paused", AccessMode: domain.AccessModePublic})
+	if err := server.db.Model(&domain.Service{}).Where("id = ?", paused.ID).Update("enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	rec := callAPI(t, server, http.MethodGet, "/api/v1/services", "", login.Token)
 	var apps []struct {

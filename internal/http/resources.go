@@ -41,7 +41,7 @@ func (s *Server) handleListServices(w stdhttp.ResponseWriter, r *stdhttp.Request
 	isViewer := user != nil && user.Role == domain.RoleViewer
 	visible := make([]domain.Service, 0, len(items))
 	for _, item := range items {
-		if isViewer && !viewerCanAccessService(user, groupIDs, item) {
+		if isViewer && (!item.Enabled || !viewerCanAccessService(user, groupIDs, item)) {
 			continue
 		}
 		visible = append(visible, item)
