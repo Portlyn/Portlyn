@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"time"
 
@@ -32,7 +33,7 @@ func (s *Server) applySetupFile(ctx context.Context, path string, last *setupAtt
 		err = file.Resolve()
 	}
 	if err != nil {
-		err = &setupLoadError{err}
+		err = &setupLoadError{withoutPath(err)}
 	}
 	attempt := &setupAttempt{at: now}
 	if err == nil {
@@ -89,6 +90,19 @@ func setupProblemText(err error) string {
 		return load.Error()
 	}
 	return errInternalSetup.Error()
+}
+
+func withoutPath(err error) error {
+	if _, isPath := err.(*fs.PathError); !isPath {
+		return err
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return errors.New("the file is missing")
+	case errors.Is(err, fs.ErrPermission):
+		return errors.New("the hub is not allowed to read the file")
+	}
+	return errors.New("the file could not be read")
 }
 
 type setupLoadError struct{ error }

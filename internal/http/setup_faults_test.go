@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"errors"
 	stdhttp "net/http"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -132,5 +134,26 @@ func TestSetupNamesTheProblemBehindAnInternalError(t *testing.T) {
 	problem := setupProblem(t, server, "nodes: [{name: nas, typo: x}]\ndomains: [{name: example.com}]")
 	if problem != `node nas: unknown field "typo"` {
 		t.Fatal(problem)
+	}
+}
+
+func TestMissingSetupFileIsSaidWithoutItsPath(t *testing.T) {
+	server := newSetupTestServer(t)
+	path := filepath.Join(t.TempDir(), "home.yaml")
+	if server.applySetupFile(context.Background(), path, nil); server.setup.problem != "the file is missing" {
+		t.Fatal(server.setup.problem)
+	}
+}
+
+func TestSetupLeavesNothingRunning(t *testing.T) {
+	server := newSetupTestServer(t)
+	applySetup(t, server, wholeSetup, SetupOptions{})
+	before := runtime.NumGoroutine()
+	for range 20 {
+		applySetup(t, server, wholeSetup, SetupOptions{DryRun: true})
+	}
+	time.Sleep(50 * time.Millisecond)
+	if after := runtime.NumGoroutine(); after > before+5 {
+		t.Fatalf("%d goroutines instead of %d", after, before)
 	}
 }
