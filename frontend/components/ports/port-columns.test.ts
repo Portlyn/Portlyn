@@ -26,8 +26,8 @@ describe("portState", () => {
   it("tells who may use a port with a link", () => {
     const closed = { join_required: true };
     expect(portState(port({}, closed), []).label).toBe("Nobody joined yet");
-    expect(portState(port({}, closed), links).label).toBe("Open for 1 friend");
-    expect(portState(port({}, closed), [...links, ...links]).label).toBe("Open for 2 friends");
-    expect(portState(port({}, { ...closed, ip_allowlist: ["10.0.0.0/8"] }), []).label).toBe("Open for allowed networks");
+    expect(portState(port({}, closed), links).label).toBe("1 friend");
+    expect(portState(port({}, closed), [...links, ...links]).label).toBe("2 friends");
+    expect(portState(port({}, { ...closed, ip_allowlist: ["10.0.0.0/8"] }), []).label).toBe("Allowed networks");
   });
 });

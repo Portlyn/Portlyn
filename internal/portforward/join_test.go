@@ -155,6 +155,26 @@ func TestTicketsOverTheGamePort(t *testing.T) {
 	}
 }
 
+func TestBrowsersAskingForTheirAddressAreNotRefused(t *testing.T) {
+	item := joinPort(t)
+	item.Protocol = "udp"
+	m, _ := start(t, Options{}, item)
+	conn, err := net.Dial("udp", net.JoinHostPort("127.0.0.1", itoa(item.ListenPort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	_, _ = conn.Write(stunMessage(stunBinding, allocate(""), nil))
+	buf := make([]byte, 64)
+	if n, err := conn.Read(buf); err != nil || n != 28 || binary.BigEndian.Uint16(buf) != stunBindingError {
+		t.Fatalf("answer %x, %v", buf[:n], err)
+	}
+	if status := m.Status(1); status.Denied != 0 {
+		t.Fatal("counts as refused")
+	}
+}
+
 func TestTicketsNeedAPortForGuests(t *testing.T) {
 	item := forward(freePort(t), lineEcho(t))
 	item.IPAllowlist = domain.JSONStringSlice{"192.0.2.1"}

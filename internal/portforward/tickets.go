@@ -16,6 +16,8 @@ import (
 // ticket as the user name. So the page allows the second address of a guest,
 // over the same way the game will take. There is no TURN service behind it.
 const (
+	stunBinding       = 0x0001
+	stunBindingError  = 0x0111
 	turnAllocate      = 0x0003
 	turnAllocateError = 0x0113
 	stunCookie        = 0x2112A442
@@ -138,11 +140,19 @@ func (d *ticketDesk) serve(source io.Reader, conn net.Conn, addr netip.Addr) boo
 	return true
 }
 
-// answerTurn asks for a name first and refuses afterwards.
+// answerTurn asks for a name first and refuses afterwards. Browsers ask for
+// their own address at the same port and wait for some answer.
 func answerTurn(packet []byte) (reply []byte, ticket string, ok bool) {
 	if len(packet) < stunHeader || len(packet) > stunHeader+maxStunBody ||
-		binary.BigEndian.Uint16(packet) != turnAllocate || binary.BigEndian.Uint32(packet[4:]) != stunCookie ||
+		binary.BigEndian.Uint32(packet[4:]) != stunCookie ||
 		int(binary.BigEndian.Uint16(packet[2:])) != len(packet)-stunHeader {
+		return nil, "", false
+	}
+	switch binary.BigEndian.Uint16(packet) {
+	case turnAllocate:
+	case stunBinding:
+		return stunMessage(stunBindingError, packet, stunAttribute(nil, stunError, []byte{0, 0, 4, 0})), "", true
+	default:
 		return nil, "", false
 	}
 	for rest := packet[stunHeader:]; len(rest) >= 4; {
@@ -163,10 +173,14 @@ func answerTurn(packet []byte) (reply []byte, ticket string, ok bool) {
 	} else {
 		body = stunAttribute(nil, stunError, []byte{0, 0, 4, 3})
 	}
-	reply = binary.BigEndian.AppendUint16(nil, turnAllocateError)
-	reply = binary.BigEndian.AppendUint16(reply, uint16(len(body)))
-	reply = append(reply, packet[4:stunHeader]...)
-	return append(reply, body...), ticket, true
+	return stunMessage(turnAllocateError, packet, body), ticket, true
+}
+
+func stunMessage(kind uint16, request, body []byte) []byte {
+	out := binary.BigEndian.AppendUint16(nil, kind)
+	out = binary.BigEndian.AppendUint16(out, uint16(len(body)))
+	out = append(out, request[4:stunHeader]...)
+	return append(out, body...)
 }
 
 func stunAttribute(out []byte, kind uint16, value []byte) []byte {

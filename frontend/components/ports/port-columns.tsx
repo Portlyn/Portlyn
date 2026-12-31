@@ -27,9 +27,9 @@ export function portState(item: PortForward, links: JoinLink[]): { tone: Tone; l
   }
   const guests = guestsOf(item, links);
   if (guests === 0) {
-    return item.ip_allowlist.length > 0 ? { tone: "ok", label: "Open for allowed networks" } : { tone: "wait", label: "Nobody joined yet" };
+    return item.ip_allowlist.length > 0 ? { tone: "ok", label: "Allowed networks" } : { tone: "wait", label: "Nobody joined yet" };
   }
-  return { tone: "ok", label: guests === 1 ? "Open for 1 friend" : `Open for ${guests} friends` };
+  return { tone: "ok", label: guests === 1 ? "1 friend" : `${guests} friends` };
 }
 
 export function portColumns(links: JoinLink[]): Column<PortForward>[] {
