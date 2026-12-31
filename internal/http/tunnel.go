@@ -232,6 +232,10 @@ func (s *Server) handleRevokeNodeTunnel(w stdhttp.ResponseWriter, r *stdhttp.Req
 	if !ok {
 		return
 	}
+	if err := s.enrollmentTokens.DeleteUnusedForNode(r.Context(), id); err != nil {
+		s.internalError(w, err)
+		return
+	}
 	if err := s.tunnel.RevokeNode(r.Context(), id); err != nil {
 		s.handleStoreError(w, err)
 		return
