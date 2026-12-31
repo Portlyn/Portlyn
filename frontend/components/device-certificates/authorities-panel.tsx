@@ -43,6 +43,7 @@ export function AuthoritiesPanel({ items, onChanged }: { items: Authority[]; onC
         <Button onClick={() => form.show(null)}>Use your own</Button>
       </PanelHead>
       <DataTable
+        section="client_authorities"
         items={items}
         rowKey={(item) => item.id}
         main={(item) => ({

@@ -86,6 +86,7 @@ export default function NetworksPage() {
         </PanelHead>
         {items ? (
           <DataTable
+            section="networks"
             items={items}
             rowKey={(item) => item.id}
             main={(item) => ({
@@ -117,6 +118,7 @@ export default function NetworksPage() {
       </Panel>
 
       <Drawer
+        source={{ section: "networks", id: form.item?.id }}
         open={form.open}
         onClose={form.close}
         title={form.item ? form.item.name : "New network"}

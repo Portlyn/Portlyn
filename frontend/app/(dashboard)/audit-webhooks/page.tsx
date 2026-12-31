@@ -121,6 +121,7 @@ export default function AuditWebhooksPage() {
         </PanelHead>
         {items ? (
           <DataTable
+            section="webhooks"
             items={items}
             rowKey={(item) => item.id}
             main={(item) => ({
@@ -159,6 +160,7 @@ export default function AuditWebhooksPage() {
       </Panel>
 
       <Drawer
+        source={{ section: "webhooks", id: form.item?.id }}
         open={form.open}
         onClose={form.close}
         title={form.item?.name ?? "New webhook"}
