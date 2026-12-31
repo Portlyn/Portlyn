@@ -61,6 +61,11 @@ describe("the form of a provider", () => {
     expect(draftProblems({ ...draftFrom(item), part: "work" }, item, []).clientSecret).toBeTruthy();
   });
 
+  it("takes over accounts only where addresses are checked", () => {
+    const kinds = Object.keys(presets) as ProviderKind[];
+    expect(kinds.filter((kind) => newDraft(kind).linkByEmail)).toEqual(["google", "github"]);
+  });
+
   it("keeps an own name when the provider changes", () => {
     expect(switchKind(newDraft("google"), "github").name).toBe("GitHub");
     expect(switchKind({ ...newDraft("google"), name: "Family" }, "github").name).toBe("Family");

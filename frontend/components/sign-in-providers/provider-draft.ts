@@ -31,7 +31,8 @@ export function newDraft(kind: ProviderKind): ProviderDraft {
     newcomers: "nobody",
     domains: [],
     approve: false,
-    linkByEmail: kind !== "microsoft",
+    // Own servers may let people register with any address.
+    linkByEmail: presets[kind].verified === true,
     verified: presets[kind].verified ?? true,
     claim: presets[kind].claim,
     admins: [],

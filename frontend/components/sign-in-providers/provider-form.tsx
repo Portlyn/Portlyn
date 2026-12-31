@@ -59,6 +59,11 @@ export function ProviderForm({
 
   return (
     <Form id={id} onSubmit={submit}>
+      {error ? (
+        <div ref={(node) => node?.scrollIntoView?.({ block: "center" })}>
+          <Notice>{error}</Notice>
+        </div>
+      ) : null}
       <Select
         label="Provider"
         value={draft.kind}
@@ -158,8 +163,7 @@ export function ProviderForm({
         ) : null}
       </FieldGroup>
 
-      {preset.claim ? <GroupFields draft={draft} onChange={change} groups={groups} seen={item?.seen_values ?? {}} problems={shown} /> : null}
-      {error ? <Notice>{error}</Notice> : null}
+      {item && preset.claim ? <GroupFields draft={draft} onChange={change} groups={groups} seen={item.seen_values} problems={shown} /> : null}
     </Form>
   );
 }

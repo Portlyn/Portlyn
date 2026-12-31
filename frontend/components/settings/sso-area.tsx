@@ -35,6 +35,12 @@ function StateCell({ item }: { item: SignInProvider }) {
   return <Status tone="ok">On</Status>;
 }
 
+function refusalText(err: unknown) {
+  if (!(err instanceof ApiError)) return "The hub did not answer.";
+  if (err.code === "provider_private_address") return "This address is in a private network. Turn on \"Is in my own network\" if that is right.";
+  return err.message.charAt(0).toUpperCase() + err.message.slice(1);
+}
+
 const columns: Column<SignInProvider>[] = [
   {
     key: "test",
@@ -88,7 +94,7 @@ export function SsoArea(area: AuthArea) {
         form.close();
         if (!form.item) created.show(saved);
       } catch (err) {
-        setRefused(err instanceof ApiError ? err.message.charAt(0).toUpperCase() + err.message.slice(1) : "The hub did not answer.");
+        setRefused(refusalText(err));
       }
     }, "");
     if (done) await reload();
