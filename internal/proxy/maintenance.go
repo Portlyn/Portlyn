@@ -28,12 +28,10 @@ func compileStandby(config RouteConfig) (standby, error) {
 	return standby{Maintenance: config.Delivery.Maintenance, Paused: config.Paused, Exempt: exempt}, err
 }
 
-// outOfService answers for a service that is paused or under maintenance, and
-// returns which of the two it is.
-func (m *Manager) outOfService(w http.ResponseWriter, r *http.Request, route Route) string {
+// closedFor says why a visitor does not reach a service that is paused or under
+// maintenance. It is empty when the service is open.
+func (m *Manager) closedFor(r *http.Request, route Route) string {
 	if route.Standby.Paused {
-		w.Header().Set("Retry-After", retryAfter(pausedRetry))
-		refuse(w, r, http.StatusServiceUnavailable, "paused", "the service is paused", visitorPage{Title: route.ServiceName + " is paused", Text: "Try again later.", Retry: true})
 		return "paused"
 	}
 	if !route.Standby.On {
@@ -42,8 +40,16 @@ func (m *Manager) outOfService(w http.ResponseWriter, r *http.Request, route Rou
 	if client, err := m.realClientIP(r); err == nil && limits.Contains(route.Standby.Exempt, client) {
 		return ""
 	}
-	refuseForMaintenance(w, r, route)
 	return "maintenance"
+}
+
+func refuseClosed(w http.ResponseWriter, r *http.Request, route Route, reason string) {
+	if reason == "maintenance" {
+		refuseForMaintenance(w, r, route)
+		return
+	}
+	w.Header().Set("Retry-After", retryAfter(pausedRetry))
+	refuse(w, r, http.StatusServiceUnavailable, "paused", "the service is paused", visitorPage{Title: route.ServiceName + " is paused", Text: "Try again later.", Retry: true})
 }
 
 func refuseForMaintenance(w http.ResponseWriter, r *http.Request, route Route) {

@@ -472,9 +472,10 @@ func (m *Manager) Handler() http.Handler {
 			reason = string(refused)
 			return
 		}
-		if state := m.outOfService(writer, r, route); state != "" {
+		if closed := m.closedFor(r, route); closed != "" {
+			refuseClosed(writer, r, route, closed)
 			outcome = "closed"
-			reason = state
+			reason = closed
 			return
 		}
 

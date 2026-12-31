@@ -35,14 +35,20 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 	if ip, err := m.realClientIP(r); err == nil {
 		remoteAddr = ip.String()
 	}
-	// Messengers load links for a preview, so only the button uses the link up.
+	// Messengers load links for a preview, so only the button uses the link up,
+	// and not while the service is closed anyway.
 	open := m.auth.CheckMagicLink
-	if r.Method == http.MethodPost {
+	closed := m.closedFor(r, route)
+	if r.Method == http.MethodPost && closed == "" {
 		open = m.auth.ConsumeMagicLink
 	}
 	if err := open(r.Context(), route.ServiceID, token, remoteAddr); err != nil {
 		refuse(w, r, http.StatusForbidden, "invalid_magic_link", "magic link is invalid or expired",
 			visitorPage{Title: "This link no longer works", Text: "Ask the person who sent it for a new one."})
+		return true
+	}
+	if closed != "" {
+		refuseClosed(w, r, route, closed)
 		return true
 	}
 	if r.Method != http.MethodPost {
