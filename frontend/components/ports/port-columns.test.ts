@@ -19,6 +19,8 @@ describe("portState", () => {
   it("names what is wrong first", () => {
     expect(portState(port({}), [])).toEqual({ tone: "ok", label: "Open" });
     expect(portState(port({ state: "error", error: "target refused the connection", unpublished: ["1:1"] }), []).label).toBe("target refused the connection");
+    const taken = "UDP port 2457 is already in use on this host";
+    expect(portState(port({ state: "error", error: taken }), [])).toEqual({ tone: "bad", label: "Port is taken", title: taken });
     expect(portState(port({ unpublished: ["25565:25565"] }), [])).toEqual({ tone: "bad", label: "Not published in Docker" });
     expect(portState(port({ state: "disabled" }), []).label).toBe("Paused");
   });

@@ -10,7 +10,6 @@ import { Panel, PanelFoot, PanelHead } from "@/components/ui/panel";
 import { type Column, DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime, formatRelative } from "@/lib/format";
-import { effectiveSource, whoOf } from "@/lib/service-access";
 import type { Service } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useResource } from "@/lib/use-resource";
@@ -127,9 +126,9 @@ export function SharingPanels({ service, open, onClose }: { service: Service; op
         </Panel>
       ) : null}
       {error ? <LoadError message={error} onRetry={reload} /> : null}
-      {data && (visits.length > 0 || whoOf(effectiveSource(service)) !== "public") ? (
+      {visits.length > 0 ? (
         <Panel>
-          <PanelHead title="Who is in" note={visits.length > 0 ? visits.length : undefined} />
+          <PanelHead title="Who is in" note={visits.length} />
           <DataTable
             items={all ? visits : visits.slice(0, SHORT)}
             rowKey={(visit) => visit.id}
@@ -147,7 +146,7 @@ export function SharingPanels({ service, open, onClose }: { service: Service; op
                 <IconLogout />
               </Button>
             )}
-            empty="Nobody right now."
+            empty=""
           />
           {visits.length > SHORT ? (
             <PanelFoot>

@@ -1,6 +1,9 @@
 "use client";
 
+import { useState } from "react";
+
 import { FieldRow, TextField } from "@/components/ui/field";
+import { More } from "@/components/ui/more";
 import { Select, TagsField } from "@/components/ui/select";
 import type { TagParseResult } from "@/lib/access-rules";
 import { buildServiceHostname } from "@/lib/service-host";
@@ -40,6 +43,7 @@ export function AddressFields({
   noPath?: boolean;
 }) {
   const problems = addressProblem(draft);
+  const [pathOpen] = useState(draft.path.trim().length > 1);
   const domain = domains.find((item) => String(item.id) === draft.domainID);
   const host = buildServiceHostname(domain?.name, draft.subdomain);
   return (
@@ -63,15 +67,17 @@ export function AddressFields({
         />
       </FieldRow>
       {noPath ? null : (
-        <TextField
-          label="Path"
-          value={draft.path}
-          onChange={(path) => onChange({ path })}
-          placeholder="/"
-          hint={host ? `${host}${draft.path.trim() === "/" ? "" : draft.path.trim()}` : undefined}
-          autoCapitalize="none"
-          spellCheck={false}
-        />
+        <More open={pathOpen}>
+          <TextField
+            label="Path"
+            value={draft.path}
+            onChange={(path) => onChange({ path })}
+            placeholder="/"
+            hint={host ? `${host}${draft.path.trim() === "/" ? "" : draft.path.trim()}` : undefined}
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+        </More>
       )}
       {draft.subdomain.trim().startsWith("*") ? (
         <TagsField

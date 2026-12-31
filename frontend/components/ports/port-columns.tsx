@@ -15,10 +15,11 @@ const states: Record<PortForwardStatus["state"], { tone: Tone; label: string }> 
   lockdown: { tone: "warn", label: "Lockdown" }
 };
 
-export function portState(item: PortForward, links: JoinLink[]): { tone: Tone; label: string } {
+export function portState(item: PortForward, links: JoinLink[]): { tone: Tone; label: string; title?: string } {
   const { state, error, unpublished } = item.status;
   if (error || state !== "listening") {
-    return { tone: states[state].tone, label: error || states[state].label };
+    const label = error?.includes("already in use") ? "Port is taken" : error || states[state].label;
+    return { tone: states[state].tone, label, ...(error ? { title: error } : {}) };
   }
   if (unpublished?.length) {
     return { tone: "bad", label: "Not published in Docker" };
@@ -85,9 +86,9 @@ export function portColumns(links: JoinLink[]): Column<PortForward>[] {
       label: "Status",
       width: "minmax(150px, 1.2fr)",
       render: (item) => {
-        const { tone, label } = portState(item, links);
+        const { tone, label, title } = portState(item, links);
         return (
-          <Status tone={tone} title={label}>
+          <Status tone={tone} title={title ?? label}>
             {label}
             {item.status.denied > 0 ? `, ${item.status.denied} refused` : ""}
           </Status>

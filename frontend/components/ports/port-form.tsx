@@ -9,9 +9,11 @@ import { MissingLines } from "@/components/ports/missing-lines";
 import { StartPageFields } from "@/components/ports/start-page-fields";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { FieldRow, Form, Segments, Switch, TextField } from "@/components/ui/field";
+import { More } from "@/components/ui/more";
+import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { type Game, sidePorts } from "@/lib/games";
-import { type Limits, limitsOf } from "@/lib/limits";
+import { type Limits, limitsOf, sameLimits } from "@/lib/limits";
 import {
   draftFrom,
   formatPortRange,
@@ -43,6 +45,7 @@ export function PortForm({
   onSubmit: (payloads: PortForwardPayload[]) => void;
 }) {
   const [draft, setDraft] = useState<PortForwardDraft>(() => ({ ...draftFrom(item), ...preset }));
+  const [detailed] = useState(!sameLimits(draft.limits, limitsOf()) || Boolean(draft.proxyProtocol) || draft.staysOpen);
   const [checked, setChecked] = useState(false);
   const [warning, setWarning] = useState<(OwnRefusal & { payloads: PortForwardPayload[] }) | null>(null);
   const update = (next: Partial<PortForwardDraft>) => setDraft((current) => ({ ...current, ...next }));
@@ -77,6 +80,7 @@ export function PortForm({
   return (
     <>
       <Form id={id} onSubmit={() => void submit()}>
+        {item?.status.error ? <Notice>{item.status.error}</Notice> : null}
         <MissingLines lines={item?.status.unpublished} />
         <Select
           label="Game"
@@ -157,21 +161,23 @@ export function PortForm({
             onChange={(joinRequired) => update({ joinRequired })}
           />
         ) : null}
-        <AccessLimits limits={draft.limits} onChange={changeLimits} />
-        {draft.protocol === "udp" ? null : (
-          <Select
-            label="PROXY protocol"
-            hint="Tells the server the real address, the server has to expect it"
-            value={draft.proxyProtocol}
-            clearLabel="Off"
-            options={[
-              { value: "1", label: "Version 1" },
-              { value: "2", label: "Version 2" }
-            ]}
-            onChange={(version) => update({ proxyProtocol: version as PortForwardDraft["proxyProtocol"] })}
-          />
-        )}
-        <Switch label="Stays open during a lockdown" checked={draft.staysOpen} onChange={(staysOpen) => update({ staysOpen })} />
+        <More open={detailed}>
+          <AccessLimits limits={draft.limits} onChange={changeLimits} />
+          {draft.protocol === "udp" ? null : (
+            <Select
+              label="PROXY protocol"
+              hint="Tells the server the real address, the server has to expect it"
+              value={draft.proxyProtocol}
+              clearLabel="Off"
+              options={[
+                { value: "1", label: "Version 1" },
+                { value: "2", label: "Version 2" }
+              ]}
+              onChange={(version) => update({ proxyProtocol: version as PortForwardDraft["proxyProtocol"] })}
+            />
+          )}
+          <Switch label="Stays open during a lockdown" checked={draft.staysOpen} onChange={(staysOpen) => update({ staysOpen })} />
+        </More>
       </Form>
       <ConfirmDialog
         open={warning !== null}
