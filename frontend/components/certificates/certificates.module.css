@@ -2,12 +2,65 @@
   margin: -17px -16px -16px;
 }
 
-.notice {
+.help {
+  display: grid;
+  gap: 14px;
+}
+
+.help:not(:last-child) {
   margin-bottom: 16px;
 }
 
-.notice + .facts {
+.help + .facts {
   margin-top: 0;
+}
+
+.steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li[data-state="wait"] > span {
+  color: var(--text);
+}
+
+.steps li[data-state="wait"] > span::before {
+  animation: pulse 1200ms ease-in-out infinite alternate;
+}
+
+.steps li[data-state="off"] > span {
+  color: var(--text-3);
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.25;
+  }
+}
+
+.reason {
+  display: block;
+  font-weight: 500;
+}
+
+.next {
+  display: block;
+  color: var(--text-2);
+}
+
+.pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--text-2);
+}
+
+.pick input {
+  display: none;
 }
 
 .names span {

@@ -1,5 +1,6 @@
 export const areas = [
   { value: "general", label: "General" },
+  { value: "https", label: "HTTPS" },
   { value: "sign-in", label: "Sign-in page" },
   { value: "sso", label: "Single sign-on" },
   { value: "codes", label: "Email codes" },

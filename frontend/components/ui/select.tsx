@@ -158,11 +158,12 @@ export function TagsField({
   label,
   hint,
   action,
+  error: outerError,
   values,
   onChange,
   parse,
   placeholder
-}: Omit<FieldProps, "error" | "label"> & {
+}: Omit<FieldProps, "label"> & {
   label: string;
   values: string[];
   onChange: (values: string[]) => void;
@@ -194,7 +195,7 @@ export function TagsField({
   };
 
   return (
-    <Field label={label} hint={hint} error={error} action={action}>
+    <Field label={label} hint={hint} error={error || outerError} action={action}>
       {({ id, describedBy, invalid }) => (
         <div className={styles.box} data-tags data-invalid={invalid}>
           {values.map((value) => (

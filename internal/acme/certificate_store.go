@@ -59,6 +59,13 @@ func (s *DBCertificateStore) GetCertificate(ctx context.Context, domainName stri
 	return s.cache.get(ctx, normalizeDomain(domainName), s.LoadCertificate)
 }
 
+// Any tells whether at least one certificate is stored that is still valid.
+func (s *DBCertificateStore) Any(ctx context.Context) bool {
+	var count int64
+	err := s.db.WithContext(ctx).Model(&domain.StoredTLSCertificate{}).Where("not_after > ?", time.Now().UTC()).Count(&count).Error
+	return err == nil && count > 0
+}
+
 func (s *DBCertificateStore) LoadCertificate(ctx context.Context, domainName string) (*tls.Certificate, error) {
 	var item domain.StoredTLSCertificate
 	err := s.db.WithContext(ctx).Where("domain = ?", normalizeDomain(domainName)).First(&item).Error

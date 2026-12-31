@@ -1,4 +1,4 @@
-import type { User } from "@/lib/types";
+import type { Domain, User } from "@/lib/types";
 
 export type SetupStep = "account" | "factor" | "domain";
 
@@ -17,4 +17,18 @@ export function stepsFor(user: User): SetupStep[] {
 /** Nobody may skip a second factor that the server requires for their role. */
 export function maySkipFactor(user: User) {
   return !(user.mfa_required_for_role && !user.must_change_password);
+}
+
+export function hostOf(address: string) {
+  try {
+    return new URL(address).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** The domain from the installation: the one of the dashboard, or the only one there is. */
+export function knownDomain(domains: Domain[], dashboard: string): Domain | null {
+  const host = hostOf(dashboard);
+  return domains.find((domain) => domain.name === host) ?? (domains.length === 1 ? domains[0] : null);
 }

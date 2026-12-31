@@ -71,6 +71,48 @@ const (
 	DNSProviderTypeHetzner    = "hetzner"
 	DNSProviderTypeRoute53    = "route53"
 	DNSProviderTypeDO         = "digitalocean"
+	DNSProviderTypeNetcup     = "netcup"
+	DNSProviderTypeIONOS      = "ionos"
+	DNSProviderTypeOVH        = "ovh"
+	DNSProviderTypePorkbun    = "porkbun"
+	DNSProviderTypeINWX       = "inwx"
+	DNSProviderTypeDeSEC      = "desec"
+	DNSProviderTypeGandi      = "gandi"
+	DNSProviderTypeDuckDNS    = "duckdns"
+)
+
+const (
+	DNSTestOK          = "ok"
+	DNSTestFailed      = "failed"
+	DNSTestUnreachable = "unreachable"
+	DNSTestUnverified  = "unverified"
+)
+
+// What the hub is doing for a certificate right now, empty when nothing runs.
+const (
+	CertificateStepName  = "name"
+	CertificateStepReach = "reach"
+	CertificateStepOrder = "order"
+	CertificateStepWait  = "wait"
+)
+
+const (
+	CertificateFailureNoRecord        = "no_record"
+	CertificateFailurePointsElsewhere = "points_elsewhere"
+	CertificateFailurePrivateAddress  = "private_address"
+	CertificateFailureAddressUnknown  = "address_unknown"
+	CertificateFailureNotReachable    = "not_reachable"
+	CertificateFailureProviderMissing = "provider_missing"
+	CertificateFailureProviderRefused = "provider_refused"
+	CertificateFailureProviderDown    = "provider_unreachable"
+	CertificateFailureNotPropagated   = "not_propagated"
+	CertificateFailureRateLimited     = "rate_limited"
+	CertificateFailureCAA             = "caa"
+	CertificateFailureNameRefused     = "name_refused"
+	CertificateFailureEmailRefused    = "email_refused"
+	CertificateFailureIssuerDown      = "issuer_unreachable"
+	CertificateFailureTurnedOff       = "acme_off"
+	CertificateFailureOther           = "other"
 )
 
 const (
@@ -362,8 +404,10 @@ type Domain struct {
 	Notes       string          `gorm:"type:text" json:"notes"`
 	IPAllowlist JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"ip_allowlist"`
 	IPBlocklist JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"ip_blocklist"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
+	// DNSProviderID stays empty while the hub picks the provider by itself.
+	DNSProviderID *uint     `gorm:"index" json:"dns_provider_id"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type Certificate struct {
@@ -382,6 +426,9 @@ type Certificate struct {
 	NextRenewalAt     *time.Time       `json:"next_renewal_at"`
 	RenewalWindowDays int              `gorm:"not null;default:30" json:"renewal_window_days"`
 	IsAutoRenew       bool             `gorm:"not null" json:"is_auto_renew"`
+	Imported          bool             `gorm:"not null;default:false" json:"imported"`
+	Step              string           `gorm:"size:32;not null;default:''" json:"step"`
+	FailureCode       string           `gorm:"size:64;not null;default:''" json:"failure_code"`
 	FailureCount      int              `gorm:"not null;default:0" json:"failure_count"`
 	NextAttemptAt     *time.Time       `gorm:"index" json:"next_attempt_at"`
 	DNSProviderID     *uint            `gorm:"index" json:"dns_provider_id"`
@@ -410,6 +457,7 @@ type DNSProvider struct {
 	LastTestStatus      string          `gorm:"size:64" json:"last_test_status"`
 	LastTestError       string          `gorm:"type:text" json:"last_test_error"`
 	HasStoredSecret     bool            `gorm:"not null;default:false" json:"has_stored_secret"`
+	Zones               JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"zones"`
 	MaskedConfig        JSONObject      `gorm:"-" json:"masked_config,omitempty"`
 	SupportedChallenges JSONStringSlice `gorm:"type:text;not null;default:'[\"dns-01\"]'" json:"supported_challenges"`
 	CreatedAt           time.Time       `json:"created_at"`
@@ -653,6 +701,9 @@ type AppSettings struct {
 	CrowdSecPollIntervalSecs  int             `gorm:"not null;default:60" json:"crowdsec_poll_interval_secs"`
 	UpdateCheckDisabled       bool            `gorm:"not null;default:false" json:"update_check_disabled"`
 	AlertEmails               JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"alert_emails"`
+	RedirectHTTPToHTTPS       bool            `gorm:"column:redirect_http_to_https;not null;default:false" json:"redirect_http_to_https"`
+	ACMEEmail                 string          `gorm:"column:acme_email;size:255;not null;default:''" json:"acme_email"`
+	PublicAddresses           JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"public_addresses"`
 	CreatedAt                 time.Time       `json:"created_at"`
 	UpdatedAt                 time.Time       `json:"updated_at"`
 }

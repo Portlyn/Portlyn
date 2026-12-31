@@ -13,8 +13,6 @@ Everything is driven by environment variables, usually through the `.env` that `
 FRONTEND_BASE_URL=https://portlyn.example.com
 ADMIN_EMAIL=you@example.com
 ADMIN_PASSWORD=a long random value
-ACME_ENABLED=true
-ACME_EMAIL=ops@example.com
 REQUIRE_MFA_FOR_ADMINS=true
 
 JWT_SECRET=...
@@ -60,6 +58,16 @@ DATABASE_PATH=/var/lib/portlyn/portlyn.db
 - `AUTH_RATE_LIMIT_ATTEMPTS` is the number of wrong passwords per address and account within `AUTH_RATE_LIMIT_WINDOW`. Default `10` in `10m`. One account over all addresses and one address over all accounts get ten times as many.
 - `OIDC_MANAGE_ROLES` lets the provider give and take admin rights at each sign-in. It only applies once an admin value is set for the role claim, and the last admin always stays one. Default `true`.
 
+## Certificates
+
+Certificates need no variables. These change what the hub does by itself:
+
+- `ACME_ENABLED=false` turns automatic certificates off. `true` makes the hub refuse to start when it cannot listen on `PROXY_HTTPS_ADDR`, without a value it starts anyway and requests nothing.
+- `ACME_CA_URL` names an own ACME authority. The hub then requests names such as `nas.lan` too.
+- `ACME_RENEW_WITHIN` is the time before expiry from which certificates are renewed, 30 days by default.
+- `ACME_LEADER=false` keeps one instance of a [cluster](/operations/ha-deployment/) from renewing.
+- `REDIRECT_HTTP_TO_HTTPS` and `ACME_EMAIL` fix the settings of the same name in the dashboard under **Settings**, **HTTPS**.
+
 ## Behind a proxy
 
 - `TRUSTED_PROXY_CIDRS` lists the CIDRs of a fronting proxy you trust for `X-Forwarded-*`. Required if you set `NODE_TRUST_FORWARDED_PROTO=true`. The proxy has to send `X-Forwarded-For` and `X-Forwarded-Proto`, for services as well as for the dashboard and its nodes.
@@ -82,7 +90,7 @@ Both keep loopback and the cloud metadata address (`169.254.169.254`) blocked, a
 
 - `ALLOW_INSECURE_DEV_MODE=false`
 - `OTP_RESPONSE_INCLUDES_CODE=false`
-- `REDIRECT_HTTP_TO_HTTPS=true` once TLS works
+- The redirect to HTTPS under **Settings**, **HTTPS** once certificates work
 - `REQUIRE_MFA_FOR_ADMINS=true`, and actually enroll every admin
 - `FRONTEND_BASE_URL` and `CORS_ALLOWED_ORIGINS` on the real hostname
 

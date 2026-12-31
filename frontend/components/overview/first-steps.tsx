@@ -8,7 +8,7 @@ import styles from "./overview.module.css";
 /** Shown until the first service exists. */
 export function FirstSteps({ domains }: { domains: number }) {
   const steps = [
-    { title: "Add a domain", text: "Its DNS records point to this server", href: "/domains", done: domains > 0 },
+    { title: "Add a domain", text: "The name your services are found under", href: "/domains", done: domains > 0 },
     { title: "Publish a service", text: "An address, a target and who gets in", href: "/services", done: false }
   ];
   const next = steps.findIndex((step) => !step.done);

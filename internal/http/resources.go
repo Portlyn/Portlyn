@@ -290,6 +290,9 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 	item.LoginHosts = loginHosts
+	if !s.routeIsFree(w, r, *item) {
+		return
+	}
 	if err := s.services.Create(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return
@@ -305,6 +308,7 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "service", &deployed.ID, deployed)
+	s.requestServiceCertificate(r, *deployed)
 
 	writeJSON(w, stdhttp.StatusCreated, serviceResponse(*deployed, s.evaluateServiceHealth(r.Context(), *deployed), s.certInfoForService(r.Context(), *deployed)))
 }
@@ -488,6 +492,10 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 
+	moved := req.DomainID != nil || req.Subdomain != nil || req.Path != nil
+	if moved && !s.routeIsFree(w, r, *item) {
+		return
+	}
 	if err := s.services.Update(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return
@@ -511,6 +519,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "service", &deployed.ID, deployed)
+	s.requestServiceCertificate(r, *deployed)
 
 	writeJSON(w, stdhttp.StatusOK, serviceResponse(*deployed, s.evaluateServiceHealth(r.Context(), *deployed), s.certInfoForService(r.Context(), *deployed)))
 }

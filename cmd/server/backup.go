@@ -94,7 +94,7 @@ func runRestore(args []string) error {
 	}
 	defer file.Close()
 	fmt.Printf("Backup from %s, version %s.\n", reader.Manifest.Created.Local().Format("2006-01-02 15:04"), reader.Manifest.Version)
-	if !*yes && !yesNo(bufio.NewReader(os.Stdin), "Replace everything in the current database?", false) {
+	if !*yes && !confirmed("Replace everything in the current database?") {
 		return errors.New("nothing was changed")
 	}
 
@@ -117,6 +117,12 @@ func runRestore(args []string) error {
 	}
 	fmt.Printf("Restored %d records.\n", records)
 	return applySecrets(cfg.Secrets(), reader.Manifest.Secrets)
+}
+
+func confirmed(question string) bool {
+	fmt.Print(question + " [y/N]: ")
+	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	return slices.Contains([]string{"y", "yes"}, strings.ToLower(strings.TrimSpace(answer)))
 }
 
 func openForMaintenance(load func() (config.Config, error)) (config.Config, *gorm.DB, error) {

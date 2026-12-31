@@ -168,6 +168,8 @@ func (s *AppSettingsStore) SeedDefaults(ctx context.Context, cfg config.Config) 
 		RequireMFAForAdmins:       cfg.RequireMFAForAdmins,
 		SMTPPort:                  587,
 		SMTPEncryption:            "starttls",
+		RedirectHTTPToHTTPS:       strings.HasPrefix(strings.ToLower(cfg.FrontendBaseURL), "https://"),
+		PublicAddresses:           domain.JSONStringSlice{},
 	}
 	return s.Upsert(ctx, item)
 }

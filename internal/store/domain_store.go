@@ -24,7 +24,7 @@ func (s *DomainStore) List(ctx context.Context) ([]domain.Domain, error) {
 }
 
 func (s *DomainStore) Create(ctx context.Context, item *domain.Domain) error {
-	return s.db.WithContext(ctx).Create(item).Error
+	return conflict(s.db.WithContext(ctx).Create(item).Error)
 }
 
 func (s *DomainStore) Count(ctx context.Context) (int64, error) {
@@ -58,7 +58,7 @@ func (s *DomainStore) GetByID(ctx context.Context, id uint) (*domain.Domain, err
 }
 
 func (s *DomainStore) Update(ctx context.Context, item *domain.Domain) error {
-	return s.db.WithContext(ctx).Save(item).Error
+	return conflict(s.db.WithContext(ctx).Save(item).Error)
 }
 
 func (s *DomainStore) Delete(ctx context.Context, id uint) error {

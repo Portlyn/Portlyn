@@ -203,9 +203,9 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 			ProxyHTTPAddr:       s.cfg.ProxyHTTPAddr,
 			ProxyHTTPSAddr:      s.cfg.ProxyHTTPSAddr,
 			TLSEnabled:          s.acme != nil && s.acme.HasHTTPS(),
-			ACMEEnabled:         s.cfg.ACMEEnabled,
+			ACMEEnabled:         s.acme != nil && s.acme.Active(),
 			ACMEChallengeTypes:  []string{domain.CertificateChallengeHTTP01, domain.CertificateChallengeDNS01},
-			RedirectHTTPToHTTPS: s.cfg.RedirectHTTPToHTTPS,
+			RedirectHTTPToHTTPS: s.redirectsToHTTPS(r.Context()),
 			CheckedAt:           now,
 		},
 		Certificates: CertificateOverview{

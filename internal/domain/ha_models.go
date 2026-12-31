@@ -2,6 +2,9 @@ package domain
 
 import "time"
 
+// ImportedIssuerKey marks stored certificates that somebody brought along.
+const ImportedIssuerKey = "manual_import"
+
 type StoredTLSCertificate struct {
 	ID           uint      `gorm:"primaryKey" json:"id"`
 	Domain       string    `gorm:"uniqueIndex;size:255;not null" json:"domain"`

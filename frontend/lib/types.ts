@@ -5,7 +5,6 @@ export type AccessMethod = "session" | "oidc_only" | "pin" | "email_code" | "";
 type TLSMode = "offload" | "passthrough" | "none";
 type NodeStatus = "unknown" | "online" | "offline";
 type AuthProvider = "local" | "oidc";
-export type DNSProviderType = "cloudflare" | "hetzner" | "route53" | "digitalocean";
 
 export interface ApiErrorPayload {
   error?: {
@@ -129,8 +128,49 @@ export interface Domain {
   notes: string;
   ip_allowlist: string[];
   ip_blocklist: string[];
+  /** Null while the hub picks the provider by itself. */
+  dns_provider_id?: number | null;
   created_at: string;
   updated_at: string;
+}
+
+export type NameState = "here" | "missing" | "elsewhere" | "cloudflare" | "private" | "unknown";
+
+export interface DNSRecord {
+  type: "A" | "AAAA";
+  name: string;
+  value: string;
+}
+
+export interface DomainDNS {
+  domain_id: number;
+  domain: string;
+  state: NameState;
+  addresses: string[];
+  names: Array<{ name: string; state: NameState; addresses: string[]; reached: boolean; needed: boolean }>;
+  records: DNSRecord[];
+  dns_provider_id: number | null;
+  creates_records: boolean;
+  suggested_provider_type: string;
+  name_servers: string[];
+}
+
+/** What is known about a name before it is added. Local names have nothing but `public: false`. */
+export type NameLookup =
+  | { name: string; public: false }
+  | ({ name: string; public: true; public_addresses: string[] } & Pick<
+      DomainDNS,
+      "state" | "addresses" | "records" | "dns_provider_id" | "creates_records" | "suggested_provider_type" | "name_servers"
+    >);
+
+export interface HTTPSSettings {
+  redirect_http_to_https: boolean;
+  redirect_http_to_https_fixed: boolean;
+  acme_email: string;
+  acme_email_fixed: boolean;
+  acme_enabled: boolean;
+  public_addresses: string[];
+  detected_addresses: string[];
 }
 
 export interface Certificate {
@@ -141,6 +181,9 @@ export interface Certificate {
   type: "single" | "wildcard" | "multi_san";
   status: "pending" | "issued" | "failed" | "expiring_soon" | "renewing";
   last_error: string;
+  failure_code: string;
+  step: "" | "name" | "reach" | "order" | "wait";
+  imported: boolean;
   challenge_type: "http-01" | "dns-01";
   issuer: "letsencrypt_prod" | "letsencrypt_staging";
   sans: { id?: number; certificate_id?: number; domain_name: string }[];
@@ -161,17 +204,33 @@ export interface Certificate {
 export interface DNSProvider {
   id: number;
   name: string;
-  type: DNSProviderType;
-  config_hint: string;
+  type: string;
   is_active: boolean;
   last_tested_at: string | null;
-  last_test_status: string;
+  last_test_status: "" | "ok" | "failed" | "unreachable" | "unverified";
   last_test_error: string;
+  /** The domains that the credentials may manage. */
+  zones: string[];
   has_stored_secret: boolean;
   masked_config?: Record<string, string>;
   supported_challenges: string[];
   created_at: string;
   updated_at: string;
+}
+
+export interface DNSProviderKind {
+  type: string;
+  label: string;
+  key_url?: string;
+  creates_records: boolean;
+  fields: Array<{
+    key: string;
+    label: string;
+    required: boolean;
+    secret: boolean;
+    hint?: string;
+    options?: Array<{ value: string; label: string }>;
+  }>;
 }
 
 type TunnelStatus = "inactive" | "provisioned" | "connected" | "stale";
@@ -714,31 +773,27 @@ export interface UserPayload {
 
 export interface DomainPayload {
   name: string;
-  type: "root" | "subdomain";
-  provider: string;
+  type?: "root" | "subdomain";
   notes: string;
   ip_allowlist: string[];
   ip_blocklist: string[];
   auto_certificate?: boolean;
+  /** Zero lets the hub choose. */
+  dns_provider_id?: number;
 }
 
 export interface CertificatePayload {
-  domain_id: number;
-  primary_domain?: string;
-  type: "single" | "wildcard" | "multi_san";
-  challenge_type: "http-01" | "dns-01";
+  names: string[];
+  challenge_type?: "http-01" | "dns-01";
+  dns_provider_id?: number;
   issuer: "letsencrypt_prod" | "letsencrypt_staging";
-  sans: string[];
-  expires_at?: string;
-  renewal_window_days: number;
   is_auto_renew: boolean;
-  dns_provider_id?: number | null;
 }
 
 export interface DNSProviderPayload {
   name: string;
-  type: DNSProviderType;
-  config: Record<string, string>;
+  type: string;
+  config?: Record<string, string>;
   is_active: boolean;
 }
 

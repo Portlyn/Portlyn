@@ -40,6 +40,7 @@ describe("certificate state", () => {
     expect(expiryText(failed, now)).toEqual({ text: "Renewal failed, expires in 20 days", short: "Renewal failed" });
     expect(expiryText(never, now)).toEqual({ text: "Not issued" });
     expect(expiryText(requested, now)).toEqual({ text: "Requested" });
+    expect(expiryText({ ...requested, step: "order" }, now)).toEqual({ text: "Being issued" });
   });
 
   it("sorts the most urgent first", () => {
