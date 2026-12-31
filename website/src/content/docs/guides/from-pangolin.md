@@ -33,7 +33,7 @@ Two things stay behind, and they're the reason a one-click button wouldn't help 
 You can do this one resource at a time, with both systems live, and only cut DNS over when you're happy.
 
 1. Stand up the Portlyn hub. Follow [Install](/start/install/), or the full [expose-a-service walkthrough](/guides/expose-a-service/) if you want the whole path in one page.
-2. For each Pangolin **site**, enroll the same machine as a Portlyn **node**: open **Network**, click **Add node** and run the one-liner on the box. New keys, outbound only, same as Newt.
+2. For each Pangolin **site**, enroll the same machine as a Portlyn **node**: open **Nodes**, click **Add node** and run the one-liner on the box. New keys, outbound only, same as Newt.
 3. For each Pangolin **resource**, create a Portlyn **service** with the same domain, the same internal **Host** and **Port**, and **Runs on** set to the node from step 2.
 4. Set the access policy to match what the resource used: a PIN, a code by email, a group, or single sign-on.
 5. When a service checks out, repoint that subdomain's DNS from the Pangolin VPS to the Portlyn hub. Per-subdomain records let you migrate gradually instead of all at once.

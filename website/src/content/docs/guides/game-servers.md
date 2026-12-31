@@ -17,7 +17,7 @@ Services in Portlyn speak HTTP. Everything else, like game servers, SSH or a dat
 
 Players connect to any hostname that points at the hub, for example `play.example.com:25565`. If the DNS record is on Cloudflare, set it to **DNS only**. Cloudflare's proxy does not pass these ports.
 
-Nodes pick up changes within a minute. Until then the status is **Waiting for node**. Update the node agent if the status asks for it.
+Nodes pick up changes within seconds. Until then the status is **Waiting for node**. Update the node agent if the status asks for it.
 
 ## Docker
 

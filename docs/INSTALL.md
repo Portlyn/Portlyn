@@ -149,13 +149,28 @@ Supported providers and their credential variables:
 
 ## Node agent
 
-The node agent runs on the machine behind NAT or CGNAT. The hub exposes a one line install script that downloads the binary, verifies it, and installs a systemd unit.
+The node agent runs on the machine behind NAT or CGNAT. In the dashboard, open **Nodes**, click **Add node** and copy the command for the machine:
+
+| System | What you get |
+| --- | --- |
+| Linux, macOS | A script that verifies the agent and sets it up with systemd or launchd |
+| Docker | A container with host networking. On Linux, `127.0.0.1` in a service means the machine itself |
+| NAS | A Compose file for Synology, Unraid and TrueNAS |
+| Windows | A PowerShell line, run as administrator, that sets up a Windows service |
+
+The first node or device turns the tunnel on. It uses the host name of the dashboard and UDP port 51820, which has to be open in the firewall of the hub. The name must not run through the Cloudflare proxy, enter the IP address of the server or another name in that case. Everything can be changed under **Settings**, **Tunnel** without a restart. Nodes follow a new address, port or key by themselves. Devices whose config no longer fits are marked and need a new code.
+
+In Docker the tunnel always listens on port 51820 inside the container. `PORTLYN_TUNNEL_PORT` in the environment of Compose changes the published port. If you publish the port in another way, set `TUNNEL_PUBLIC_PORT` to it.
+
+To move a node to another machine or to repair it, choose **Install again** in its menu. The machine that runs the new command takes over the node with all its services.
+
+To remove the agent from a machine:
 
 ```bash
-curl -fsSL https://<your-hub-host>/install.sh | sudo sh -s -- --token <ENROLL_TOKEN>
+curl -fsSL https://<your-hub-host>/install.sh | sudo sh -s -- --uninstall
 ```
 
-Generate enrollment tokens in the admin UI under **Nodes**. Tokens are single use.
+`scripts/bench-tunnel.sh` measures the throughput of the tunnel over simulated lines.
 
 ## Update
 

@@ -40,13 +40,13 @@ This is the reason Portlyn exists. You have something running at home, say a das
 
 4. **Add your home box as a node.**
 
-   Open **Network** and click **Add node**. It hands you a one-time command. Run it on the home machine:
+   Open **Nodes** and click **Add node**. It hands you a one-time command for Linux, macOS, Docker, a NAS or Windows. Run it on the home machine, for example on Linux:
 
    ```bash
    curl -fsSL https://portlyn.example.com/install.sh | sudo sh -s -- --token <ENROLL_TOKEN>
    ```
 
-   The node dials the hub over WireGuard and shows up as online in a few seconds. Nothing listens for inbound traffic on the home side.
+   The node dials the hub over WireGuard and shows up as online in a few seconds. Nothing listens for inbound traffic on the home side. The VPS needs UDP port 51820 open.
 
 5. **Add the service.**
 
@@ -69,7 +69,9 @@ This is the reason Portlyn exists. You have something running at home, say a das
 
 ## If something's off
 
-- **The node shows offline.** Check the agent on the home box: `systemctl status portlyn-nodeagent`. It needs outbound access to the hub.
+- **The node shows offline.** The log of the agent on the home box names the reason: `journalctl -u portlyn-nodeagent`. It needs outbound access to the hub.
+- **The node shows "UDP 51820 does not arrive".** Open that port on the VPS, in its firewall and in the panel of the provider. The host name must not run through the Cloudflare proxy.
+- **The node shows "Tunnel revoked" or was set up anew.** Choose **Install again** in its menu and run the command on the machine.
 - **The service returns 502.** The hub can't reach the target. Confirm that host and port are right and that **Runs on** names the node, and that the service is actually up on the home box.
 - **The certificate is stuck pending.** For HTTP-01 the VPS needs port 80 reachable. For DNS-01 the token needs permission to edit records for the zone. `portlyn doctor` on the VPS catches most config mistakes.
 

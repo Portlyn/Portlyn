@@ -80,8 +80,9 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Userspace WireGuard server in the same process, backed by `wireguard-go` and gVisor netstack
 - No kernel module and no `wg-quick` glue. The tunnel itself runs in userspace; binding privileged ports may still need root, Linux capabilities, or a fronting proxy depending on the deployment
 - Per node WireGuard keypairs that never leave the node, enrollment via single use tokens
+- Node agent for Linux, macOS, Windows, Docker and NAS systems, installed with one command from the dashboard
 - Per service routing through a tunnel node by setting `node_id` on the service
-- Subnet routing so a node can advertise LAN subnets that the mesh can reach
+- Nodes report their local networks, one click shares a LAN with your devices
 - Roaming clients with a WireGuard config and QR code for the official WireGuard app
 
 ### Audit and operations
