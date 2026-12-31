@@ -3,6 +3,7 @@ package mail
 import (
 	"crypto/tls"
 	"fmt"
+	"mime"
 	"net"
 	stdmail "net/mail"
 	"net/smtp"
@@ -131,14 +132,14 @@ func writeMessage(client *smtp.Client, cfg SMTPConfig, to []string, subject, tex
 func buildMessage(cfg SMTPConfig, to []string, subject, textBody, htmlBody string) string {
 	from := sanitizeAddress(cfg.FromEmail)
 	if strings.TrimSpace(cfg.FromName) != "" {
-		from = fmt.Sprintf("%s <%s>", sanitizeHeaderValue(cfg.FromName), from)
+		from = (&stdmail.Address{Name: sanitizeHeaderValue(cfg.FromName), Address: from}).String()
 	}
 	dateHeader := time.Now().UTC().Format(time.RFC1123Z)
 	messageID := buildMessageID(cfg.FromEmail)
 	headers := []string{
 		fmt.Sprintf("From: %s", from),
 		"To: undisclosed-recipients:;",
-		fmt.Sprintf("Subject: %s", sanitizeHeaderValue(subject)),
+		fmt.Sprintf("Subject: %s", mime.QEncoding.Encode("utf-8", sanitizeHeaderValue(subject))),
 		fmt.Sprintf("Date: %s", dateHeader),
 		fmt.Sprintf("Message-ID: %s", messageID),
 		"MIME-Version: 1.0",
