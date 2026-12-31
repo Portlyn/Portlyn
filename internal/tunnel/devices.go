@@ -15,7 +15,8 @@ import (
 var ErrNetworkNotOffered = errors.New("no chosen node announces this network")
 
 // DeviceAccess says what a device may reach. Without networks it is
-// everything its nodes announce, now and later.
+// everything its nodes announce, now and later. A change with nil networks
+// keeps the current ones.
 type DeviceAccess struct {
 	NodeIDs  []uint
 	Networks []string
@@ -91,7 +92,11 @@ func (m *Manager) UpdateClient(ctx context.Context, clientID uint, change Device
 		if err != nil {
 			return nil, err
 		}
-		if err := setAccess(client, *change.Access, nodes); err != nil {
+		access := *change.Access
+		if access.Networks == nil {
+			access.Networks = splitCSV(client.Networks)
+		}
+		if err := setAccess(client, access, nodes); err != nil {
 			return nil, err
 		}
 	}

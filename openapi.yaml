@@ -1709,7 +1709,7 @@ paths:
                   items: { type: integer }
                 networks:
                   type: array
-                  description: Needs allowed_node_ids. Without it the device reaches all networks of the nodes.
+                  description: Needs allowed_node_ids. An empty list means all networks of the nodes, without it the limits stay.
                   items: { type: string }
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }
