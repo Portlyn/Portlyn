@@ -146,7 +146,7 @@ func (m *Manager) askToSignIn(w http.ResponseWriter, r *http.Request, route Rout
 		return
 	}
 	if !domain.LoginAllowedOnHost(route.Service, normalizeHost(r.Host)) {
-		writeVisitorPage(w, http.StatusForbidden, visitorPage{Title: "No sign-in at this address"})
+		writeVisitorPage(w, r, http.StatusForbidden, visitorPage{Title: "No sign-in at this address"})
 		return
 	}
 	location := m.auth.BuildRouteLoginURL(r.Context(), route.ServiceID, m.requestURL(r))
@@ -343,7 +343,7 @@ func ValidateService(service domain.Service) error {
 	if _, err := compileAccessRules(service.AccessRules); err != nil {
 		return fmt.Errorf("access rules: %w", err)
 	}
-	return nil
+	return validateDelivery(service)
 }
 
 func parseClientIP(remoteAddr string) (netip.Addr, error) {

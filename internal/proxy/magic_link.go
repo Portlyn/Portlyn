@@ -46,7 +46,7 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if r.Method != http.MethodPost {
-		writeVisitorPage(w, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
+		writeVisitorPage(w, r, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
 		return true
 	}
 	if err := m.auth.SetRouteAccessCookie(w, auth.RouteGrant{ServiceID: route.ServiceID, Method: sharedLinkMethod}); err != nil {
