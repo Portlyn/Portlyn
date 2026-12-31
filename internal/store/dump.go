@@ -93,7 +93,7 @@ func Dump(ctx context.Context, db *gorm.DB, emit func(table string, row Row) err
 	if err != nil {
 		return err
 	}
-	options := &sql.TxOptions{}
+	options := &sql.TxOptions{ReadOnly: true}
 	if db.Dialector.Name() == "postgres" {
 		options = &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 	}
