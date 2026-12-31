@@ -1,11 +1,13 @@
 import { IconAlertTriangle, IconCertificate, IconServer2, IconSettings, IconSitemap } from "@tabler/icons-react";
 import type { ReactElement } from "react";
 
+import { AccessRequests } from "@/components/overview/access-requests";
 import type { Problem } from "@/components/system/problems";
 import { AppIcon, IconTile } from "@/components/ui/app-icon";
 import { LinkButton } from "@/components/ui/button";
 import { EmptyRow } from "@/components/ui/empty";
 import { Panel, PanelHead } from "@/components/ui/panel";
+import type { AccessRequest } from "@/lib/people";
 import type { Service } from "@/lib/types";
 import styles from "./overview.module.css";
 
@@ -16,11 +18,22 @@ const icons: Record<string, ReactElement> = {
   Server: <IconServer2 />
 };
 
-export function ProblemsPanel({ problems, services }: { problems: Problem[]; services: Service[] }) {
+export function ProblemsPanel({
+  problems,
+  services,
+  requests,
+  onAnswered
+}: {
+  problems: Problem[];
+  services: Service[];
+  requests: AccessRequest[];
+  onAnswered: () => Promise<void>;
+}) {
   return (
     <Panel>
       <PanelHead title="Needs attention" />
-      {problems.length === 0 ? <EmptyRow>Nothing right now.</EmptyRow> : null}
+      <AccessRequests requests={requests} services={services} onAnswered={onAnswered} />
+      {problems.length === 0 && requests.length === 0 ? <EmptyRow>Nothing right now.</EmptyRow> : null}
       {problems.map((problem) => {
         const service = services.find((item) => item.id === problem.service || item.name === problem.service);
         return (

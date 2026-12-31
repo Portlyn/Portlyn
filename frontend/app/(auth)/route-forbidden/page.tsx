@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
+import { AskForAccess } from "@/components/auth/ask-for-access";
 import { AuthFrame } from "@/components/auth/frame";
 import { routeLoginPath } from "@/components/auth/route-target";
 import { SwitchAccount } from "@/components/auth/switch-account";
@@ -39,7 +40,8 @@ function RouteForbiddenContent() {
       note={notes.length > 0 ? notes.map((line) => <div key={line}>{line}</div>) : null}
     >
       {error ? <Notice>{error}</Notice> : null}
-      {service && user ? <SwitchAccount serviceId={service.id} returnTo={returnTo} /> : null}
+      {service && user ? <AskForAccess serviceID={service.id} /> : null}
+      {service && user ? <SwitchAccount serviceId={service.id} returnTo={returnTo} variant="default" /> : null}
       {service && !user ? (
         <LinkButton href={routeLoginPath(service.id, returnTo)} variant="primary" wide>
           Sign in

@@ -17,6 +17,7 @@ import { LoadError } from "@/components/ui/notice";
 import { Columns, PageStack, Panel, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import { apiFetch } from "@/lib/api";
+import type { AccessRequest } from "@/lib/people";
 import type { AccessLogEntry, AuditLogListResponse, Node, PortForward, Service, SystemOverview } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 
@@ -32,7 +33,8 @@ function loadOverview() {
     apiFetch<PortForward[]>("/api/v1/port-forwards"),
     apiFetch<{ items: AccessLogEntry[]; enabled: boolean }>("/api/v1/access-logs?limit=1000"),
     apiFetch<AuditLogListResponse>(`/api/v1/audit-logs?action_like=proxy_access&from=${since}&limit=200`),
-    apiFetch<AuditLogListResponse>(`/api/v1/audit-logs?action_like=%25failed&from=${since}&limit=200`)
+    apiFetch<AuditLogListResponse>(`/api/v1/audit-logs?action_like=%25failed&from=${since}&limit=200`),
+    apiFetch<AccessRequest[]>("/api/v1/access-requests")
   ]);
 }
 
@@ -48,14 +50,14 @@ export default function OverviewPage() {
     );
   }
 
-  const [overview, services, nodes, ports, requests, denied, failed] = data;
+  const [overview, services, nodes, ports, requests, denied, failed, asked] = data;
   const refusals = refusalsOf([...denied.items, ...failed.items], services).slice(0, REFUSED_SHOWN);
   const problems = problemsOf(overview);
   return (
     <PageStack>
       {error ? <LoadError message={error} onRetry={reload} /> : null}
       {services.length === 0 ? <FirstSteps domains={overview.counts.domains} /> : null}
-      {services.length > 0 || problems.length > 0 ? <ProblemsPanel problems={problems} services={services} /> : null}
+      {services.length > 0 || problems.length > 0 ? <ProblemsPanel problems={problems} services={services} requests={asked} onAnswered={reload} /> : null}
       <Columns
         aside={
           nodes.length > 0 ? (

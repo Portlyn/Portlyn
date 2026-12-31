@@ -7,11 +7,19 @@ import { Button } from "@/components/ui/button";
 import { logoutRequest } from "@/lib/auth";
 
 /** Signs out and goes back to the sign-in page of the same service. */
-export function SwitchAccount({ serviceId, returnTo }: { serviceId: string | number; returnTo: string | null }) {
+export function SwitchAccount({
+  serviceId,
+  returnTo,
+  variant = "primary"
+}: {
+  serviceId: string | number;
+  returnTo: string | null;
+  variant?: "primary" | "default";
+}) {
   const [busy, setBusy] = useState(false);
   return (
     <Button
-      variant="primary"
+      variant={variant}
       wide
       busy={busy}
       onClick={() => {
