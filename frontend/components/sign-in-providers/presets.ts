@@ -77,7 +77,7 @@ export const presets: Record<ProviderKind, Preset> = {
     label: "Pocket ID",
     address: { label: "Address", placeholder: "https://id.example.com" },
     issuer: plain,
-    page: (address) => `${address}/settings/admin/oidc-clients`,
+    page: (address) => `${address}/settings/admin/clients`,
     claim: "groups",
     own: true
   },
