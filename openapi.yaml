@@ -94,7 +94,11 @@ components:
         access_policy: { $ref: "#/components/schemas/AccessPolicy" }
         access_method:
           type: string
-          enum: ["", session, oidc_only, pin, email_code]
+          enum: ["", session, oidc_only, pin, email_code, client_cert]
+        access_method_config:
+          type: object
+          properties:
+            client_cert: { type: string, enum: ["", required, accepted], description: What a client certificate means next to the sign-in. Stays as it is when left out. }
         node_id: { type: integer, nullable: true }
         node:
           type: string
@@ -102,6 +106,31 @@ components:
         allowed_countries: { type: array, items: { type: string }, description: ISO 3166 codes. A new code answers 409 while the country database is not loaded. }
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+    ClientCertificate:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        status: { type: string, enum: [active, expired, revoked] }
+        authority_id: { type: integer }
+        authority_name: { type: string }
+        fingerprint: { type: string, description: SHA-256 }
+        user_id: { type: integer, nullable: true }
+        user_email: { type: string }
+        expires_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    ClientAuthority:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        certificate_pem: { type: string }
+        uploaded: { type: boolean }
+        can_sign: { type: boolean }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
     Service:
       type: object
       description: Service response. Includes the nested access_policy (mirroring the request) plus flat fields for backward compatibility and read-only derived fields.
@@ -133,7 +162,7 @@ components:
         access_mode: { type: string, enum: [public, authenticated, restricted] }
         access_method:
           type: string
-          enum: ["", session, oidc_only, pin, email_code]
+          enum: ["", session, oidc_only, pin, email_code, client_cert]
         risk_score: { type: string, enum: [low, medium, high] }
         risk_reasons:
           type: array
@@ -413,7 +442,7 @@ components:
         name: { type: string }
         description: { type: string }
         default_access_policy: { $ref: "#/components/schemas/AccessPolicy" }
-        access_method: { type: string, enum: [session, oidc_only, pin, email_code] }
+        access_method: { type: string, enum: [session, oidc_only, pin, email_code, client_cert] }
         service_ids:
           type: array
           items: { type: integer }
@@ -1163,6 +1192,7 @@ paths:
                 user_email: { type: string, format: email }
                 client_ip: { type: string }
                 time: { type: string, format: date-time }
+                client_certificate_id: { type: integer, description: The client certificate the visitor sends }
       responses:
         "200": { description: Explanation }
 
@@ -1856,7 +1886,7 @@ paths:
                 name: { type: string, minLength: 2, maxLength: 255 }
                 description: { type: string }
                 default_access_policy: { $ref: "#/components/schemas/AccessPolicy" }
-                access_method: { type: string, enum: [session, oidc_only, pin, email_code] }
+                access_method: { type: string, enum: [session, oidc_only, pin, email_code, client_cert] }
                 access_method_config: { type: object }
                 service_ids:
                   type: array
@@ -1888,7 +1918,7 @@ paths:
                 name: { type: string }
                 description: { type: string }
                 default_access_policy: { $ref: "#/components/schemas/AccessPolicy" }
-                access_method: { type: string, enum: [session, oidc_only, pin, email_code] }
+                access_method: { type: string, enum: [session, oidc_only, pin, email_code, client_cert] }
                 access_method_config: { type: object }
                 service_ids:
                   type: array
@@ -1994,6 +2024,108 @@ paths:
           schema: { type: integer }
       responses:
         "204": { description: Revoked }
+        "404": { description: Not found }
+
+  /client-certificates:
+    get:
+      summary: List client certificates
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ClientCertificate" } } } }
+    post:
+      summary: Create a client certificate
+      description: The hub makes its own authority if there is none with a private key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 64 }
+                user_id: { type: integer, nullable: true, description: The certificate stands for this person }
+                expires_in_days: { type: integer, minimum: 1, maximum: 3650, default: 365 }
+      responses:
+        "201":
+          description: Created. The password is shown only once.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ClientCertificate"
+                  - type: object
+                    properties:
+                      password: { type: string }
+                      file: { type: string, format: byte, description: PKCS 12 file with the certificate and its key }
+                      file_url: { type: string, format: uri, description: Address of the same file for a phone }
+                      file_until: { type: string, format: date-time }
+        "404": { description: The user does not exist }
+
+  /client-certificates/file:
+    get:
+      summary: Download a new client certificate without a sign-in
+      security: []
+      parameters:
+        - in: query
+          name: token
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: PKCS 12 file, locked with the password
+          content: { application/x-pkcs12: { schema: { type: string, format: binary } } }
+        "404": { description: The link is wrong or no longer works }
+
+  /client-certificates/{id}/revoke:
+    post:
+      summary: Revoke a client certificate
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Revoked }
+        "404": { description: Not found or revoked already }
+
+  /client-authorities:
+    get:
+      summary: List the authorities whose client certificates are accepted
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ClientAuthority" } } } }
+    post:
+      summary: Add an authority
+      description: With its private key the authority also signs new client certificates.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [certificate_pem]
+              properties:
+                certificate_pem: { type: string }
+                private_key_pem: { type: string }
+      responses:
+        "201":
+          description: Added
+          content: { application/json: { schema: { $ref: "#/components/schemas/ClientAuthority" } } }
+        "400": { description: Not the certificate of an authority, expired, or a key that does not match }
+
+  /client-authorities/{id}:
+    delete:
+      summary: Remove an authority and revoke its client certificates
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Removed }
         "404": { description: Not found }
 
   /clients:
@@ -2365,7 +2497,7 @@ paths:
                 properties:
                   service_id: { type: integer }
                   service_name: { type: string }
-                  access_method: { type: string, enum: [session, oidc_only, pin, email_code] }
+                  access_method: { type: string, enum: [session, oidc_only, pin, email_code, client_cert] }
                   hint: { type: string }
                   message: { type: string }
         "404": { description: No such service }

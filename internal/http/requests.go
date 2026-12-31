@@ -185,6 +185,8 @@ type accessMethodConfigRequest struct {
 	Hint               string   `json:"hint"`
 	AllowedEmailDomain string   `json:"allowed_email_domain"`
 	AllowedEmails      []string `json:"allowed_emails"`
+	// ClientCert stays as it is when left out.
+	ClientCert *string `json:"client_cert" validate:"omitempty,oneof=required accepted ''"`
 }
 
 type createServiceRequest struct {
@@ -201,7 +203,7 @@ type createServiceRequest struct {
 	AuthPolicy         string                    `json:"auth_policy" validate:"omitempty,oneof=public authenticated admin_only"`
 	AccessPolicy       accessPolicyRequest       `json:"access_policy" validate:"required"`
 	UseGroupPolicy     bool                      `json:"use_group_policy"`
-	AccessMethod       string                    `json:"access_method" validate:"omitempty,oneof=session oidc_only pin email_code"`
+	AccessMethod       string                    `json:"access_method" validate:"omitempty,oneof=session oidc_only pin email_code client_cert"`
 	AccessMethodConfig accessMethodConfigRequest `json:"access_method_config"`
 	AccessMessage      string                    `json:"access_message"`
 	ServiceGroupIDs    []uint                    `json:"service_group_ids"`
@@ -268,7 +270,7 @@ type createServiceGroupRequest struct {
 	Name                string                    `json:"name" validate:"required,min=2,max=255"`
 	Description         string                    `json:"description"`
 	DefaultAccessPolicy accessPolicyRequest       `json:"default_access_policy" validate:"required"`
-	AccessMethod        string                    `json:"access_method" validate:"omitempty,oneof=session oidc_only pin email_code"`
+	AccessMethod        string                    `json:"access_method" validate:"omitempty,oneof=session oidc_only pin email_code client_cert"`
 	AccessMethodConfig  accessMethodConfigRequest `json:"access_method_config"`
 	ServiceIDs          []uint                    `json:"service_ids"`
 }

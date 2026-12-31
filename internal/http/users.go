@@ -5,6 +5,7 @@ import (
 	stdhttp "net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
@@ -236,6 +237,9 @@ func (s *Server) handleDeleteUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 	s.auth.InvalidateUser(user.ID)
+	if err := s.clientCerts.RevokeOfUser(r.Context(), user.ID, time.Now()); err != nil {
+		s.logger.Error("revoking the certificates of a deleted user failed", "error", err)
+	}
 
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "user", &user.ID, map[string]any{
 		"email": user.Email,
