@@ -45,6 +45,7 @@ it("reads like a sentence", () => {
     [{ sources: ["network:3"] }, "Let in visitors from Home"],
     [{ action: "deny", sources: ["!country:DE"], paths: ["/admin"] }, "Refuse everyone except from Germany on /admin"],
     [{ action: "authenticate", paths: ["/a", "/b"], methods: ["POST", "PUT", "PATCH", "DELETE"] }, "Ask everyone to sign in on /a or /b for changes"],
+    [{ action: "authenticate", sources: ["network:3", "!10.0.0.1"] }, "Ask visitors from Home, except from 10.0.0.1, to sign in"],
     [
       { sources: ["network:3", "country:DE", "!as:3320"], methods: ["GET"] },
       "Let in visitors from Home or Germany, except from Deutsche Telekom AG (AS3320) for GET"

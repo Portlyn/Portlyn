@@ -85,3 +85,9 @@ it("does not lose an entry that it cannot read", async () => {
   fireEvent.click(screen.getByText("Save"));
   expect(submitted).toHaveBeenCalledOnce();
 });
+
+it("keeps the entries when somebody presses Escape", async () => {
+  const input = await show(["network:3"]);
+  await act(async () => void fireEvent.keyDown(input, { key: "Escape" }));
+  expect(values).toEqual(["network:3"]);
+});

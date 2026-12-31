@@ -80,6 +80,13 @@ export function Select({
   );
 }
 
+/** Escape in a closed list would remove every choice at once. */
+export function keepOnEscape(onChange: (values: string[]) => void) {
+  return (next: string[], details: Combobox.Root.ChangeEventDetails) => {
+    if (details.reason !== "escape-key") onChange(next);
+  };
+}
+
 /** With `onSearch` the options are what the server found, and `nameOf` labels chosen values that are not among them. */
 export function MultiSelect({
   label,
@@ -113,7 +120,7 @@ export function MultiSelect({
           items={options.map((option) => option.value)}
           itemToStringLabel={name}
           value={values}
-          onValueChange={onChange}
+          onValueChange={keepOnEscape(onChange)}
           onInputValueChange={onSearch}
           filter={onSearch ? null : undefined}
         >

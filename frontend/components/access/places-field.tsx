@@ -9,7 +9,7 @@ import type { KnownPlaces } from "@/components/access/use-known-places";
 import { useSettled } from "@/components/logs/use-settled";
 import { Field, type FieldProps } from "@/components/ui/field";
 import fieldStyles from "@/components/ui/field.module.css";
-import type { Option } from "@/components/ui/select";
+import { keepOnEscape, type Option } from "@/components/ui/select";
 import { parseSource } from "@/lib/access-rules";
 import { countryOptions } from "@/lib/countries";
 import { operatorName } from "@/lib/limits";
@@ -97,11 +97,11 @@ export function PlacesField({
           items={options.map((option) => option.value)}
           itemToStringLabel={name}
           value={values}
-          onValueChange={(next) => {
+          onValueChange={keepOnEscape((next) => {
             setError(null);
             setText("");
             onChange(next);
-          }}
+          })}
           inputValue={text}
           onInputValueChange={type}
           filter={null}

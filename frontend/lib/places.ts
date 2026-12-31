@@ -63,5 +63,6 @@ export function ruleSentence(rule: AccessRule, names: PlaceNames) {
   const requests = { any: "", read: " for reading", change: " for changes", own: ` for ${either.format(rule.methods ?? [])}` }[requestsOf(rule)];
   const where = `${rule.paths.length ? ` on ${either.format(rule.paths)}` : ""}${requests}`;
   if (rule.action === "allow") return `Let in ${who}${where}`;
-  return rule.action === "deny" ? `Refuse ${who}${where}` : `Ask ${who} to sign in${where}`;
+  if (rule.action === "deny") return `Refuse ${who}${where}`;
+  return `Ask ${who}${from.length && except.length ? "," : ""} to sign in${where}`;
 }
