@@ -13,6 +13,7 @@ portlyn config check   same as doctor
 portlyn settings sync  push env-controlled settings into the database
 portlyn backup [file]  write everything into one encrypted file
 portlyn restore <file>  bring a backup back
+portlyn lockdown on    let in only people with an account and close raw ports (off, status)
 portlyn migrate        apply pending schema migrations (status, down)
 portlyn update         download, verify, and swap in the latest release
 portlyn verify-release  check a release signature with an already trusted binary

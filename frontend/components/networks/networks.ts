@@ -3,12 +3,12 @@ import type { NamedNetwork } from "@/lib/types";
 
 export const kindLabels: Record<NamedNetwork["kind"], string> = {
   addresses: "Addresses",
-  node: "Where a node is",
+  node: "Public address of a node",
   devices: "All devices of the tunnel"
 };
 
 export function networkSubtitle(network: NamedNetwork) {
-  return network.kind === "node" ? `Where ${network.node_name || "the node"} is` : network.kind === "devices" ? kindLabels.devices : undefined;
+  return network.kind === "node" ? `Public address of ${network.node_name || "the node"}` : network.kind === "devices" ? kindLabels.devices : undefined;
 }
 
 /** What the network contains right now, or why it is empty. */

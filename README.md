@@ -51,7 +51,10 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Raw TCP and UDP port forwards for game servers, SSH and the like, directly or through a node
 - Access modes: `public`, `authenticated`, `restricted`
 - Access methods per route: session, OIDC SSO, PIN, email code, magic link
-- User groups and service groups for reusable policy
+- User groups and service groups for reusable policy and rules
+- Rules by address, country, network operator, path and method
+- Named networks that can follow the public address of a node
+- Lockdown that closes everything public at once
 - Access windows with timezone aware weekday and time ranges
 - IP allow and block lists, country allow and block lists and blocked network operators, per service and port. The country database loads and updates itself
 - CrowdSec LAPI integration with periodic decisions pull and usage metrics for `cscli metrics`

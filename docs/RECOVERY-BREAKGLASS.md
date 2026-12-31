@@ -9,7 +9,7 @@ Set:
 - `BREAK_GLASS_ENABLED=true`
 - `BREAK_GLASS_TOKEN=<strong one-time token>`
 - `BREAK_GLASS_TTL=15m` (or shorter)
-- `BREAK_GLASS_ALLOW_CIDRS=127.0.0.1/32,::1/128` (or your secure jump-host CIDRs)
+- `BREAK_GLASS_ALLOW_CIDRS=127.0.0.1/32,::1/128` (or your secure jump-host CIDRs, or a named network such as `network:Office`)
 
 ## Use
 
