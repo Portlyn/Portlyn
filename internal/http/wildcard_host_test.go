@@ -39,7 +39,7 @@ func TestSessionBridgeAllowsWildcardHostsButPrefersExactOnes(t *testing.T) {
 		"blog.netinfo.ch":      false,
 	}
 	for host, want := range cases {
-		got, err := server.sessionBridgeHostAllowed(req, viewer, nil, host)
+		got, err := server.sessionBridgeHostAllowed(req, viewer, nil, nil, host)
 		if err != nil {
 			t.Fatalf("%s: %v", host, err)
 		}

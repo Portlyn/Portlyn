@@ -24,6 +24,8 @@ type routeAuthServiceResponse struct {
 	AccessMessage         string               `json:"access_message"`
 	InheritedFromGroup    *routeAuthGroupBrief `json:"inherited_from_group,omitempty"`
 	ServiceOverridesGroup bool                 `json:"service_overrides_group"`
+	// Providers is only set for services that take nothing but single sign-on.
+	Providers []auth.OfferedProvider `json:"providers,omitempty"`
 }
 
 type routeAuthGroupBrief struct {
@@ -39,7 +41,11 @@ func (s *Server) handleGetRouteAuthService(w stdhttp.ResponseWriter, r *stdhttp.
 	if !ok {
 		return
 	}
-	writeJSON(w, stdhttp.StatusOK, buildRouteAuthServiceResponse(*service))
+	response := buildRouteAuthServiceResponse(*service)
+	if _, method, config, _ := proxy.EffectiveAccessForService(*service); method == domain.AccessMethodOIDCOnly {
+		response.Providers = s.auth.OfferedProviders(r.Context(), config)
+	}
+	writeJSON(w, stdhttp.StatusOK, response)
 }
 
 const routeAuthServiceLookupRateLimit = 60
@@ -64,7 +70,8 @@ func (s *Server) handleCreateSessionBridgeToken(w stdhttp.ResponseWriter, r *std
 		return
 	}
 	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
-	allowed, err := s.sessionBridgeHostAllowed(r, user, groupIDs, host)
+	session, _ := auth.SessionFromContext(r.Context())
+	allowed, err := s.sessionBridgeHostAllowed(r, user, groupIDs, sessionProviders(session), host)
 	if err != nil {
 		s.internalError(w, err)
 		return
@@ -73,7 +80,6 @@ func (s *Server) handleCreateSessionBridgeToken(w stdhttp.ResponseWriter, r *std
 		writeError(w, stdhttp.StatusForbidden, "forbidden", "bridge host is not a service you can access")
 		return
 	}
-	session, _ := auth.SessionFromContext(r.Context())
 	bridgeToken, err := s.auth.IssueSessionBridgeToken(user, session, host)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidToken) {
@@ -86,7 +92,7 @@ func (s *Server) handleCreateSessionBridgeToken(w stdhttp.ResponseWriter, r *std
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"token": bridgeToken})
 }
 
-func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User, groupIDs []uint, host string) (bool, error) {
+func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User, groupIDs, providers []uint, host string) (bool, error) {
 	if adminHost := normalizeBridgeHost(s.cfg.FrontendBaseURL); adminHost != "" && adminHost == host {
 		return false, nil
 	}
@@ -121,7 +127,7 @@ func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User,
 		if policy.AccessMode != domain.AccessModeAuthenticated && policy.AccessMode != domain.AccessModeRestricted && !asksToSignIn(item) {
 			continue
 		}
-		if viewerCanAccessService(user, groupIDs, item) {
+		if viewerCanAccessService(user, groupIDs, providers, item) {
 			return true, nil
 		}
 	}

@@ -5,56 +5,53 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/golang-jwt/jwt/v5"
-
-	"portlyn/internal/config"
 )
 
-func TestOIDCValidateAllowedEmailDomain(t *testing.T) {
-	authenticator := &OIDCAuthenticator{
-		cfg: config.OIDCConfig{
-			AllowedEmailDomains: []string{"example.com", "corp.local"},
-		},
+func TestClaimValuesFindListsInEveryShape(t *testing.T) {
+	claims := map[string]any{
+		"groups":                            []any{"family", 7, "admins"},
+		"realm_access":                      map[string]any{"roles": []any{"viewer"}},
+		"https://example.com/roles":         []any{"editor"},
+		"urn:zitadel:iam:org:project:roles": map[string]any{"owner": map[string]any{"1": "x"}, "guest": map[string]any{"1": "x"}},
+		"role":                              "admin",
+		"address":                           map[string]any{"street": "Main"},
 	}
-
-	if err := authenticator.ValidateAllowedEmailDomain("user@example.com"); err != nil {
-		t.Fatalf("expected example.com to be allowed: %v", err)
+	for path, want := range map[string][]string{
+		"groups":                            {"family", "admins"},
+		"realm_access.roles":                {"viewer"},
+		"https://example.com/roles":         {"editor"},
+		"urn:zitadel:iam:org:project:roles": {"guest", "owner"},
+		"role":                              {"admin"},
+		"address":                           nil,
+		"missing.path":                      nil,
+		"":                                  nil,
+	} {
+		if got := claimValues(claims, path); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: got %v, want %v", path, got, want)
+		}
 	}
-	if err := authenticator.ValidateAllowedEmailDomain("user@corp.local"); err != nil {
-		t.Fatalf("expected corp.local to be allowed: %v", err)
+	lists := (&Identity{Claims: claims}).lists()
+	for _, path := range []string{"groups", "realm_access.roles", "role"} {
+		if len(lists[path]) == 0 {
+			t.Errorf("%s is not offered: %v", path, lists)
+		}
 	}
-	if err := authenticator.ValidateAllowedEmailDomain("user@blocked.test"); err != ErrOIDCEmailBlocked {
-		t.Fatalf("expected blocked domain to return ErrOIDCEmailBlocked, got %v", err)
-	}
-	if err := authenticator.ValidateAllowedEmailDomain("not-an-email"); err != ErrOIDCEmailBlocked {
-		t.Fatalf("expected malformed email to return ErrOIDCEmailBlocked, got %v", err)
+	if _, found := lists["address"]; found {
+		t.Errorf("an address is offered as a list of groups: %v", lists)
 	}
 }
 
-func TestOIDCIsAdminFromNestedClaimPath(t *testing.T) {
-	authenticator := &OIDCAuthenticator{
-		cfg: config.OIDCConfig{
-			AdminRoleClaimPath: "realm_access.roles",
-			AdminRoleValue:     "portlyn-admin",
-		},
-	}
-
-	claims := map[string]any{
-		"realm_access": map[string]any{
-			"roles": []any{"viewer", "portlyn-admin"},
-		},
-	}
-	if !authenticator.IsAdmin(claims) {
-		t.Fatal("expected nested admin claim to be recognized")
-	}
-
-	claims["realm_access"] = map[string]any{"roles": []any{"viewer"}}
-	if authenticator.IsAdmin(claims) {
-		t.Fatal("expected claims without admin role to be rejected")
+func TestVerifiedStaysWithItsAddress(t *testing.T) {
+	claims := map[string]any{"sub": "1", "email": "boss@example.com"}
+	mergeUserInfo(claims, map[string]any{"email": "me@example.com", "email_verified": true, "groups": []any{"a"}})
+	if claims["email"] != "boss@example.com" || boolValue(claims["email_verified"]) || claims["groups"] == nil {
+		t.Fatalf("merged %v", claims)
 	}
 }
 
@@ -86,8 +83,8 @@ func TestOIDCAccessTokenClaimsRequireVerifiedTokenForSameUser(t *testing.T) {
 		t.Fatalf("generate key: %v", err)
 	}
 	issuer := "https://auth.example.com/realms/lab"
-	authenticator := &OIDCAuthenticator{
-		cfg:         config.OIDCConfig{ClientID: "portlyn", AdminRoleClaimPath: "realm_access.roles", AdminRoleValue: "portlyn-admin"},
+	client := &providerClient{
+		clientID:    "portlyn",
 		jwtVerifier: oidc.NewVerifier(issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, &oidc.Config{SkipClientIDCheck: true}),
 	}
 	sign := func(signer *rsa.PrivateKey, claims jwt.MapClaims) string {
@@ -102,8 +99,8 @@ func TestOIDCAccessTokenClaimsRequireVerifiedTokenForSameUser(t *testing.T) {
 		return raw
 	}
 
-	claims := authenticator.accessTokenClaims(context.Background(), sign(key, nil), "user-1")
-	if !authenticator.IsAdmin(map[string]any{}, claims) {
+	claims := client.accessTokenClaims(context.Background(), sign(key, nil), "user-1")
+	if (&Identity{AccessClaims: claims}).valuesFor("realm_access.roles")[0] != "portlyn-admin" {
 		t.Fatal("expected admin role from the access token to be recognized")
 	}
 
@@ -118,7 +115,7 @@ func TestOIDCAccessTokenClaimsRequireVerifiedTokenForSameUser(t *testing.T) {
 		"opaque token":      "opaque-access-token",
 	}
 	for name, raw := range rejected {
-		if claims := authenticator.accessTokenClaims(context.Background(), raw, "user-1"); claims != nil {
+		if claims := client.accessTokenClaims(context.Background(), raw, "user-1"); claims != nil {
 			t.Fatalf("%s: expected access token claims to be ignored", name)
 		}
 	}

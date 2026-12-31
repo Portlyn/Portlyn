@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"portlyn/internal/auth/providertest"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/store"
@@ -37,6 +38,8 @@ func newStoreBackedService(t *testing.T) (*Service, *store.UserStore) {
 	if err != nil {
 		t.Fatalf("new service: %v", err)
 	}
+	service.SetSignInProviderStore(store.NewSignInProviderStore(db, nil))
+	service.SetProviderHTTPClient(providertest.HTTPClient)
 	return service, users
 }
 

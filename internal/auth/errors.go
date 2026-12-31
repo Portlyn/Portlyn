@@ -16,6 +16,11 @@ var (
 	ErrOIDCEmailUnverified = errors.New("oidc email not verified")
 	ErrOIDCStateRejected   = errors.New("oidc state rejected")
 	ErrOIDCLinkDenied      = errors.New("oidc account linking denied")
+	ErrOIDCNoAccount       = errors.New("no account for this person")
+	ErrOIDCNoEmail         = errors.New("provider sent no email address")
+	ErrAwaitingApproval    = errors.New("account waits for approval")
+	ErrIdentityTaken       = errors.New("connected to another account")
+	ErrLastSignIn          = errors.New("no other way to sign in")
 	ErrSMTPNotConfigured   = errors.New("smtp not configured")
 	ErrSMTPDeliveryFailed  = errors.New("smtp delivery failed")
 	ErrSessionRevoked      = errors.New("session revoked")
@@ -25,4 +30,6 @@ var (
 	ErrMFASetupRequired    = errors.New("mfa setup required")
 	ErrBreakGlassRejected  = errors.New("break-glass rejected")
 	ErrAccountSetupDone    = errors.New("account setup already completed")
+
+	errNoIDToken = errors.New("provider did not return an id token")
 )

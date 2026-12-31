@@ -136,6 +136,7 @@ func (s *Service) createSession(ctx context.Context, user *domain.User, meta Req
 		UserID:           user.ID,
 		TokenID:          tokenID,
 		RefreshTokenHash: hashToken(refreshToken),
+		ProviderID:       meta.ProviderID,
 		UserAgent:        strings.TrimSpace(meta.UserAgent),
 		RemoteAddr:       rateLimitRemoteAddr(meta.RemoteAddr),
 		LastSeenAt:       &now,

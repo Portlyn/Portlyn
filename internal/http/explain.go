@@ -193,7 +193,7 @@ func explainRules(e *explanation, item *domain.Service, client netip.Addr, path 
 }
 
 func (s *Server) explainLogin(ctx context.Context, e *explanation, item *domain.Service, rule, email string) {
-	policy, method, _, group := proxy.EffectiveAccessForService(*item)
+	policy, method, config, group := proxy.EffectiveAccessForService(*item)
 	if group != nil {
 		e.add("service_group", "info", "Access is set in the service group "+group.Name+".")
 	}
@@ -230,7 +230,7 @@ func (s *Server) explainLogin(ctx context.Context, e *explanation, item *domain.
 		return
 	}
 	if method == domain.AccessMethodOIDCOnly {
-		e.check("single_sign_on", "deny_not_sso", user.AuthProvider == domain.AuthProviderOIDC,
+		e.check("single_sign_on", "deny_not_sso", domain.ProviderAccepted(config, s.auth.ConnectedProviders(ctx, user.ID)...),
 			"User signs in with single sign-on.", "User does not sign in with single sign-on.")
 	}
 	if mode != domain.AccessModeRestricted {

@@ -13,6 +13,7 @@ import (
 
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
+	"portlyn/internal/auth/providertest"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/observability"
@@ -180,6 +181,8 @@ func newIntegrationServer(t *testing.T, mutate ...func(*config.Config)) (*Server
 	if err != nil {
 		t.Fatalf("new auth service: %v", err)
 	}
+	authService.SetSignInProviderStore(store.NewSignInProviderStore(db, cfg.DataEncryptionSecrets()))
+	authService.SetProviderHTTPClient(providertest.HTTPClient)
 
 	auditStore := store.NewAuditStore(db, []byte("test-audit-hmac-secret"))
 	auditLogger := audit.NewLogger(noopAuditSink{})

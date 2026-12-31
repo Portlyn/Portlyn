@@ -47,8 +47,8 @@ func (m *Manager) enforceAccessMethod(w http.ResponseWriter, r *http.Request, ro
 	case domain.AccessMethodSession:
 		return nil, nil, true
 	case domain.AccessMethodOIDCOnly:
-		user, groupIDs, status, ok := m.authenticateProxyRequest(r)
-		if ok && (user == nil || user.AuthProvider != domain.AuthProviderOIDC || !user.Active) {
+		user, groupIDs, session, status, ok := m.authenticateProxySession(r)
+		if ok && !m.auth.SingleSignOnAccepted(r.Context(), user, session, route.EffectiveMethodConfig) {
 			ok, status = false, http.StatusUnauthorized
 		}
 		if !ok {
@@ -117,6 +117,11 @@ func routeEmailAllowed(email string, config domain.JSONObject) bool {
 }
 
 func (m *Manager) authenticateProxyRequest(r *http.Request) (*domain.User, []uint, int, bool) {
+	user, groupIDs, _, status, ok := m.authenticateProxySession(r)
+	return user, groupIDs, status, ok
+}
+
+func (m *Manager) authenticateProxySession(r *http.Request) (*domain.User, []uint, *domain.Session, int, bool) {
 	host := normalizeHost(r.Host)
 	var (
 		user     *domain.User
@@ -130,12 +135,12 @@ func (m *Manager) authenticateProxyRequest(r *http.Request) (*domain.User, []uin
 		user, groupIDs, session, err = m.auth.AuthenticateHostRequest(r.Context(), r, host)
 	}
 	if err != nil {
-		return nil, nil, http.StatusUnauthorized, false
+		return nil, nil, nil, http.StatusUnauthorized, false
 	}
 	if !m.auth.BootstrapAccessAllowed(r.Context(), user, session) {
-		return nil, nil, http.StatusForbidden, false
+		return nil, nil, nil, http.StatusForbidden, false
 	}
-	return user, groupIDs, http.StatusOK, true
+	return user, groupIDs, session, http.StatusOK, true
 }
 
 // askToSignIn sends people to the sign-in page. Scripts and apps cannot use one,

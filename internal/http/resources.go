@@ -43,9 +43,13 @@ func (s *Server) handleListServices(w stdhttp.ResponseWriter, r *stdhttp.Request
 	user, _ := auth.UserFromContext(r.Context())
 	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
 	isViewer := user != nil && user.Role == domain.RoleViewer
+	var providers []uint
+	if isViewer {
+		providers = s.auth.ConnectedProviders(r.Context(), user.ID)
+	}
 	visible := make([]domain.Service, 0, len(items))
 	for _, item := range items {
-		if isViewer && (!item.Enabled || !viewerCanAccessService(user, groupIDs, item)) {
+		if isViewer && (!item.Enabled || !viewerCanAccessService(user, groupIDs, providers, item)) {
 			continue
 		}
 		visible = append(visible, item)
@@ -158,14 +162,14 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	return serviceHealthInfo{Status: "healthy", Reason: "target_reachable", CheckedAt: checkedAt, Latency: time.Since(started)}
 }
 
-func viewerCanAccessService(user *domain.User, groupIDs []uint, item domain.Service) bool {
+func viewerCanAccessService(user *domain.User, groupIDs, providers []uint, item domain.Service) bool {
 	if user == nil {
 		return false
 	}
-	policy, method, _, _ := proxy.EffectiveAccessForService(item)
+	policy, method, config, _ := proxy.EffectiveAccessForService(item)
 	switch method {
 	case domain.AccessMethodOIDCOnly:
-		if user.AuthProvider != domain.AuthProviderOIDC || !user.Active {
+		if !user.Active || !domain.ProviderAccepted(config, providers...) {
 			return false
 		}
 	}

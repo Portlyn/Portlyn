@@ -3,229 +3,236 @@ package auth
 import (
 	"context"
 	"errors"
-	"log/slog"
+	"maps"
 	"net/http"
-	"strings"
+	"net/url"
+	"slices"
+	"time"
 
 	"portlyn/internal/domain"
 	"portlyn/internal/store"
 )
 
-// StartOIDC ties the sign-in to the browser that starts it. Otherwise a prepared
-// link could sign somebody in to the account of a stranger.
-func (s *Service) StartOIDC(w http.ResponseWriter, r *http.Request, next string, secure bool) (string, error) {
-	authenticator, err := s.getOIDCAuthenticator(r.Context())
+// StartSignIn returns the address of the provider. Without a provider it takes
+// the first one.
+func (s *Service) StartSignIn(w http.ResponseWriter, r *http.Request, providerID uint, next string, secure bool) (string, error) {
+	providers, err := s.enabledProviders(r.Context())
 	if err != nil {
 		return "", err
 	}
-	// Tabs share the value, so each of them can finish.
-	browser := oidcBrowser(r, secure)
-	if browser == "" {
-		if browser, err = randomCode(32); err != nil {
-			return "", err
-		}
+	index := slices.IndexFunc(providers, func(p domain.SignInProvider) bool { return providerID == 0 || p.ID == providerID })
+	if index < 0 {
+		return "", ErrOIDCDisabled
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     oidcCookieName(secure),
-		Value:    browser,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   secure,
-		MaxAge:   int(oidcStateTTL.Seconds()),
-	})
-	return authenticator.StartURL(next, browser)
+	return s.startAt(w, r, &providers[index], stateClaims{Purpose: purposeSignIn, Next: sanitizeNext(next)}, secure)
 }
 
-// The prefix keeps services on neighbouring subdomains from setting this cookie.
-func oidcCookieName(secure bool) string {
-	if secure {
-		return "__Host-portlyn_oidc"
-	}
-	return "portlyn_oidc"
+// StartTest works for providers that are not switched on yet.
+func (s *Service) StartTest(w http.ResponseWriter, r *http.Request, p *domain.SignInProvider, userID uint, secure bool) (string, error) {
+	return s.startAt(w, r, p, stateClaims{Purpose: purposeTest, UserID: userID}, secure)
 }
 
-func oidcBrowser(r *http.Request, secure bool) string {
-	cookie, err := r.Cookie(oidcCookieName(secure))
+func (s *Service) StartConnect(w http.ResponseWriter, r *http.Request, p *domain.SignInProvider, userID uint, secure bool) (string, error) {
+	if !p.Enabled {
+		return "", ErrOIDCDisabled
+	}
+	return s.startAt(w, r, p, stateClaims{Purpose: purposeConnect, UserID: userID}, secure)
+}
+
+func (s *Service) startAt(w http.ResponseWriter, r *http.Request, p *domain.SignInProvider, claims stateClaims, secure bool) (string, error) {
+	client, err := s.clientFor(r.Context(), p)
 	if err != nil {
-		return ""
+		return "", explainProviderError(err)
 	}
-	return cookie.Value
+	browser, err := rememberBrowser(w, r, secure)
+	if err != nil {
+		return "", err
+	}
+	claims.ProviderID = p.ID
+	return client.startURL(claims, browser)
 }
 
-func (s *Service) CompleteOIDC(r *http.Request, code, state string, meta RequestMetadata, secure bool) (*LoginResult, map[string]any, string, error) {
+// ProviderAnswer is the result of coming back from a provider. Only one of
+// Login, Test and Connected is set.
+type ProviderAnswer struct {
+	Provider  *domain.SignInProvider
+	Next      string
+	Email     string
+	UserID    *uint
+	Login     *LoginResult
+	Test      *SignInTest
+	Connected bool
+}
+
+func (s *Service) FinishSignIn(r *http.Request, code, state string, meta RequestMetadata, secure bool) (*ProviderAnswer, error) {
 	ctx := r.Context()
-	authenticator, err := s.getOIDCAuthenticator(ctx)
+	answer := &ProviderAnswer{}
+	claims, err := parseState(state, oidcBrowser(r, secure), s.oidcStateSecret)
 	if err != nil {
-		return nil, nil, "", err
+		return answer, err
 	}
+	answer.Next = claims.Next
+	provider, err := s.SignInProviderByID(ctx, claims.ProviderID)
+	if err != nil {
+		return answer, ErrOIDCDisabled
+	}
+	answer.Provider = provider
+	if !provider.Enabled && claims.Purpose != purposeTest {
+		return answer, ErrOIDCDisabled
+	}
+	if claims.Purpose == purposeTest || claims.Purpose == purposeConnect {
+		if err := s.startedBy(r, claims); err != nil {
+			return answer, err
+		}
+		answer.UserID = &claims.UserID
+	}
+	client, err := s.clientFor(ctx, provider)
+	if err != nil {
+		return answer, explainProviderError(err)
+	}
+	who, err := client.exchange(ctx, code, claims.Nonce)
+	if err != nil {
+		if claims.Purpose == purposeTest {
+			s.rememberTest(ctx, provider, "failed", nil)
+		}
+		return answer, explainProviderError(err)
+	}
+	answer.Email = who.Email
 
-	claims, next, err := authenticator.Exchange(ctx, code, state, oidcBrowser(r, secure))
-	if err != nil {
-		return nil, nil, "", err
+	switch claims.Purpose {
+	case purposeTest:
+		answer.Test, err = s.testOf(ctx, provider, who)
+	case purposeConnect:
+		err = s.connect(ctx, provider, who, claims.UserID)
+		answer.Connected = err == nil
+	default:
+		meta.ProviderID = &provider.ID
+		answer.Login, err = s.signInAs(ctx, provider, who, meta)
+		if err == nil {
+			answer.UserID = &answer.Login.User.ID
+		}
 	}
-	email := strings.ToLower(strings.TrimSpace(claims.Email))
-	if authenticator.cfg.RequireVerifiedEmail && !claims.EmailVerified {
-		return nil, map[string]any{"email": email, "next": next}, next, ErrOIDCEmailUnverified
-	}
-	if err := authenticator.ValidateAllowedEmailDomain(email); err != nil {
-		return nil, map[string]any{"email": email, "next": next}, next, err
-	}
-
-	user, err := s.findOrCreateOIDCUser(ctx, claims, authenticator)
-	if err != nil {
-		return nil, nil, next, err
-	}
-	if !user.Active {
-		return nil, nil, next, ErrInactiveUser
-	}
-
-	result, err := s.completePrimaryLogin(ctx, user, meta)
-	if err != nil {
-		return nil, nil, next, err
-	}
-	return result, map[string]any{
-		"email":    user.Email,
-		"issuer":   authenticator.Issuer(),
-		"provider": authenticator.ProviderLabel(),
-		"next":     next,
-	}, next, nil
+	return answer, err
 }
 
-func (s *Service) findOrCreateOIDCUser(ctx context.Context, claims *OIDCIdentity, authenticator *OIDCAuthenticator) (*domain.User, error) {
-	ref := strings.TrimSpace(claims.Subject)
-	if ref == "" {
-		return nil, ErrOIDCLinkDenied
+func (s *Service) startedBy(r *http.Request, claims *stateClaims) error {
+	user, _, session, err := s.AuthenticateRequest(r.Context(), r)
+	if err != nil || session == nil || user.ID != claims.UserID {
+		return ErrOIDCStateRejected
 	}
-	email := strings.ToLower(strings.TrimSpace(claims.Email))
-	role := domain.RoleViewer
-	if authenticator.IsAdmin(claims.Claims, claims.AccessClaims) {
-		role = domain.RoleAdmin
+	if claims.Purpose == purposeTest && user.Role != domain.RoleAdmin {
+		return ErrOIDCStateRejected
 	}
+	return nil
+}
 
-	if ref != "" {
-		user, err := s.users.GetByProviderRef(ctx, domain.AuthProviderOIDC, ref)
-		if err == nil {
-			user.Email = email
-			user.Username = claims.PreferredUsername
-			user.DisplayName = oidcDisplayName(claims)
-			user.AuthIssuer = authenticator.Issuer()
-			columns := map[string]any{
-				"email":             email,
-				"username":          claims.PreferredUsername,
-				"display_name":      oidcDisplayName(claims),
-				"auth_provider":     domain.AuthProviderOIDC,
-				"auth_provider_ref": ref,
-				"auth_issuer":       authenticator.Issuer(),
-			}
-			changed, err := s.applyOIDCRole(ctx, authenticator, user, role)
-			if err != nil {
-				return nil, err
-			}
-			if changed {
-				columns["role"] = role
-			}
-			if err := s.users.UpdateColumns(ctx, user.ID, columns); err != nil {
-				return nil, err
-			}
-			user.AuthProvider = domain.AuthProviderOIDC
-			user.AuthProviderRef = ref
-			return user, nil
-		}
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return nil, err
-		}
-	}
-
-	if email != "" {
-		user, err := s.users.GetByEmail(ctx, email)
-		if err == nil {
-			if !claims.EmailVerified {
-				return nil, ErrOIDCLinkDenied
-			}
-			if user.AuthProvider == domain.AuthProviderLocal && !authenticator.cfg.AllowEmailLinking {
-				return nil, ErrOIDCLinkDenied
-			}
-			if user.AuthProvider == domain.AuthProviderOIDC && user.AuthProviderRef != "" && ref != "" && user.AuthProviderRef != ref {
-				return nil, ErrOIDCLinkDenied
-			}
-			user.DisplayName = oidcDisplayName(claims)
-			user.Username = claims.PreferredUsername
-			if user.AuthProvider == "" || user.AuthProvider == domain.AuthProviderLocal {
-				user.AuthProvider = domain.AuthProviderOIDC
-				user.AuthProviderRef = ref
-			}
-			user.AuthIssuer = authenticator.Issuer()
-			fields := []string{"display_name", "username", "auth_provider", "auth_provider_ref", "auth_issuer"}
-			changed, err := s.applyOIDCRole(ctx, authenticator, user, role)
-			if err != nil {
-				return nil, err
-			}
-			if changed {
-				fields = append(fields, "role")
-			}
-			if err := s.users.UpdateFields(ctx, user, fields...); err != nil {
-				return nil, err
-			}
-			return user, nil
-		}
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return nil, err
-		}
-	}
-
-	user := &domain.User{
-		Email:           email,
-		Role:            role,
-		Active:          true,
-		AuthProvider:    domain.AuthProviderOIDC,
-		AuthProviderRef: ref,
-		AuthIssuer:      authenticator.Issuer(),
-		DisplayName:     oidcDisplayName(claims),
-		Username:        claims.PreferredUsername,
-	}
-	if err := s.users.Create(ctx, user); err != nil {
+func (s *Service) signInAs(ctx context.Context, p *domain.SignInProvider, who *Identity, meta RequestMetadata) (*LoginResult, error) {
+	plan, err := s.planSignIn(ctx, p, who)
+	if err != nil {
 		return nil, err
 	}
-	return user, nil
+	if err := s.carryOut(ctx, plan, who); err != nil {
+		return nil, err
+	}
+	if plan.user.AwaitingApproval {
+		return nil, ErrAwaitingApproval
+	}
+	return s.completePrimaryLogin(ctx, plan.user, meta)
 }
 
-func oidcDisplayName(claims *OIDCIdentity) string {
-	if name := strings.TrimSpace(claims.Name); name != "" {
-		return name
+func (s *Service) connect(ctx context.Context, p *domain.SignInProvider, who *Identity, userID uint) error {
+	if who.Subject == "" {
+		return ErrOIDCLinkDenied
 	}
-	if username := strings.TrimSpace(claims.PreferredUsername); username != "" {
-		return username
-	}
-	if email := strings.TrimSpace(claims.Email); email != "" {
-		if at := strings.IndexByte(email, '@'); at > 0 {
-			return email[:at]
+	known, err := s.signInProviders.IdentityBySubject(ctx, p.ID, who.Subject)
+	if err == nil {
+		if known.UserID != userID {
+			return ErrIdentityTaken
 		}
-		return email
+		return nil
 	}
-	return ""
+	if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if _, err := s.signInProviders.IdentityOfUser(ctx, p.ID, userID); !errors.Is(err, store.ErrNotFound) {
+		return errors.Join(ErrIdentityTaken, err)
+	}
+	return s.signInProviders.Connect(ctx, &domain.UserIdentity{UserID: userID, ProviderID: p.ID, Subject: who.Subject, Email: who.Email})
 }
 
-func (s *Service) applyOIDCRole(ctx context.Context, authenticator *OIDCAuthenticator, user *domain.User, role string) (bool, error) {
-	if !authenticator.mapsRoles() || user.Role == role {
-		return false, nil
+// Disconnect refuses to take away the only way into an account.
+func (s *Service) Disconnect(ctx context.Context, user *domain.User, providerID uint) error {
+	current, err := s.users.GetByID(ctx, user.ID)
+	if err != nil {
+		return err
 	}
-	if user.Role == domain.RoleAdmin && user.Active {
-		others, err := s.users.CountActiveAdmins(ctx, &user.ID)
+	if current.PasswordHash == "" || s.localLoginDisabled(ctx) {
+		providers, err := s.enabledProviders(ctx)
 		if err != nil {
-			return false, err
+			return err
 		}
-		if others == 0 {
-			slog.Warn("single sign-on would remove the last admin, role kept", "user_id", user.ID)
-			return false, nil
+		connected := s.ConnectedProviders(ctx, user.ID)
+		another := slices.ContainsFunc(providers, func(p domain.SignInProvider) bool {
+			return p.ID != providerID && slices.Contains(connected, p.ID)
+		})
+		if !another {
+			return ErrLastSignIn
 		}
 	}
-	slog.Warn("oidc role change applied on login",
-		"user_id", user.ID,
-		"email", user.Email,
-		"old_role", user.Role,
-		"new_role", role,
-	)
-	user.Role = role
-	return true, nil
+	err = s.signInProviders.Disconnect(ctx, providerID, user.ID)
+	s.InvalidateUser(user.ID)
+	return err
+}
+
+// ProviderSignOut is where the session at the provider can be ended as well.
+type ProviderSignOut struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+func (s *Service) SignOutAtProvider(ctx context.Context, accessToken, refreshToken string) *ProviderSignOut {
+	if s.sessions == nil || s.signInProviders == nil {
+		return nil
+	}
+	var session *domain.Session
+	if claims, err := s.ParseToken(accessToken); err == nil {
+		session, _ = s.sessions.GetByID(ctx, claims.SessionID)
+	}
+	if session == nil && refreshToken != "" {
+		session, _ = s.sessions.GetByRefreshHash(ctx, hashToken(refreshToken))
+	}
+	if session == nil || session.ProviderID == nil {
+		return nil
+	}
+	p, err := s.signInProviders.GetByID(ctx, *session.ProviderID)
+	if err != nil {
+		return nil
+	}
+	target, err := url.Parse(p.EndSessionURL)
+	if err != nil || (target.Scheme != "https" && target.Scheme != "http") || target.Host == "" {
+		return nil
+	}
+	query := target.Query()
+	query.Set("client_id", p.ClientID)
+	target.RawQuery = query.Encode()
+	return &ProviderSignOut{Name: p.Name, URL: target.String()}
+}
+
+func (s *Service) rememberTest(ctx context.Context, p *domain.SignInProvider, result string, seen domain.ClaimValues) {
+	columns := map[string]any{"last_tested_at": time.Now().UTC(), "last_test_result": result}
+	if seen != nil {
+		// Groups of an earlier test with another account stay available.
+		merged := maps.Clone(p.SeenValues)
+		if merged == nil {
+			merged = domain.ClaimValues{}
+		}
+		for path, values := range seen {
+			all := append(slices.Clone(merged[path]), values...)
+			slices.Sort(all)
+			all = slices.Compact(all)
+			merged[path] = all[:min(len(all), maxSeenValues)]
+		}
+		columns["seen_values"] = merged
+	}
+	_ = s.signInProviders.UpdateColumns(ctx, p.ID, columns)
 }

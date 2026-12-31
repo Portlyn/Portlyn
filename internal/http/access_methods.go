@@ -65,6 +65,8 @@ func buildAccessMethodConfig(method string, req accessMethodConfigRequest, exist
 		} else {
 			delete(out, "allowed_emails")
 		}
+	case domain.AccessMethodOIDCOnly:
+		return providerChoice(req.ProviderIDs)
 	default:
 		return domain.JSONObject{}
 	}
@@ -92,8 +94,17 @@ func sanitizeAccessMethodConfig(method string, value domain.JSONObject) domain.J
 		if allowedEmails := stringSliceFromAny(value["allowed_emails"]); len(allowedEmails) > 0 {
 			out["allowed_emails"] = normalizeAllowedEmails(allowedEmails)
 		}
+	case domain.AccessMethodOIDCOnly:
+		return providerChoice(domain.ProviderIDs(value))
 	}
 	return out
+}
+
+func providerChoice(ids []uint) domain.JSONObject {
+	if len(ids) == 0 {
+		return domain.JSONObject{}
+	}
+	return domain.JSONObject{"provider_ids": ids}
 }
 
 func publicAccessMethodConfig(method string, value domain.JSONObject) domain.JSONObject {

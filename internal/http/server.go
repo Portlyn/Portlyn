@@ -273,6 +273,9 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/me/account-setup", s.handleCompleteAccountSetup)
 				r.Post("/me/password", s.handleChangeOwnPassword)
 				r.Get("/me/mfa", s.handleGetMyMFAStatus)
+				r.Get("/me/connections", s.handleListMyConnections)
+				r.Post("/me/connections/{id}", s.handleConnectProvider)
+				r.Delete("/me/connections/{id}", s.handleDisconnectProvider)
 				r.Post("/me/mfa/setup", s.handleBeginMyMFASetup)
 				r.Post("/me/mfa/enable", s.handleEnableMyMFA)
 				r.Post("/me/mfa/disable", s.handleDisableMyMFA)
@@ -400,6 +403,12 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Delete("/port-forwards/{id}", s.handleDeletePortForward)
 
 				r.Post("/services/{id}/magic-link", s.handleIssueMagicLink)
+
+				r.Get("/sign-in-providers", s.handleListSignInProviders)
+				r.Post("/sign-in-providers", s.handleCreateSignInProvider)
+				r.Put("/sign-in-providers/{id}", s.handleUpdateSignInProvider)
+				r.Delete("/sign-in-providers/{id}", s.handleDeleteSignInProvider)
+				r.Post("/sign-in-providers/{id}/test", s.handleTestSignInProvider)
 
 				r.Get("/audit-webhooks", s.handleListAuditWebhooks)
 				r.Post("/audit-webhooks", s.handleCreateAuditWebhook)
