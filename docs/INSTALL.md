@@ -149,7 +149,7 @@ Supported providers and their credential variables:
 
 ## Node agent
 
-The node agent runs on the machine behind NAT or CGNAT. In the dashboard, open **Nodes**, click **Add node** and copy the command for the machine:
+The node agent runs on the machine behind NAT or CGNAT. In the dashboard, open **Network**, click **Add node** and copy the command for the machine:
 
 | System | What you get |
 | --- | --- |

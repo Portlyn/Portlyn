@@ -77,6 +77,7 @@ describe("splitEndpoint", () => {
   it("splits host and port", () => {
     expect(splitEndpoint("vpn.example.com:443")).toEqual({ host: "vpn.example.com", port: "443" });
     expect(splitEndpoint("vpn.example.com")).toEqual({ host: "vpn.example.com", port: "51820" });
+    expect(splitEndpoint("vpn.example.com", 51900)).toEqual({ host: "vpn.example.com", port: "51900" });
     expect(splitEndpoint("[2001:db8::1]:51821")).toEqual({ host: "2001:db8::1", port: "51821" });
     expect(splitEndpoint()).toEqual({ host: "", port: "51820" });
   });

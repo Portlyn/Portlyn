@@ -35,7 +35,7 @@ export function InstallDialog({
   const state = installState(token, node);
   const waiting = open && state.tone !== "ok";
   const remedy = node && state.tone === "warn" ? nodeRemedy(node) : null;
-  const { host, port } = splitEndpoint(tunnel?.server_endpoint);
+  const { host, port } = splitEndpoint(tunnel?.server_endpoint, tunnel?.listen_port);
 
   useEffect(() => {
     if (!waiting) return;

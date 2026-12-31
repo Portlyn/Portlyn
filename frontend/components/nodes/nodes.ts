@@ -11,9 +11,9 @@ export function splitList(value?: string) {
 }
 
 /** Splits "vpn.example.com:51820", also with an IPv6 address in brackets. */
-export function splitEndpoint(endpoint?: string) {
+export function splitEndpoint(endpoint?: string, defaultPort = 51820) {
   const match = /^\[?(.*?)\]?:(\d+)$/.exec(endpoint ?? "");
-  return match ? { host: match[1], port: match[2] } : { host: endpoint ?? "", port: "51820" };
+  return match ? { host: match[1], port: match[2] } : { host: endpoint ?? "", port: String(defaultPort) };
 }
 
 const problemLabels = {
