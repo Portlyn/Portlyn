@@ -653,6 +653,7 @@ export interface AuthConfigResponse {
   providers: OfferedProvider[];
   otp_enabled: boolean;
   local_login_disabled: boolean;
+  passkeys_here: boolean;
   ui: AuthUISettings;
 }
 

@@ -21,6 +21,7 @@ type Config struct {
 	AppVersion                      string
 	HTTPAddr                        string
 	FrontendBaseURL                 string
+	FrontendBaseURLDefault          bool
 	BootstrapAdminEnabled           bool
 	BootstrapAdminAllowRemote       bool
 	ProxyHTTPAddr                   string
@@ -173,6 +174,7 @@ func load(createKeys bool) (Config, error) {
 		AppVersion:                      getEnv("APP_VERSION", "dev"),
 		HTTPAddr:                        getEnv("HTTP_ADDR", ":8080"),
 		FrontendBaseURL:                 strings.TrimRight(getEnv("FRONTEND_BASE_URL", "http://localhost"), "/"),
+		FrontendBaseURLDefault:          getEnv("FRONTEND_BASE_URL", "") == "",
 		BootstrapAdminEnabled:           getEnvBool("BOOTSTRAP_ADMIN_ENABLED", false),
 		BootstrapAdminAllowRemote:       getEnvBool("BOOTSTRAP_ADMIN_ALLOW_REMOTE", false),
 		ProxyHTTPAddr:                   getEnv("PROXY_HTTP_ADDR", ":80"),

@@ -78,7 +78,7 @@ func (s *AppSettingsStore) DetectEnvDrift(ctx context.Context, cfg config.Config
 			DBValue:  boolToString(current.RequireMFAForAdmins),
 		})
 	}
-	if strings.TrimSpace(cfg.FrontendBaseURL) != "" && current.FrontendBaseURL != cfg.FrontendBaseURL {
+	if !cfg.FrontendBaseURLDefault && strings.TrimSpace(cfg.FrontendBaseURL) != "" && current.FrontendBaseURL != cfg.FrontendBaseURL {
 		drifts = append(drifts, EnvDrift{
 			Field:    "FRONTEND_BASE_URL",
 			EnvValue: cfg.FrontendBaseURL,
@@ -101,7 +101,7 @@ func (s *AppSettingsStore) SyncFromEnv(ctx context.Context, cfg config.Config) (
 		return nil, err
 	}
 	current.RequireMFAForAdmins = cfg.RequireMFAForAdmins
-	if strings.TrimSpace(cfg.FrontendBaseURL) != "" {
+	if !cfg.FrontendBaseURLDefault && strings.TrimSpace(cfg.FrontendBaseURL) != "" {
 		current.FrontendBaseURL = cfg.FrontendBaseURL
 	}
 	if err := s.Upsert(ctx, current); err != nil {

@@ -13,6 +13,8 @@ import (
 // keysFile holds the keys of a hub that was started without any.
 const keysFile = "keys.env"
 
+const legacyKeys = "DATA_ENCRYPTION_LEGACY_SECRETS"
+
 var keyNames = []string{
 	"JWT_SECRET",
 	"JWT_SIGNING_SECRET",
@@ -92,7 +94,7 @@ func WriteKeys(path string, keys map[string]string) error {
 		return err
 	}
 	var content strings.Builder
-	for _, name := range append(KeyNames(), "DATA_ENCRYPTION_LEGACY_SECRETS") {
+	for _, name := range append(KeyNames(), legacyKeys) {
 		if value := keys[name]; value != "" {
 			content.WriteString(name + "=" + value + "\n")
 		}

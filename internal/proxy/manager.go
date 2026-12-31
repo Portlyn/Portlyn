@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
@@ -58,6 +59,7 @@ type Manager struct {
 	deniedAudit               *denialThrottle
 	forwarders                *forwarderDetector
 	forwarderHook             func(context.Context, domain.ForwarderReport)
+	dashboardHosts            atomic.Pointer[[]string]
 }
 
 type RuntimeRoute struct {
@@ -560,7 +562,7 @@ func (m *Manager) Handler() http.Handler {
 
 func (m *Manager) isAdminHost(host string) bool {
 	normalized := normalizeHost(host)
-	if m.adminHost != "" && normalized == m.adminHost {
+	if m.isDashboardHost(normalized) {
 		return true
 	}
 	return m.bootstrapAdminEnabled && isBootstrapAdminHost(normalized)
@@ -568,7 +570,7 @@ func (m *Manager) isAdminHost(host string) bool {
 
 func (m *Manager) allowAdminHost(host string, r *http.Request) bool {
 	normalized := normalizeHost(host)
-	if m.adminHost != "" && normalized == m.adminHost {
+	if m.isDashboardHost(normalized) {
 		return true
 	}
 	if !m.bootstrapAdminEnabled || !isBootstrapAdminHost(normalized) {

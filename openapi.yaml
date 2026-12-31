@@ -21,6 +21,14 @@ security:
   - cookieAuth: []
 
 components:
+  parameters:
+    SetupCode:
+      in: header
+      name: X-Setup-Code
+      required: true
+      description: The code from the log of the hub
+      schema: { type: string }
+
   securitySchemes:
     bearerAuth:
       type: http
@@ -667,6 +675,7 @@ paths:
                   providers: { type: array, items: { $ref: "#/components/schemas/OfferedProvider" } }
                   otp_enabled: { type: boolean }
                   local_login_disabled: { type: boolean }
+                  passkeys_here: { type: boolean, description: False on an address that passkeys do not belong to }
                   ui: { type: object }
 
   /auth/logout:
@@ -827,6 +836,112 @@ paths:
       responses:
         "200": { description: Session issued }
         "403": { description: Not a loopback request or break-glass disabled }
+
+  /auth/rescue:
+    post:
+      summary: Set a new password with a link from the server
+      description: |
+        Takes the one-time code that `portlyn rescue` printed. Sets the password
+        of that admin, removes the second factor and allows signing in with a
+        password again. The code works once and for 15 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 8, maxLength: 72 }
+      responses:
+        "200": { description: Session issued }
+        "401": { description: The code is unknown, used or expired, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: Too many attempts }
+
+  /setup:
+    get:
+      summary: Check the setup code
+      description: |
+        Only a hub without any account answers here, and it answers nothing else.
+        The code is in the log of the hub.
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/SetupCode" }
+      responses:
+        "200":
+          description: The code is right
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fixed_address: { type: string, description: Address of the dashboard when FRONTEND_BASE_URL sets it }
+        "403": { description: The code is wrong, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: The hub is set up }
+        "429": { description: Too many attempts }
+    post:
+      summary: Create the first admin
+      description: The hub starts with the new settings right after the answer.
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/SetupCode" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                address: { type: string, description: Address of the dashboard. Ignored when FRONTEND_BASE_URL sets it, example: portlyn.example.com }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8, maxLength: 72 }
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  email: { type: string, format: email }
+                  address: { type: string, format: uri }
+        "400": { description: A value is not valid, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: The code is wrong, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /setup/restore:
+    post:
+      summary: Fill an empty hub from a backup
+      description: The hub starts with the data and the keys of the backup right after the answer.
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/SetupCode" }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              description: The passphrase has to come before the file.
+              required: [passphrase, file]
+              properties:
+                passphrase: { type: string }
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  records: { type: integer }
+        "400": { description: Wrong passphrase or not a backup, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: The code is wrong, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: The keys of this hub are set as variables, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: The backup has no account, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /auth/oidc/start:
     get:

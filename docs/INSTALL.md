@@ -2,6 +2,54 @@
 
 Portlyn ships as two binaries: a hub (`portlyn`) and an optional node agent (`portlyn-nodeagent`). The hub can run from a single binary on a Linux host or via Docker Compose. The node agent runs on machines behind NAT or CGNAT and dials out to the hub over WireGuard.
 
+## One container
+
+```bash
+docker run -d --name portlyn --restart unless-stopped \
+  -p 80:80 -p 443:443 -p 51820:51820/udp \
+  -v portlyn:/data ghcr.io/portlyn/portlyn:1
+docker logs portlyn
+```
+
+Or with Compose, saved as `docker-compose.yml` in an empty folder and started with `docker compose up -d`:
+
+```yaml
+services:
+  portlyn:
+    image: ghcr.io/portlyn/portlyn:1
+    container_name: portlyn
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "51820:51820/udp"
+    volumes:
+      - portlyn:/data
+
+volumes:
+  portlyn:
+    name: portlyn
+```
+
+Everything is in the volume `portlyn`: the SQLite database, the certificates, the nightly backups and the keys, which the hub makes itself.
+
+## First start
+
+A hub without an account prints a link to its log:
+
+```
+http://203.0.113.9/setup?code=...
+```
+
+In a container the hub does not know the address of the server, so the link says `localhost`. Until there is an account, every address of the hub shows only the setup page, and the page does nothing without the code. A restart makes a new code.
+
+- **Start new** asks for the address of the dashboard, an email and a password. A domain gets HTTPS. The address you opened keeps working until an admin signs in at the domain.
+- **Restore a backup** takes a backup file and its passphrase. The hub takes over the data and the keys of the backup.
+
+The address is stored in the database. You can change it under **Settings**, **General**, without a restart. `FRONTEND_BASE_URL` fixes it instead.
+
+The setup page does not appear when `ADMIN_EMAIL` and `ADMIN_PASSWORD` or `OIDC_ENABLED` are set.
+
 ## Try it locally (no domain, no TLS, no root)
 
 To kick the tyres before any real deployment:
@@ -39,16 +87,20 @@ cosign verify-blob \
 
 This only accepts `release.yml` running on a pushed tag. If you downloaded a specific tag instead of `latest`, add `--certificate-github-workflow-ref refs/tags/<tag>` too.
 
-## One line install (recommended)
+## One line install
 
-The hub ships an install script that downloads the binary, verifies its SHA-256 checksum and Cosign signature, creates a `portlyn` system user, installs the systemd unit, and (when domain/email are provided) runs `portlyn init` non-interactively:
+The install script downloads the binary, verifies its SHA-256 checksum and Cosign signature, creates a `portlyn` system user and installs the systemd unit. It ends with the link from [First start](#first-start):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/portlyn/Portlyn/main/scripts/install-hub.sh | sudo sh
+```
+
+With a domain and an email it runs `portlyn init` instead and writes the settings to `/var/lib/portlyn/.env`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/portlyn/Portlyn/main/scripts/install-hub.sh \
   | sudo PORTLYN_DOMAIN=portlyn.example.com PORTLYN_ADMIN_EMAIL=admin@example.com sh
 ```
-
-Run without the environment variables to install the binary and unit only, then configure interactively.
 
 Signature verification always runs against a verifier the installer did not just download from the Portlyn release channel. If `cosign` is on the machine it is used. If not, the script pulls the pinned cosign build from the Sigstore releases and checks it against a SHA-256 digest hard-coded in the script before using it. If neither works the install aborts. The downloaded Portlyn binary never verifies itself. Pass `ALLOW_UNSIGNED=1` to drop to checksum-only verification.
 
@@ -61,9 +113,9 @@ sudo portlyn init
 sudo portlyn
 ```
 
-`portlyn init` generates secrets, writes a `.env` file, prepares the data directory, and creates the admin account. Existing `.env` files are preserved unless you pass `--force`.
+Without `init` the hub keeps its data in the current folder and prints the link from [First start](#first-start). `portlyn init` generates secrets, writes a `.env` file, prepares the data directory, and creates the admin account. Existing `.env` files are preserved unless you pass `--force`.
 
-The systemd unit is shipped at [`scripts/portlyn.service`](../scripts/portlyn.service). It expects the binary at `/usr/local/bin/portlyn` and the `.env` at `/var/lib/portlyn/.env`.
+The systemd unit is shipped at [`scripts/portlyn.service`](../scripts/portlyn.service). It expects the binary at `/usr/local/bin/portlyn` and reads `/var/lib/portlyn/.env` if there is one.
 
 ### Non-interactive setup (CI / config management)
 
@@ -87,7 +139,7 @@ Equivalent environment variables: `PORTLYN_DOMAIN`, `PORTLYN_ADMIN_EMAIL`, `PORT
 portlyn doctor
 ```
 
-## Docker Compose
+## Docker Compose with PostgreSQL and Grafana
 
 ```bash
 git clone https://github.com/portlyn/Portlyn.git

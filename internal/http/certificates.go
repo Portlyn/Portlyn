@@ -357,6 +357,20 @@ func (s *Server) requestServiceCertificate(r *stdhttp.Request, item domain.Servi
 	}
 }
 
+func (s *Server) requestDashboardCertificate(r *stdhttp.Request) {
+	if s.acme == nil {
+		return
+	}
+	s.acme.ReloadSettings()
+	created, err := s.acme.EnsureDashboard(r.Context())
+	if err != nil {
+		s.logger.Warn("requesting the certificate of the dashboard failed", "error", err)
+	}
+	for _, certificate := range created {
+		s.logRequestedCertificate(r, certificate, "dashboard")
+	}
+}
+
 func (s *Server) logRequestedCertificate(r *stdhttp.Request, item domain.Certificate, trigger string) {
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "auto_create", "certificate", &item.ID, map[string]any{
 		"certificate_id": item.ID,

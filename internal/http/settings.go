@@ -31,8 +31,9 @@ func (s *Server) handleUpdateAuthSettings(w stdhttp.ResponseWriter, r *stdhttp.R
 		return
 	}
 
+	addressBefore := item.FrontendBaseURL
 	if req.FrontendBaseURL != nil {
-		item.FrontendBaseURL = strings.TrimSpace(*req.FrontendBaseURL)
+		s.moveDashboard(r, item, strings.TrimSpace(*req.FrontendBaseURL))
 	}
 	enablingUpdateCheck := false
 	if req.UpdateCheckEnabled != nil {
@@ -170,6 +171,10 @@ func (s *Server) handleUpdateAuthSettings(w stdhttp.ResponseWriter, r *stdhttp.R
 		return
 	}
 
+	s.ApplyDashboardAddress(context.WithoutCancel(r.Context()))
+	if item.FrontendBaseURL != addressBefore {
+		s.requestDashboardCertificate(r)
+	}
 	if enablingUpdateCheck && s.updates != nil {
 		go s.updates.CheckNow(context.WithoutCancel(r.Context()))
 	}

@@ -32,7 +32,8 @@ export function PasswordForm({
   busy: string | null;
   error: string | null;
   onPassword: (password: string) => void;
-  onPasskey: () => void;
+  /** Left out on an address that passkeys do not belong to. */
+  onPasskey?: () => void;
   /** Left out when codes by email are turned off. */
   onCode?: () => void;
 }) {
@@ -81,9 +82,11 @@ export function PasswordForm({
       <Button type="submit" variant="primary" wide busy={busy === "password"}>
         {submitLabel}
       </Button>
-      <Button wide busy={busy === "passkey"} onClick={withEmail(onPasskey)}>
-        Use a passkey
-      </Button>
+      {onPasskey ? (
+        <Button wide busy={busy === "passkey"} onClick={withEmail(onPasskey)}>
+          Use a passkey
+        </Button>
+      ) : null}
     </Form>
   );
 }

@@ -1,0 +1,17 @@
+name: portlyn-single
+
+services:
+  portlyn:
+    image: ghcr.io/portlyn/portlyn:1
+    container_name: portlyn
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "51820:51820/udp"
+    volumes:
+      - portlyn:/data
+
+volumes:
+  portlyn:
+    name: portlyn

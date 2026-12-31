@@ -40,6 +40,7 @@ const (
 	LoginTokenScopeAccountLogin = "account_login"
 	LoginTokenScopeRouteAccess  = "route_access"
 	LoginTokenScopeMagicLink    = "magic_link"
+	LoginTokenScopeRescue       = "rescue"
 )
 
 const (
@@ -734,6 +735,7 @@ type AppSettings struct {
 	RedirectHTTPToHTTPS      bool            `gorm:"column:redirect_http_to_https;not null;default:false" json:"redirect_http_to_https"`
 	ACMEEmail                string          `gorm:"column:acme_email;size:255;not null;default:''" json:"acme_email"`
 	PublicAddresses          JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"public_addresses"`
+	DashboardTemporaryHost   string          `gorm:"size:255;not null;default:''" json:"-"`
 	CreatedAt                time.Time       `json:"created_at"`
 	UpdatedAt                time.Time       `json:"updated_at"`
 }

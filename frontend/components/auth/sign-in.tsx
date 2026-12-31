@@ -84,8 +84,11 @@ export function SignIn({ look, config, title, note, message, submitLabel, ssoLab
           onPassword={(password) =>
             void run("password", async () => finish(await login(address, password)), "You could not be signed in. Try again.")
           }
-          onPasskey={() =>
-            void run("passkey", async () => finish(await signInWithPasskey(address)), "The passkey could not be used. Try again.")
+          onPasskey={
+            config.passkeys_here
+              ? () =>
+                  void run("passkey", async () => finish(await signInWithPasskey(address)), "The passkey could not be used. Try again.")
+              : undefined
           }
           onCode={
             config.otp_enabled

@@ -58,6 +58,7 @@ export function Setup({ user, onComplete }: { user: User; onComplete: (updates?:
       <FactorStep
         frame={frame}
         user={user}
+        passkeys={config.passkeys_here}
         onAdded={() => (user.role === "admin" ? setStep("domain") : void onComplete())}
         onSkipped={() => onComplete({ dismissed: true })}
       />

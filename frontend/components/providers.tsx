@@ -54,6 +54,8 @@ function AuthProvider({ children }: { children: ReactNode }) {
   const isPublicAuthRoute =
     normalizedPath === "/login" ||
     normalizedPath === "/invite" ||
+    normalizedPath === "/setup" ||
+    normalizedPath === "/rescue" ||
     normalizedPath === "/oidc/callback" ||
     normalizedPath === "/route-login" ||
     normalizedPath === "/route-forbidden";
@@ -137,7 +139,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const showSetup = Boolean(
-    user && (user.bootstrap_required || user.must_change_password) && !user.bootstrap_dismissed
+    normalizedPath !== "/rescue" && user && (user.bootstrap_required || user.must_change_password) && !user.bootstrap_dismissed
   );
 
   const handleSetupComplete = useCallback(

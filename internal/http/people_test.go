@@ -295,7 +295,7 @@ func TestAClosedAccountTakesEverythingWithIt(t *testing.T) {
 func TestAViewerReachesNoAdminRoute(t *testing.T) {
 	h := newPeopleHub(t)
 	_, viewer := addUser(t, h.Server, "lena@example.com", domain.RoleViewer)
-	own := []string{"/me", "/auth/", "/sessions", "/route-auth/", "/nodes/enroll", "/nodes/{id}/heartbeat", "/nodes/{id}/wg-bootstrap", "/nodes/{id}/tunnel-targets"}
+	own := []string{"/setup", "/me", "/auth/", "/sessions", "/route-auth/", "/nodes/enroll", "/nodes/{id}/heartbeat", "/nodes/{id}/wg-bootstrap", "/nodes/{id}/tunnel-targets"}
 	checked := 0
 	for route := range registeredRoutes(t, h.Server) {
 		method, path, _ := strings.Cut(route, " ")

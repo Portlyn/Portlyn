@@ -57,6 +57,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "rescue":
+			if err := runRescue(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "rescue:", err)
+				os.Exit(1)
+			}
+			return
 		case "init":
 			if err := runInitWizard(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, "init failed:", err)
@@ -167,6 +173,7 @@ func main() {
 		logger.Error("failed to migrate database", "error", err)
 		os.Exit(1)
 	}
+	cfg = firstStart(cfg, db, logger)
 
 	userStore := store.NewUserStore(db)
 	groupStore := store.NewGroupStore(db)
@@ -231,6 +238,7 @@ func main() {
 		logger.Error("failed to seed app settings", "error", err)
 		os.Exit(1)
 	}
+	useStoredAddress(context.Background(), &cfg, appSettingsStore)
 	if drifts, err := appSettingsStore.DetectEnvDrift(context.Background(), cfg); err != nil {
 		logger.Warn("env drift detection failed", "error", err)
 	} else {
@@ -481,6 +489,7 @@ func main() {
 		healthChecks...,
 	)
 	server.SetAccessLog(accessLog)
+	server.ApplyDashboardAddress(context.Background())
 
 	if migrated, err := server.MigrateDNSProviderSecrets(context.Background()); err != nil {
 		logger.Error("failed to migrate dns provider secrets", "error", err)
@@ -500,6 +509,7 @@ func main() {
 	server.SetCountryDatabase(geoipLookup, countryDatabase)
 	countryDatabase.Start(rootCtx)
 	server.SetWebhookDispatcher(webhookDispatcher)
+	server.FollowDashboardAddress(rootCtx)
 	if redisClient != nil {
 		server.SetNodeRateLimiter(rate.NewRedisLimiter(redisClient, "portlyn:node:ratelimit"))
 	}
@@ -680,7 +690,7 @@ func printUsageTo(w io.Writer) {
 	fmt.Fprintln(w, `portlyn `+version+`
 
 Usage:
-  portlyn               start the server (requires .env)
+  portlyn               start the server
   portlyn init          setup wizard (generates .env and admin user; --non-interactive for CI)
   portlyn doctor        validate the full environment and list every issue with a fix hint
   portlyn config check  alias for 'portlyn doctor'
@@ -689,6 +699,7 @@ Usage:
   portlyn audit compact prune high-volume access rows and re-chain security events (flags: --yes, --no-vacuum)
   portlyn backup [file] write everything into one encrypted file
   portlyn restore <file> bring a backup back, also on another machine or database
+  portlyn rescue        print a one-time link that lets a locked out admin back in (flag: --email)
   portlyn migrate       apply pending schema migrations ('status' to list, 'down <id>' to roll one back)
   portlyn update        download, verify and install the latest release (flags: --check, --version, --no-restart, --unit)
   portlyn verify-release verify a release signature in-process (--checksums, --bundle, --asset, --asset-name, --tag)

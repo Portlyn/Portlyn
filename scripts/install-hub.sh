@@ -2,6 +2,7 @@
 # Portlyn hub installer.
 # Usage:
 #   curl -fsSL https://get.portlyn.dev | sudo sh
+# Without a domain it ends with a link to set up the hub in the browser. With one:
 #   curl -fsSL https://get.portlyn.dev | sudo PORTLYN_DOMAIN=portlyn.example.com \
 #     PORTLYN_ADMIN_EMAIL=admin@example.com sh
 set -eu
@@ -196,10 +197,31 @@ if [ -n "${PORTLYN_DOMAIN:-}" ] && [ -n "${PORTLYN_ADMIN_EMAIL:-}" ]; then
     $SUDO chown -R "$SERVICE_USER:$SERVICE_USER" "$STATE_DIR"
     $SUDO chmod 0600 "${STATE_DIR}/.env"
   fi
-  INIT_DONE="1"
-else
-  INIT_DONE="0"
 fi
+
+# A hub without an account prints a link with a one-time code when it starts.
+print_setup_link() {
+  invocation="$($SUDO systemctl show -p InvocationID --value "${SERVICE_NAME}.service")"
+  tries=0
+  while [ "$tries" -lt 20 ]; do
+    link="$($SUDO journalctl -o cat "_SYSTEMD_INVOCATION_ID=${invocation}" 2>/dev/null | grep -o 'http://[^ ]*/setup?code=[A-Z0-9]*' | tail -n1)" || link=""
+    if [ -n "$link" ]; then
+      echo
+      echo "Open this link to set up Portlyn:"
+      echo
+      echo "  ${link}"
+      echo
+      return 0
+    fi
+    # With an account there is no link.
+    if $SUDO journalctl -o cat "_SYSTEMD_INVOCATION_ID=${invocation}" 2>/dev/null | grep -q 'starting proxy server'; then
+      return 0
+    fi
+    tries=$((tries + 1))
+    sleep 1
+  done
+  echo "The link to set up Portlyn is in the log: journalctl -u ${SERVICE_NAME}"
+}
 
 if command -v systemctl >/dev/null 2>&1; then
   unit="/etc/systemd/system/${SERVICE_NAME}.service"
@@ -216,7 +238,7 @@ Type=simple
 User=${SERVICE_USER}
 Group=${SERVICE_USER}
 WorkingDirectory=${STATE_DIR}
-EnvironmentFile=${STATE_DIR}/.env
+EnvironmentFile=-${STATE_DIR}/.env
 ExecStart=${INSTALL_DIR}/${BIN_NAME}
 Restart=always
 RestartSec=5
@@ -232,17 +254,12 @@ ReadWritePaths=${STATE_DIR}
 WantedBy=multi-user.target
 EOF
   $SUDO systemctl daemon-reload
-  if [ "$INIT_DONE" = "1" ]; then
-    $SUDO systemctl enable --now "${SERVICE_NAME}.service"
-    echo "Service started. Check status with: systemctl status ${SERVICE_NAME}"
-  else
-    $SUDO systemctl enable "${SERVICE_NAME}.service" >/dev/null 2>&1 || true
-    echo
-    echo "Next steps:"
-    echo "  1. sudo -u ${SERVICE_USER} ${INSTALL_DIR}/${BIN_NAME} init --output ${STATE_DIR}/.env --data-dir ${STATE_DIR}"
-    echo "  2. sudo systemctl start ${SERVICE_NAME}"
+  $SUDO systemctl enable --now "${SERVICE_NAME}.service"
+  echo "Service started. Check status with: systemctl status ${SERVICE_NAME}"
+  if [ ! -f "${STATE_DIR}/.env" ]; then
+    print_setup_link
   fi
 else
-  echo "systemd not found. Start the hub manually:"
-  echo "  cd ${STATE_DIR} && ${INSTALL_DIR}/${BIN_NAME} init && ${INSTALL_DIR}/${BIN_NAME}"
+  echo "systemd not found. Start the hub manually, it prints a link to set it up:"
+  echo "  cd ${STATE_DIR} && ${INSTALL_DIR}/${BIN_NAME}"
 fi

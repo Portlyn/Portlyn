@@ -94,6 +94,7 @@ type Server struct {
 	lookupHost       func(ctx context.Context, host string) ([]netip.Addr, error)
 	invitations      *store.InvitationStore
 	accessRequests   *store.AccessRequestStore
+	dashboard        dashboardAddress
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -265,6 +266,7 @@ func (s *Server) Router() stdhttp.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Post("/auth/login", s.handleLogin)
 		r.Post("/auth/break-glass/login", s.handleBreakGlassLogin)
+		r.Post("/auth/rescue", s.handleRescue)
 		r.Post("/auth/request-otp", s.handleRequestOTP)
 		r.Post("/auth/verify-otp", s.handleVerifyOTP)
 		r.Post("/auth/verify-mfa", s.handleVerifyMFA)
@@ -520,6 +522,7 @@ func (s *Server) handleMe(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		writeErrorRequest(w, r, stdhttp.StatusUnauthorized, "unauthorized", "missing auth context")
 		return
 	}
+	s.closeTemporaryHost(r, user)
 	dismissed := false
 	var providerID *uint
 	if session, ok := auth.SessionFromContext(r.Context()); ok && session != nil {
@@ -663,7 +666,9 @@ func (s *Server) loadNode(w stdhttp.ResponseWriter, r *stdhttp.Request) (*domain
 }
 
 func (s *Server) handleAuthConfig(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	writeJSON(w, stdhttp.StatusOK, s.auth.CurrentAuthConfig(r.Context()))
+	config := s.auth.CurrentAuthConfig(r.Context())
+	config["passkeys_here"] = s.passkeysHere(r)
+	writeJSON(w, stdhttp.StatusOK, config)
 }
 
 func (s *Server) requestMeta(r *stdhttp.Request) auth.RequestMetadata {

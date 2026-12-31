@@ -177,6 +177,25 @@ func TestStartCoversTheDashboardAndServices(t *testing.T) {
 	}
 }
 
+func TestAMovedDashboardGetsACertificate(t *testing.T) {
+	hub := newTestHub(t)
+	ctx := context.Background()
+	hub.service(t, hub.domain(t, "example.org"), "blog")
+	settings, err := hub.settings.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.FrontendBaseURL = "https://new.example.com"
+	if err := hub.settings.Upsert(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	created, err := hub.EnsureDashboard(ctx)
+	if err != nil || !slices.ContainsFunc(created, func(item domain.Certificate) bool { return item.PrimaryDomain == "new.example.com" }) ||
+		slices.ContainsFunc(created, func(item domain.Certificate) bool { return item.PrimaryDomain == "blog.example.org" }) {
+		t.Fatalf("got %v %v", namesOf(created), err)
+	}
+}
+
 func TestOnlyWhatIsDueIsWorkedOn(t *testing.T) {
 	hub := newTestHub(t)
 	ctx := context.Background()

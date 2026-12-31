@@ -20,15 +20,18 @@ type Method = "passkey" | "app";
 export function FactorStep({
   frame,
   user,
+  passkeys,
   onAdded,
   onSkipped
 }: {
   frame: StepFrame;
   user: User;
+  /** False on an address that is not the final one, a passkey belongs to a host. */
+  passkeys: boolean;
   onAdded: () => void;
   onSkipped: () => Promise<void>;
 }) {
-  const [method, setMethod] = useState<Method>(() => (passkeysSupported() ? "passkey" : "app"));
+  const [method, setMethod] = useState<Method>(() => (passkeys && passkeysSupported() ? "passkey" : "app"));
   const [codes, setCodes] = useState<string[] | null>(null);
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useSubmit();
@@ -47,17 +50,19 @@ export function FactorStep({
 
   return (
     <AuthFrame {...frame} title="Add a second factor" note={maySkipFactor(user) ? undefined : "Required for admins on this server"}>
-      <div>
-        <Segments
-          label="Second factor"
-          value={method}
-          onChange={setMethod}
-          options={[
-            { value: "passkey", label: "Passkey" },
-            { value: "app", label: "Authenticator app" }
-          ]}
-        />
-      </div>
+      {passkeys ? (
+        <div>
+          <Segments
+            label="Second factor"
+            value={method}
+            onChange={setMethod}
+            options={[
+              { value: "passkey", label: "Passkey" },
+              { value: "app", label: "Authenticator app" }
+            ]}
+          />
+        </div>
+      ) : null}
       {method === "passkey" ? <PasskeyForm onAdded={onAdded} /> : <AuthenticatorSetup onEnabled={setCodes} />}
       {maySkipFactor(user) ? (
         <>

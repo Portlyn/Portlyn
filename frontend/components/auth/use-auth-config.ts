@@ -10,6 +10,7 @@ const standard: AuthConfigResponse = {
   providers: [],
   otp_enabled: false,
   local_login_disabled: false,
+  passkeys_here: true,
   ui: mergeAuthUI()
 };
 

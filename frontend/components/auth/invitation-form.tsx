@@ -103,7 +103,7 @@ export function InvitationForm({
       <Button type="submit" variant="primary" wide busy={busy === "password"} disabled={busy !== null}>
         Create account
       </Button>
-      {passkeysSupported() ? (
+      {config.passkeys_here && passkeysSupported() ? (
         <Button wide busy={busy === "passkey"} disabled={busy !== null} onClick={withPasskey}>
           Use a passkey instead
         </Button>

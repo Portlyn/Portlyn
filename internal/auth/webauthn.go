@@ -42,6 +42,7 @@ type WebAuthnService struct {
 	sessions    map[string]webauthnSessionEntry
 	store       WebAuthnSessionStore
 
+	configMu      sync.RWMutex
 	rpDisplayName string
 	frontendBase  string
 	decoySecret   []byte
@@ -70,6 +71,8 @@ func NewWebAuthnService(credentials CredentialStore, users UserStoreReader) *Web
 }
 
 func (w *WebAuthnService) Configure(rpDisplayName, frontendBase string) {
+	w.configMu.Lock()
+	defer w.configMu.Unlock()
 	w.rpDisplayName = strings.TrimSpace(rpDisplayName)
 	w.frontendBase = strings.TrimRight(strings.TrimSpace(frontendBase), "/")
 }
@@ -79,6 +82,8 @@ func (w *WebAuthnService) SetSessionStore(store WebAuthnSessionStore) {
 }
 
 func (w *WebAuthnService) instance() (*webauthn.WebAuthn, error) {
+	w.configMu.RLock()
+	defer w.configMu.RUnlock()
 	if w.frontendBase == "" {
 		return nil, errors.New("webauthn: frontend base url not configured")
 	}

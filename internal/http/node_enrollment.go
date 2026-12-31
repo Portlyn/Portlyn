@@ -234,7 +234,7 @@ func randomEnrollmentToken() (string, error) {
 }
 
 func (s *Server) nodeAgentAPIBaseHint() string {
-	base := strings.TrimSpace(s.cfg.FrontendBaseURL)
+	base := s.dashboardURL()
 	if base == "" {
 		if s.cfg.AllowInsecureDevMode {
 			return "http://localhost:8080"

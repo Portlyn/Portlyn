@@ -66,7 +66,7 @@ async function apiError(response: Response) {
 
 async function sendOnce(path: string, init: RequestInit, withToken: boolean, csrfToken: string | null) {
   const headers = new Headers(init.headers);
-  if (!headers.has("Content-Type") && init.body) {
+  if (!headers.has("Content-Type") && init.body && !(init.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
   if (withToken && authToken) {

@@ -93,7 +93,7 @@ func (s *Server) handleCreateSessionBridgeToken(w stdhttp.ResponseWriter, r *std
 }
 
 func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User, groupIDs, providers []uint, host string) (bool, error) {
-	if adminHost := normalizeBridgeHost(s.cfg.FrontendBaseURL); adminHost != "" && adminHost == host {
+	if adminHost := normalizeBridgeHost(s.dashboardURL()); adminHost != "" && adminHost == host {
 		return false, nil
 	}
 	services, err := s.services.List(r.Context())
@@ -325,7 +325,7 @@ func (s *Server) sharedPort(address string) string {
 	if err != nil || visited.Port() == "" {
 		return ""
 	}
-	dashboard, err := url.Parse(s.cfg.FrontendBaseURL)
+	dashboard, err := url.Parse(s.dashboardURL())
 	if err != nil || dashboard.Port() != visited.Port() {
 		return ""
 	}
