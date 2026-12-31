@@ -346,6 +346,9 @@ func (s *Server) evaluateServiceStatus(ctx context.Context) []StatusCondition {
 	out := make([]StatusCondition, 0, len(items))
 	for _, item := range items {
 		health := healthByID[item.ID]
+		if health.Reason == healthNotChecked {
+			continue
+		}
 		level := HealthLevelOK
 		switch health.Status {
 		case "paused", "maintenance", "redirect":

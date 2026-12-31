@@ -79,8 +79,11 @@ func TestVNCIsNotAskedWhetherItRuns(t *testing.T) {
 	if checks, err := f.monitorChecks(t.Context()); err != nil || len(checks) != 0 {
 		t.Fatalf("%+v %v", checks, err)
 	}
-	if info := f.evaluateServiceHealth(t.Context(), item); info.Reason != "not_checked" {
+	if info := f.evaluateServiceHealth(t.Context(), item); info.Reason != healthNotChecked {
 		t.Fatalf("%+v", info)
+	}
+	if problems := f.evaluateServiceStatus(t.Context()); len(problems) != 0 {
+		t.Fatalf("a desktop counts as a problem: %+v", problems)
 	}
 }
 

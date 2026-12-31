@@ -18,6 +18,8 @@ import (
 
 const (
 	healthAsleep = "asleep"
+	// healthNotChecked is the reason of services that nobody may ask.
+	healthNotChecked = "not_checked"
 	// followChecks is how soon a hub hears what the checking hub found out.
 	followChecks = 5 * time.Second
 	startsWithin = 10 * time.Minute

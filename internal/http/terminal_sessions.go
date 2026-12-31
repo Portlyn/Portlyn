@@ -91,7 +91,7 @@ func (s *Server) terminalService(w stdhttp.ResponseWriter, r *stdhttp.Request) (
 func (s *Server) terminalHealth(ctx context.Context, item domain.Service, checkedAt time.Time) serviceHealthInfo {
 	gateway := s.proxy.Terminals()
 	if item.Kind() != domain.ServiceKindSSH || gateway == nil {
-		return serviceHealthInfo{Status: "pending", Reason: "not_checked", CheckedAt: checkedAt}
+		return serviceHealthInfo{Status: "pending", Reason: healthNotChecked, CheckedAt: checkedAt}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
