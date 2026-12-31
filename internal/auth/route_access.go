@@ -262,10 +262,7 @@ func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, ema
 	if requests >= int64(otpCfg.RequestLimit) {
 		return nil, nil, ErrRateLimited
 	}
-	code, err := randomCode(8)
-	if err != nil {
-		return nil, nil, err
-	}
+	code := emailCode()
 	item := &domain.LoginToken{
 		ServiceID:  &serviceID,
 		Email:      email,

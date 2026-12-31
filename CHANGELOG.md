@@ -163,6 +163,7 @@ Running it:
 - Deleting a domain also deletes the certificates that the hub requested for it.
 - The overview says when a proxy or a container network hides the addresses of
   visitors.
+- Codes by email have 8 characters instead of 16.
 - Tunnel settings apply without a restart.
 - The packet size in the tunnel is 1380 instead of 1420.
 - The hub tells nodes about changes at once.
@@ -183,7 +184,7 @@ Running it:
 - Connections through the tunnel survive changes to other nodes and devices, and
   nodes find a hub that was restarted.
 - The hub keeps running when the tunnel port is taken, and says so.
-- A PIN opens services on hubs without HTTPS.
+- PINs and shared links open services on hubs without HTTPS.
 - Several tabs no longer sign each other out.
 - Shared links open with every kind of access.
 - The access tester decides the way the proxy does.

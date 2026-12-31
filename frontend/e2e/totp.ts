@@ -23,16 +23,21 @@ function base32Decode(input: string): Buffer {
   return Buffer.from(out);
 }
 
-// The server rejects a replayed code, so wait for a fresh window.
-export async function unusedTotp(secret: string, used: Set<string>): Promise<string> {
-  let code = totp(secret);
-  const deadline = Date.now() + 40_000;
-  while (used.has(code) && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    code = totp(secret);
+const STEP = 30;
+
+/**
+ * The hub takes every code once and still accepts the one before. Two codes in a
+ * row therefore work without waiting.
+ */
+export async function unusedTotp(secret: string, used: Set<number>): Promise<string> {
+  const seconds = () => Date.now() / 1000;
+  const oldest = Math.floor((seconds() - STEP + 5) / STEP);
+  const counter = Math.max(oldest, ...[...used].map((item) => item + 1));
+  while (Math.floor(seconds() / STEP) < counter) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  used.add(code);
-  return code;
+  used.add(counter);
+  return totp(secret, counter * STEP);
 }
 
 function totp(secret: string, atSeconds = Math.floor(Date.now() / 1000), step = 30, digits = 6): string {

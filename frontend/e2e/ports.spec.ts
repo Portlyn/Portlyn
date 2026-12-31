@@ -18,7 +18,7 @@ test.describe("ports", () => {
     await page.getByLabel("Public port").fill("nope");
     await page.getByLabel("Target host").fill("127.0.0.1");
     await page.getByRole("button", { name: "Create", exact: true }).click();
-    await expect(page.getByRole("alert").first()).toBeVisible();
+    await expect(page.getByText("A port or a range of up to")).toBeVisible();
 
     await page.getByRole("button", { name: "UDP", exact: true }).click();
     await page.getByLabel("Public port").fill(PORT);
