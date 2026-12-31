@@ -3,15 +3,11 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { saveFile } from "@/lib/api";
 import styles from "./security.module.css";
 
 function download(text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "portlyn-recovery-codes.txt";
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saveFile("portlyn-recovery-codes.txt", new Blob([text], { type: "text/plain" }));
 }
 
 export function RecoveryCodes({ codes }: { codes: string[] }) {

@@ -1,3 +1,5 @@
+import { saveFile } from "@/lib/api";
+
 /** WireGuard takes the tunnel name from the file name and refuses spaces and more than 15 characters. */
 export function configFileName(device: string) {
   const name = device
@@ -11,10 +13,5 @@ export function configFileName(device: string) {
 }
 
 export function downloadText(fileName: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  URL.revokeObjectURL(url);
+  saveFile(fileName, new Blob([text], { type: "text/plain" }));
 }

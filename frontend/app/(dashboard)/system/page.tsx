@@ -5,7 +5,7 @@ import { LoadingRows } from "@/components/ui/empty";
 import { LoadError } from "@/components/ui/notice";
 import { PageStack, Panel } from "@/components/ui/panel";
 import { apiFetch } from "@/lib/api";
-import type { SystemOverview, TunnelSettings, UpdateStatus } from "@/lib/types";
+import type { BackupStatus, SystemOverview, TunnelSettings, UpdateStatus } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 
 export default function SystemPage() {
@@ -14,7 +14,8 @@ export default function SystemPage() {
       Promise.all([
         apiFetch<SystemOverview>("/api/v1/system/overview"),
         apiFetch<TunnelSettings>("/api/v1/tunnel/settings"),
-        apiFetch<UpdateStatus>("/api/v1/system/update")
+        apiFetch<UpdateStatus>("/api/v1/system/update"),
+        apiFetch<BackupStatus>("/api/v1/system/backups")
       ]),
     "The state of the system could not be loaded.",
     30_000
@@ -24,7 +25,7 @@ export default function SystemPage() {
     <PageStack>
       {error ? <LoadError message={error} onRetry={reload} /> : null}
       {data ? (
-        <SystemFacts overview={data[0]} tunnel={data[1]} update={data[2]} />
+        <SystemFacts overview={data[0]} tunnel={data[1]} update={data[2]} backups={data[3]} />
       ) : error ? null : (
         <Panel>
           <LoadingRows rows={6} />
