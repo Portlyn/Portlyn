@@ -112,13 +112,14 @@ const without = <T,>(items: T[], gone: T) => items.filter((item) => item !== gon
  */
 export function fixOf({ reason, ip, country, asn, operator }: Refusal, limits: Limits): Fix | null {
   const land = country ? countryName(country) : "";
+  const client = `Allow this ${ip.includes("/") ? "network" : "address"}`;
   switch (reason) {
     case "network_not_allowed":
-      if (limits.allowedIPs.length === 0 || limits.allowedIPs.includes(ip)) return null;
-      return { label: "Allow this address", change: { allowedIPs: [...limits.allowedIPs, ip] } };
+      if (!ip || limits.allowedIPs.length === 0 || limits.allowedIPs.includes(ip)) return null;
+      return { label: client, change: { allowedIPs: [...limits.allowedIPs, ip] } };
     case "blocked_network":
       if (!limits.blockedIPs.includes(ip)) return null;
-      return { label: "Allow this address", change: { blockedIPs: without(limits.blockedIPs, ip) } };
+      return { label: client, change: { blockedIPs: without(limits.blockedIPs, ip) } };
     case "country_not_allowed":
       if (!country || limits.allowedCountries.length === 0 || limits.allowedCountries.includes(country)) return null;
       return { label: `Allow ${land}`, change: { allowedCountries: [...limits.allowedCountries, country] } };
