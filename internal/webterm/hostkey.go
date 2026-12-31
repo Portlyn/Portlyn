@@ -24,6 +24,14 @@ type hostKeyQuestion struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
+// hostKeyAlgorithms leaves host certificates out. They are renewed all the time,
+// and their fingerprint is not the one an admin finds on the machine.
+var hostKeyAlgorithms = []string{
+	ssh.KeyAlgoED25519,
+	ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521,
+	ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSA,
+}
+
 // hostKeyCheck compares the key of the target with the confirmed one. Only an
 // admin can confirm the first key, and nobody can wave a changed one through.
 type hostKeyCheck struct {
@@ -47,10 +55,10 @@ func (s *session) hostKeyCheck(ctx context.Context) (*hostKeyCheck, error) {
 // keys would otherwise seem to have changed.
 func (c *hostKeyCheck) algorithms() []string {
 	if c.known == nil {
-		return nil
+		return hostKeyAlgorithms
 	}
 	if c.known.Algorithm == ssh.KeyAlgoRSA {
-		return []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512}
+		return []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSA}
 	}
 	return []string{c.known.Algorithm}
 }
