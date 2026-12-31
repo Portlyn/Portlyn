@@ -156,6 +156,10 @@ components:
         allowed_service_groups:
           type: array
           items: { type: integer }
+        allowed_users:
+          type: array
+          items: { type: integer }
+          description: People who get in directly. They count on top of the policy of a service group. Left out means nobody.
     AccessRule:
       type: object
       description: The first rule that matches decides. A service that takes its access from a service group is checked against its own rules first, then those of the group.
@@ -234,10 +238,6 @@ components:
         upload_mb: { type: integer, minimum: 0, maximum: 1048576, description: "Largest request body, 0 for no limit" }
         compress: { type: boolean, description: "Packs text with zstd or gzip" }
         http2: { type: boolean, description: "HTTP/2 to the target, also without TLS, as gRPC needs it" }
-        allowed_users:
-          type: array
-          items: { type: integer }
-          description: People who get in directly. They count on top of the policy of a service group. Left out means nobody.
     ServiceCreate:
       type: object
       description: Request body for creating/updating/upserting a service.
