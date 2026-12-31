@@ -42,8 +42,6 @@ The page of the service lists the open sessions, and an admin can end them. A se
 - after 30 minutes without input
 - when the hub restarts
 
-With several hubs that do not share Redis, a change to the service itself can take half a minute on the other hubs.
-
 A user can have 10 sessions at a time, a hub 200. The audit log has the start and end of each session with user, target and account on the machine, and sign-ins that failed. It never has what was typed or shown.
 
 ## Behind another proxy

@@ -18,7 +18,7 @@ A sign-in is still needed if
 - it is an [SSH or VNC](/guides/ssh-and-vnc/) service, or a [lockdown](/guides/networks-and-rules/#lockdown) is on,
 - the person is an admin and admins need a second factor.
 
-A deactivated person or a removed device loses access at once. With several hubs that share a database, the other hubs refuse the person at once and close the tunnel within a minute.
+A deactivated person or a blocked or removed device loses access at once. A device that you take from a person needs a new config, because that person still has the old one. With several hubs that share a database, the other hubs refuse the person at once and close the tunnel within a few seconds.
 
 ## Let people add their own
 
