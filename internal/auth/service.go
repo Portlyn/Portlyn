@@ -467,6 +467,9 @@ func (s *Service) completeSuccessfulLogin(ctx context.Context, user *domain.User
 	if err != nil {
 		return nil, err
 	}
+	if err := s.stillTheSame(ctx, user, session); err != nil {
+		return nil, err
+	}
 	token, err := s.issueToken(user, session)
 	if err != nil {
 		return nil, err
@@ -478,6 +481,32 @@ func (s *Service) completeSuccessfulLogin(ctx context.Context, user *domain.User
 		Session:           session,
 		BootstrapRequired: s.BootstrapRequired(ctx, user),
 	}, nil
+}
+
+// stillTheSame ends a session at once whose account was closed or got another
+// password since the old one was checked. That change has already ended all the
+// sessions it could see.
+func (s *Service) stillTheSame(ctx context.Context, user *domain.User, session *domain.Session) error {
+	if session == nil {
+		return nil
+	}
+	current, err := s.users.GetByID(ctx, user.ID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		err = ErrInvalidCredentials
+	case err != nil:
+	case !current.Active:
+		err = ErrInactiveUser
+	case current.PasswordHash != user.PasswordHash:
+		err = ErrInvalidCredentials
+	}
+	if err == nil {
+		return nil
+	}
+	if revoked := s.sessions.Revoke(ctx, session.ID, time.Now().UTC()); revoked != nil && !errors.Is(revoked, store.ErrNotFound) {
+		return errors.Join(err, revoked)
+	}
+	return err
 }
 
 func (s *Service) completePrimaryLogin(ctx context.Context, user *domain.User, meta RequestMetadata) (*LoginResult, error) {
