@@ -40,7 +40,8 @@ test.describe("domains and routing", () => {
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByText("More", { exact: true }).last().click();
     await page.getByLabel("Allowed networks").fill("203.0.113.0/24");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    // The open list hides the button from its role, but not from a mouse.
+    await page.locator("button", { hasText: /^Save$/ }).click();
     await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0, { timeout: 15_000 });
 
     await page.reload();

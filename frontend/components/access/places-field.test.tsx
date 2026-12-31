@@ -57,6 +57,24 @@ it("offers networks and countries by name", async () => {
   expect(values).toEqual(["network:3", "country:DE"]);
 });
 
+it("keeps a typed address when somebody clicks on Save right away", async () => {
+  const input = await show([], false);
+  await act(async () => void fireEvent.click(input));
+  await type(input, "203.0.113.0/24");
+  const save = screen.getByText("Save");
+  await act(async () => {
+    fireEvent.pointerDown(save);
+    fireEvent.mouseDown(save);
+  });
+  await act(async () => {
+    fireEvent.blur(input);
+    fireEvent.pointerUp(save);
+    fireEvent.mouseUp(save);
+    fireEvent.click(save);
+  });
+  expect(values).toEqual(["203.0.113.0/24"]);
+});
+
 it("offers no countries for a list of addresses", async () => {
   const input = await show([], false);
   await act(async () => void fireEvent.click(input));

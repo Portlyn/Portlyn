@@ -103,7 +103,10 @@ export function PlacesField({
             onChange(next);
           })}
           inputValue={text}
-          onInputValueChange={type}
+          onInputValueChange={(next, { reason }) => {
+            // A click next to the list would empty the field before it settles.
+            if (reason === "input-change") type(next);
+          }}
           filter={null}
         >
           <Combobox.Chips ref={box} className={fieldStyles.box} data-tags data-invalid={invalid}>
