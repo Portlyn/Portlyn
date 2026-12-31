@@ -12,6 +12,7 @@ export const addressOf = (target: Pick<ServiceTarget, "url">) => target.url.repl
 export function targetState(service: Service, target: ServiceTarget, now = Date.now()): { tone: Tone; label: string } {
   if (!service.enabled) return { tone: "off", label: "Paused" };
   if (isWaking(target, now)) return { tone: "wait", label: "Waking up" };
+  if (service.service_status === "maintenance") return { tone: "off", label: "Not checked" };
   if (target.status === "asleep") return { tone: "off", label: "Asleep" };
   if (target.status === "healthy") {
     const used = service.spread_targets || targetsOf(service).find((item) => item.status === "healthy") === target;
@@ -41,7 +42,9 @@ export const listPayload = (targets: ServiceTarget[]) => ({ targets: targets.map
 /** Puts the draft in place of the target, or at the end when there is none yet. */
 export function draftPayload(service: Service, target: ServiceTarget | null, draft: TargetDraft) {
   const list = targetsOf(service);
-  const next: Written = { id: target?.id ?? 0, url: joinTarget(draft), node_id: draft.nodeID ? Number(draft.nodeID) : null, mac: draft.mac.trim() };
+  // A default port that is spelled out stays, a container is known by its address.
+  const same = target && joinTarget(draft) === joinTarget(splitTarget(target.url));
+  const next: Written = { id: target?.id ?? 0, url: same ? target.url : joinTarget(draft), node_id: draft.nodeID ? Number(draft.nodeID) : null, mac: draft.mac.trim() };
   const known = target ? list.findIndex((item) => item.id === target.id) : -1;
   const position = known < 0 ? list.length : known;
   const others = list.filter((_, index) => index !== position).map(written);

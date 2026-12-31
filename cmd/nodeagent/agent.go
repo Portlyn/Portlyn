@@ -48,6 +48,7 @@ type agent struct {
 	pausedUntil time.Time
 	notice      string
 	commands    chan string
+	containers  containerReports
 }
 
 func (a *agent) run(ctx context.Context, heartbeatEvery, targetsEvery time.Duration) error {
@@ -73,6 +74,8 @@ func (a *agent) run(ctx context.Context, heartbeatEvery, targetsEvery time.Durat
 	a.startTunnel(ctx)
 	a.refresh(ctx)
 	a.heartbeat(ctx)
+	found := make(chan containerReport)
+	go watchContainers(ctx, found)
 
 	heartbeats, targets, checks := time.NewTicker(heartbeatEvery), time.NewTicker(targetsEvery), time.NewTicker(tunnelCheckEvery)
 	defer heartbeats.Stop()
@@ -89,6 +92,8 @@ func (a *agent) run(ctx context.Context, heartbeatEvery, targetsEvery time.Durat
 			a.refresh(ctx)
 		case <-checks.C:
 			a.checkTunnel(ctx)
+		case item := <-found:
+			item.taken <- a.reportContainers(ctx, item.ContainerReport)
 		case command := <-a.commands:
 			if command == tunnel.CommandRemoved {
 				return a.remove(ctx)

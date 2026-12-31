@@ -15,6 +15,7 @@ import { addressOf, listPayload, moved, targetState, targetsOf } from "./targets
 export function TargetPanel({
   service,
   nodes,
+  locked,
   onEdit,
   onCheck,
   onSave,
@@ -22,6 +23,8 @@ export function TargetPanel({
 }: {
   service: Service;
   nodes: Node[];
+  /** The labels of a container decide where the first target is. */
+  locked: boolean;
   /** Without a target a new one is added. */
   onEdit: (target: ServiceTarget | null) => void;
   onCheck: () => void;
@@ -101,15 +104,15 @@ export function TargetPanel({
                 label={`Actions for ${addressOf(target)}`}
                 entries={[
                   { label: "Edit", icon: <IconPencil />, onSelect: () => onEdit(target) },
-                  index > 0 && { label: "Move up", icon: <IconArrowUp />, onSelect: () => onSave(listPayload(moved(targets, index, index - 1))) },
-                  index < targets.length - 1 && {
+                  index > (locked ? 1 : 0) && { label: "Move up", icon: <IconArrowUp />, onSelect: () => onSave(listPayload(moved(targets, index, index - 1))) },
+                  !(locked && index === 0) && index < targets.length - 1 && {
                     label: "Move down",
                     icon: <IconArrowDown />,
                     onSelect: () => onSave(listPayload(moved(targets, index, index + 1)))
                   },
                   target.mac !== "" && { label: "Wake", icon: <IconPower />, onSelect: () => onWake(target) },
-                  "line",
-                  {
+                  !(locked && index === 0) && "line",
+                  !(locked && index === 0) && {
                     label: "Remove",
                     icon: <IconTrash />,
                     danger: true,

@@ -86,3 +86,11 @@
   color: var(--text-3);
   font-size: 13px;
 }
+
+.tag {
+  width: 14px;
+  height: 14px;
+  margin-inline-start: 6px;
+  color: var(--text-3);
+  vertical-align: -2px;
+}

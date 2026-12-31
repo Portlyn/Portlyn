@@ -51,6 +51,8 @@ func models() []any {
 		&domain.MonitorState{},
 		&domain.UptimeHour{},
 		&domain.AppShortcut{},
+		&domain.ContainerHost{},
+		&domain.ServiceContainer{},
 	}
 }
 

@@ -17,6 +17,7 @@ Pangolin and Portlyn solve the same problem in a similar way: a hub on a VPS, an
 | Resource domain / subdomain | Service **Subdomain** and **Domain** |
 | Resource target | [Target](/guides/targets/) of the service: **Host** and **Port**, with **Runs on** set to the node |
 | Maintenance page, custom headers, redirects | [Per service](/guides/service-settings/), without a licence |
+| Docker labels (`pangolin.*`) | [`portlyn.*` labels](/guides/docker/) |
 | Password / PIN on a resource | **Who gets in**: people who know a PIN |
 | Email whitelist | **Who gets in**: people with a code by email, limited to addresses or a domain |
 | SSO / IdP | [OIDC](/reference/configuration/) plus Portlyn users |

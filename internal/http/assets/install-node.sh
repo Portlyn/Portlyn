@@ -26,6 +26,7 @@ SERVICE_NAME="portlyn-nodeagent"
 LABEL="dev.portlyn.nodeagent"
 REQUIRE_SIGNATURE="1"
 ALLOW_UNSIGNED="${ALLOW_UNSIGNED:-0}"
+DOCKER="0"
 SAN_REGEXP='^https://github\.com/Portlyn/Portlyn/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 SIGNER_REPO="Portlyn/Portlyn"
 OIDC_ISSUER="https://token.actions.githubusercontent.com"
@@ -50,6 +51,7 @@ while [ $# -gt 0 ]; do
     --require-signature) REQUIRE_SIGNATURE="1"; shift ;;
     --allow-unsigned) ALLOW_UNSIGNED="1"; shift ;;
     --uninstall) UNINSTALL="1"; shift ;;
+    --docker) DOCKER="1"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -220,6 +222,10 @@ xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 # Quotes a value for ExecStart, where % and $ have a meaning of their own.
 unit() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g; s/\$/$$/g')"; }
 
+if [ "$DOCKER" = "1" ] && [ "$os" = "darwin" ]; then
+  echo "WARNING: containers are only found on Linux." >&2
+fi
+
 if [ "$os" = "darwin" ]; then
   $SUDO mkdir -p "$STATE_DIR"
   $SUDO chmod 0700 "$STATE_DIR"
@@ -263,6 +269,14 @@ elif command -v systemctl >/dev/null 2>&1; then
   $SUDO mkdir -p "$CONFIG_DIR"
   $SUDO chmod 0700 "$CONFIG_DIR"
   write_token "${CONFIG_DIR}/enrollment-token"
+  docker_group=""
+  if [ "$DOCKER" = "1" ]; then
+    if grep -q '^docker:' /etc/group; then
+      docker_group="SupplementaryGroups=docker"
+    else
+      echo "WARNING: there is no group docker, containers will not be found." >&2
+    fi
+  fi
   $SUDO tee "${UNIT_DIR}/${SERVICE_NAME}.service" >/dev/null <<EOF
 [Unit]
 Description=Portlyn node agent
@@ -275,6 +289,7 @@ LoadCredential=enrollment-token:${CONFIG_DIR}/enrollment-token
 Restart=always
 RestartSec=5
 DynamicUser=yes
+${docker_group}
 StateDirectory=portlyn-nodeagent
 NoNewPrivileges=true
 ProtectSystem=strict

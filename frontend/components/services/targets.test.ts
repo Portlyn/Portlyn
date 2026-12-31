@@ -33,6 +33,7 @@ describe("targets", () => {
     expect(changed.targets.map((entry) => entry.url)).toEqual(["http://10.0.0.1:80", "http://10.0.0.2:81", "http://10.0.0.3:80"]);
     expect(changed.targets[1]).toEqual({ id: 2, url: "http://10.0.0.2:81", node_id: 4, mac: "00:11:22:33:44:55" });
     expect(changed).not.toHaveProperty("upstream_skip_verify");
+    expect(draftPayload(item, list[0], { ...draftOf(item, list[0]), passHost: true }).targets[0].url).toBe("http://10.0.0.1:80");
     const added = draftPayload(item, null, { ...draftOf(item, null), host: "10.0.0.9" });
     expect(added.targets.map((entry) => entry.id)).toEqual([1, 2, 3, 0]);
     expect(listPayload(moved(list, 2, 0)).targets.map((entry) => entry.id)).toEqual([3, 1, 2]);

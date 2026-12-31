@@ -132,6 +132,8 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 
+	s.routes.Lock()
+	defer s.routes.Unlock()
 	existing, findErr := s.services.FindByRoute(r.Context(), req.DomainID, subdomain, req.Path)
 	if findErr != nil && !errors.Is(findErr, store.ErrNotFound) {
 		s.internalError(w, findErr)
@@ -140,6 +142,13 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 
 	var existingConfig domain.JSONObject
 	if existing != nil {
+		if link, err := s.labelLink(r.Context(), existing.ID); err != nil {
+			s.internalError(w, err)
+			return
+		} else if link != nil {
+			writeError(w, stdhttp.StatusConflict, "set_by_label", fmt.Sprintf("the labels of the container %s decide this", link.Name))
+			return
+		}
 		existingConfig = existing.AccessMethodConfig
 	}
 	item := buildServiceFromCreateRequest(req, subdomain, existingConfig)
@@ -186,8 +195,6 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if existing != nil {
 		item.ID = existing.ID
 	}
-	s.routes.Lock()
-	defer s.routes.Unlock()
 	if !s.routeIsFree(w, r, *item, existing) {
 		return
 	}
@@ -209,6 +216,10 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 	}
 	if err := s.services.ReplaceServiceGroups(r.Context(), item.ID, req.ServiceGroupIDs); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	if err := s.linkContainer(r.Context(), item, req.Container); err != nil {
 		s.internalError(w, err)
 		return
 	}

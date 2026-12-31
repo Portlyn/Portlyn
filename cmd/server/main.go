@@ -548,6 +548,7 @@ func main() {
 	}
 	exposureScanner.Start(rootCtx)
 	server.StartMonitoring(rootCtx, store.NewMonitorStore(db))
+	server.StartContainers(rootCtx)
 
 	apiServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

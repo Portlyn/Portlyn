@@ -219,6 +219,7 @@ type createServiceRequest struct {
 	Node               string                    `json:"node" validate:"omitempty,max=255"`
 	ClearNodeID        *bool                     `json:"clear_node_id"`
 	serviceTargetFields
+	Container *serviceContainerRequest `json:"container"`
 }
 
 type updateServiceRequest struct {

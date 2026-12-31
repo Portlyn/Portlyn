@@ -368,6 +368,8 @@ func (s *Server) handleDeleteServiceGroupService(w stdhttp.ResponseWriter, r *st
 }
 
 func (s *Server) refreshServices(ctx context.Context, serviceIDs []uint) error {
+	s.routes.Lock()
+	defer s.routes.Unlock()
 	seen := make(map[uint]struct{}, len(serviceIDs))
 	for _, serviceID := range serviceIDs {
 		if serviceID == 0 {

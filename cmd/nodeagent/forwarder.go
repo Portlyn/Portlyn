@@ -106,8 +106,9 @@ func remoteAddrOf(conn net.Conn) netip.Addr {
 }
 
 type activeListener struct {
-	listener  net.Listener
-	localAddr string
+	listener net.Listener
+	// localAddr changes in place, the tunnel keeps a closed port busy for a while.
+	localAddr atomic.Pointer[string]
 }
 
 func newForwarder(client tunnelClient, peers *peerPolicy) *forwarder {
@@ -128,9 +129,12 @@ func (f *forwarder) reconcile(targets []targetSpec) {
 
 	for port, active := range f.listeners {
 		local, ok := desired[port]
-		if !ok || local != active.localAddr {
+		if !ok {
 			_ = active.listener.Close()
 			delete(f.listeners, port)
+		} else if local != *active.localAddr.Load() {
+			active.localAddr.Store(&local)
+			log.Printf("forwarder: tunnel port %d -> %s", port, local)
 		}
 	}
 
@@ -143,7 +147,8 @@ func (f *forwarder) reconcile(targets []targetSpec) {
 			log.Printf("forwarder: listen on tunnel port %d failed: %v", port, err)
 			continue
 		}
-		active := &activeListener{listener: ln, localAddr: local}
+		active := &activeListener{listener: ln}
+		active.localAddr.Store(&local)
 		f.listeners[port] = active
 		go f.accept(active)
 		log.Printf("forwarder: tunnel port %d -> %s", port, local)
@@ -161,7 +166,7 @@ func (f *forwarder) accept(active *activeListener) {
 			_ = conn.Close()
 			continue
 		}
-		go handleConn(conn, active.localAddr, relay.TCPIdleTimeout)
+		go handleConn(conn, *active.localAddr.Load(), relay.TCPIdleTimeout)
 	}
 }
 

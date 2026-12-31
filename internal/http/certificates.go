@@ -345,16 +345,20 @@ func (s *Server) requestDomainCertificates(w stdhttp.ResponseWriter, r *stdhttp.
 }
 
 func (s *Server) requestServiceCertificate(r *stdhttp.Request, item domain.Service) {
-	if s.acme == nil {
-		return
+	for _, certificate := range s.ensureServiceCertificate(r.Context(), item) {
+		s.logRequestedCertificate(r, certificate, "service")
 	}
-	created, err := s.acme.EnsureService(r.Context(), item)
+}
+
+func (s *Server) ensureServiceCertificate(ctx context.Context, item domain.Service) []domain.Certificate {
+	if s.acme == nil {
+		return nil
+	}
+	created, err := s.acme.EnsureService(ctx, item)
 	if err != nil {
 		s.logger.Warn("requesting the certificate of a service failed", "service_id", item.ID, "error", err)
 	}
-	for _, certificate := range created {
-		s.logRequestedCertificate(r, certificate, "service")
-	}
+	return created
 }
 
 func (s *Server) logRequestedCertificate(r *stdhttp.Request, item domain.Certificate, trigger string) {

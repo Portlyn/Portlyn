@@ -163,6 +163,7 @@ var migrations = []Migration{
 	nodeTunnelMigration,
 	migrationCertificates,
 	monitoringMigration,
+	containersMigration,
 	migration0019,
 	serviceDeliveryMigration,
 	appShortcuts,

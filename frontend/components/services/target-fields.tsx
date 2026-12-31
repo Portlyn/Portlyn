@@ -18,7 +18,8 @@ export function TargetFields({
   onChange,
   nodes,
   checked,
-  short
+  short,
+  locked
 }: {
   draft: TargetDraft;
   onChange: (next: Partial<TargetDraft>) => void;
@@ -26,9 +27,39 @@ export function TargetFields({
   checked: boolean;
   /** Leaves out what hardly anyone needs when creating a service. */
   short?: boolean;
+  /** Leaves out what the labels of a container decide. */
+  locked?: boolean;
 }) {
   const problems = targetProblem(draft);
   const reachable = nodes.filter((node) => node.wg_tunnel_ip || String(node.id) === draft.nodeID);
+  const certificate =
+    draft.scheme === "https" ? (
+      <Switch
+        label="Accept any certificate"
+        hint={draft.skipVerify ? "Others in the network of the target could read along" : "For targets with a self-signed certificate"}
+        checked={draft.skipVerify}
+        onChange={(skipVerify) => onChange({ skipVerify })}
+      />
+    ) : null;
+  const details = (
+    <>
+      <MACField value={draft.mac} onChange={(mac) => onChange({ mac })} host={draft.host} nodeID={draft.nodeID} error={checked && problems.mac} />
+      <Switch
+        label="Pass on the public host name"
+        hint="For apps that build links from it or serve several sites"
+        checked={draft.passHost}
+        onChange={(passHost) => onChange({ passHost })}
+      />
+    </>
+  );
+  if (locked) {
+    return (
+      <>
+        {certificate}
+        {details}
+      </>
+    );
+  }
   return (
     <>
       {reachable.length > 0 ? (
@@ -69,24 +100,11 @@ export function TargetFields({
           { value: "https", label: "HTTPS" }
         ]}
       />
-      {draft.scheme === "https" ? (
-        <Switch
-          label="Accept any certificate"
-          hint={draft.skipVerify ? "Others in the network of the target could read along" : "For targets with a self-signed certificate"}
-          checked={draft.skipVerify}
-          onChange={(skipVerify) => onChange({ skipVerify })}
-        />
-      ) : null}
+      {certificate}
       {short ? null : (
         <>
           <TextField label="Path on the target" placeholder="/" value={draft.path} onChange={(path) => onChange({ path })} />
-          <MACField value={draft.mac} onChange={(mac) => onChange({ mac })} host={draft.host} nodeID={draft.nodeID} error={checked && problems.mac} />
-          <Switch
-            label="Pass on the public host name"
-            hint="For apps that build links from it or serve several sites"
-            checked={draft.passHost}
-            onChange={(passHost) => onChange({ passHost })}
-          />
+          {details}
         </>
       )}
     </>

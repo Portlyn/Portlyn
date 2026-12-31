@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { Form } from "@/components/ui/field";
+import { Form, TextField } from "@/components/ui/field";
 import type { Domain, Node, Service, ServiceTarget } from "@/lib/types";
 import { type AddressDraft, AddressFields, addressProblem } from "./address-fields";
 import { targetProblem } from "./service-state";
@@ -11,7 +11,20 @@ import { draftOf, draftPayload } from "./targets";
 
 type Save = (payload: Record<string, unknown>) => void;
 
-export function AddressForm({ id, service, domains, onSubmit }: { id: string; service: Service; domains: Domain[]; onSubmit: Save }) {
+export function AddressForm({
+  id,
+  service,
+  domains,
+  locked,
+  onSubmit
+}: {
+  id: string;
+  service: Service;
+  domains: Domain[];
+  /** Only the name can be changed, the labels of a container decide the rest. */
+  locked?: boolean;
+  onSubmit: Save;
+}) {
   const [draft, setDraft] = useState<AddressDraft>({
     name: service.name,
     subdomain: service.subdomain ?? "",
@@ -25,6 +38,10 @@ export function AddressForm({ id, service, domains, onSubmit }: { id: string; se
       setChecked(true);
       return;
     }
+    if (locked) {
+      onSubmit({ name: draft.name.trim() });
+      return;
+    }
     onSubmit({
       name: draft.name.trim(),
       domain_id: Number(draft.domainID),
@@ -33,6 +50,13 @@ export function AddressForm({ id, service, domains, onSubmit }: { id: string; se
       login_hosts: draft.subdomain.trim().startsWith("*") ? draft.loginHosts : []
     });
   };
+  if (locked) {
+    return (
+      <Form id={id} onSubmit={submit}>
+        <TextField label="Name" value={draft.name} onChange={(name) => setDraft({ ...draft, name })} error={checked && addressProblem(draft).name} />
+      </Form>
+    );
+  }
   return (
     <Form id={id} onSubmit={submit}>
       <AddressFields draft={draft} onChange={(next) => setDraft({ ...draft, ...next })} domains={domains} checked={checked} />
@@ -45,6 +69,7 @@ export function TargetForm({
   service,
   target,
   nodes,
+  locked,
   onSubmit
 }: {
   id: string;
@@ -52,6 +77,8 @@ export function TargetForm({
   /** Null adds another one. */
   target: ServiceTarget | null;
   nodes: Node[];
+  /** The labels of a container decide where the target is. */
+  locked?: boolean;
   onSubmit: Save;
 }) {
   const [draft, setDraft] = useState<TargetDraft>(() => draftOf(service, target));
@@ -65,7 +92,7 @@ export function TargetForm({
   };
   return (
     <Form id={id} onSubmit={submit}>
-      <TargetFields draft={draft} onChange={(next) => setDraft({ ...draft, ...next })} nodes={nodes} checked={checked} />
+      <TargetFields draft={draft} onChange={(next) => setDraft({ ...draft, ...next })} nodes={nodes} checked={checked} locked={locked} />
     </Form>
   );
 }

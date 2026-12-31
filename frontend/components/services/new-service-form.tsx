@@ -5,6 +5,7 @@ import { useState } from "react";
 import { WhoFields } from "@/components/access/who-fields";
 import { Form, Segments } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
+import { appName, type Container, containerKey, pagePort, portBehind, serviceStart } from "@/lib/containers";
 import { type AccessDraft, accessPayload, accessProblem, authPolicyOf } from "@/lib/service-access";
 import { buildServiceHostname } from "@/lib/service-host";
 import { serviceTemplates } from "@/lib/service-templates";
@@ -14,6 +15,21 @@ import { newRedirect, RedirectFields, redirectPayload } from "./redirect-fields"
 import { joinTarget, targetProblem } from "./service-state";
 import { type TargetDraft, TargetFields } from "./target-fields";
 
+const emptyTarget: TargetDraft = { scheme: "http", host: "", port: "", path: "", nodeID: null, mac: "", passHost: false, skipVerify: false };
+const emptyAccess: AccessDraft = { who: "account", sso: false, members: [], pin: "", hint: "", emails: [] };
+
+/** Containers use certificates of their own, nobody has signed them. */
+const targetOf = ({ scheme, host, port, nodeID }: ReturnType<typeof serviceStart>) => ({ scheme, host, port, nodeID, skipVerify: scheme === "https" });
+
+function accessOf(template: string | null | undefined): Partial<AccessDraft> {
+  const chosen = serviceTemplates.find((item) => item.name === template);
+  if (!chosen) return {};
+  return {
+    who: chosen.adminOnly ? "members" : chosen.public ? "public" : "account",
+    members: chosen.adminOnly ? ["role:admin"] : []
+  };
+}
+
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 export function NewServiceForm({
@@ -21,24 +37,31 @@ export function NewServiceForm({
   domains,
   nodes,
   groups,
+  containers,
+  start,
   onSubmit
 }: {
   id: string;
   domains: Domain[];
   nodes: Node[];
   groups: Group[];
+  containers: Container[];
+  /** Fills in the form for this container. */
+  start?: Container | null;
   onSubmit: (payload: Record<string, unknown>) => void;
 }) {
-  const [template, setTemplate] = useState<string | null>(null);
+  const first = start ? serviceStart(start, domains) : null;
+  const [source, setSource] = useState<Container | null>(start ?? null);
+  const [template, setTemplate] = useState<string | null>(first?.template ?? null);
   const [address, setAddress] = useState<AddressDraft>({
-    name: "",
-    subdomain: "",
-    domainID: domains.length === 1 ? String(domains[0].id) : null,
+    name: first?.name ?? "",
+    subdomain: first ? (first.subdomain ?? slug(first.name)) : "",
+    domainID: first?.domainID ?? (domains.length === 1 ? String(domains[0].id) : null),
     path: "/",
     loginHosts: []
   });
-  const [target, setTarget] = useState<TargetDraft>({ scheme: "http", host: "", port: "", path: "", nodeID: null, mac: "", passHost: false, skipVerify: false });
-  const [access, setAccess] = useState<AccessDraft>({ who: "account", sso: false, members: [], pin: "", hint: "", emails: [] });
+  const [target, setTarget] = useState<TargetDraft>({ ...emptyTarget, ...(first && targetOf(first)) });
+  const [access, setAccess] = useState<AccessDraft>({ ...emptyAccess, ...accessOf(first?.template) });
   const [kind, setKind] = useState<"app" | "redirect">("app");
   const [redirect, setRedirect] = useState(newRedirect);
   const [checked, setChecked] = useState(false);
@@ -46,18 +69,32 @@ export function NewServiceForm({
   const ownPath = address.path.trim() || "/";
 
   const accessProblems = accessProblem(access, false);
+  const found = containers.filter((item) => !item.hidden && pagePort(item));
+  const serverOf = (item: Container) => nodes.find((node) => node.id === item.node_id)?.name ?? "This server";
 
   const choose = (name: string | null) => {
     const chosen = serviceTemplates.find((item) => item.name === name);
     setTemplate(name);
     if (!chosen) return;
     setAddress((current) => ({ ...current, name: chosen.name, subdomain: current.subdomain || slug(chosen.name) }));
-    setTarget((current) => ({ ...current, port: String(chosen.port), scheme: chosen.scheme }));
-    setAccess((current) => ({
+    if (!source) setTarget((current) => ({ ...current, port: String(chosen.port), scheme: chosen.scheme }));
+    setAccess((current) => ({ ...current, ...accessOf(name) }));
+  };
+
+  const chooseContainer = (key: string | null) => {
+    const chosen = found.find((item) => containerKey(item) === key) ?? null;
+    setSource(chosen);
+    if (!chosen) return;
+    const next = serviceStart(chosen, domains);
+    setTemplate(next.template);
+    setAddress((current) => ({
       ...current,
-      who: chosen.adminOnly ? "members" : chosen.public ? "public" : "account",
-      members: chosen.adminOnly ? ["role:admin"] : []
+      name: next.name,
+      subdomain: next.subdomain ?? slug(next.name),
+      domainID: next.domainID ?? current.domainID
     }));
+    setTarget({ ...emptyTarget, ...targetOf(next) });
+    setAccess({ ...emptyAccess, ...accessOf(next.template) });
   };
 
   const submitRedirect = () => {
@@ -86,6 +123,7 @@ export function NewServiceForm({
       return;
     }
     const { policy, method, config } = accessPayload(access);
+    const behind = source ? portBehind(source, target) : undefined;
     onSubmit({
       name: address.name.trim(),
       domain_id: Number(address.domainID),
@@ -99,6 +137,7 @@ export function NewServiceForm({
       auth_policy: authPolicyOf(policy),
       access_method: method,
       access_method_config: config,
+      ...(source && behind ? { container: { name: source.name, port: behind.container_port } } : {}),
       ...(target.nodeID ? { node_id: Number(target.nodeID) } : { clear_node_id: true })
     });
   };
@@ -114,6 +153,15 @@ export function NewServiceForm({
           { value: "redirect", label: "Redirect" }
         ]}
       />
+      {kind === "app" && found.length > 0 ? (
+        <Select
+          label="Container"
+          value={source ? containerKey(source) : null}
+          clearLabel="None"
+          options={found.map((item) => ({ value: containerKey(item), label: `${appName(item)} (${item.name}, ${serverOf(item)})` }))}
+          onChange={chooseContainer}
+        />
+      ) : null}
       {kind === "app" ? (
         <Select
           label="App"

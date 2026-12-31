@@ -314,6 +314,10 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		s.internalError(w, err)
 		return
 	}
+	if err := s.linkContainer(r.Context(), item, req.Container); err != nil {
+		s.internalError(w, err)
+		return
+	}
 
 	deployed, err := s.proxy.ApplyServiceChange(r.Context(), item.ID)
 	if err != nil {
@@ -369,17 +373,19 @@ func (s *Server) handleGetService(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 }
 
 func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	var req updateServiceRequest
+	if !s.decodeAndValidate(w, r, &req) {
+		return
+	}
+	// Containers change services on their own, so nothing may come in between.
+	s.routes.Lock()
+	defer s.routes.Unlock()
 	item, ok := s.loadService(w, r)
 	if !ok {
 		return
 	}
 	previousHost, previous := domain.ServiceHost(*item), *item
 	before := placeRulesOf(*item)
-
-	var req updateServiceRequest
-	if !s.decodeAndValidate(w, r, &req) {
-		return
-	}
 	if req.Name != nil {
 		item.Name = *req.Name
 	}
@@ -499,6 +505,9 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if !s.applyTargetFields(w, r.Context(), item, item.AllTargets(), req.serviceTargetFields) {
 		return
 	}
+	if s.refuseLabelled(w, r, previous, *item, req) {
+		return
+	}
 	if req.TargetURL != nil || req.Targets != nil || len(req.Delivery) > 0 {
 		if err := validateTarget(*item); err != nil {
 			writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
@@ -510,10 +519,14 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 
-	s.routes.Lock()
-	defer s.routes.Unlock()
 	if !s.routeIsFree(w, r, *item, &previous) {
 		return
+	}
+	if req.Enabled != nil {
+		if err := s.containers.store.ForgetPause(r.Context(), item.ID); err != nil {
+			s.internalError(w, err)
+			return
+		}
 	}
 	if err := s.services.UpdateWithTargets(r.Context(), item); err != nil {
 		s.internalError(w, err)
@@ -546,11 +559,16 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 var targetHostResolver func(host string) ([]netip.Addr, error)
 
 func (s *Server) handleDeleteService(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	s.routes.Lock()
+	defer s.routes.Unlock()
 	item, ok := s.loadService(w, r)
 	if !ok {
 		return
 	}
 	id := item.ID
+	if s.refuseLabelledDelete(w, r, id) {
+		return
+	}
 	host := domain.ServiceHost(*item)
 	if err := s.services.Delete(r.Context(), id); err != nil {
 		s.handleStoreError(w, err)

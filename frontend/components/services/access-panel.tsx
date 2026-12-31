@@ -27,7 +27,7 @@ const whoLong = {
   email: "People with a code by email"
 };
 
-export function AccessPanel({ service, groupNames, onEdit }: { service: Service; groupNames: Map<number, string>; onEdit: () => void }) {
+export function AccessPanel({ service, groupNames, onEdit }: { service: Service; groupNames: Map<number, string>; onEdit?: () => void }) {
   const source = effectiveSource(service);
   const who = whoOf(source);
   const group = service.use_group_policy ? service.service_groups?.[0]?.name : undefined;
@@ -52,7 +52,7 @@ export function AccessPanel({ service, groupNames, onEdit }: { service: Service;
   return (
     <Panel>
       <PanelHead title="Access">
-        <Button onClick={onEdit}>Edit</Button>
+        {onEdit ? <Button onClick={onEdit}>Edit</Button> : null}
       </PanelHead>
       <Facts items={items} />
     </Panel>
