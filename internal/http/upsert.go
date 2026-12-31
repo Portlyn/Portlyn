@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/setup"
 	"portlyn/internal/store"
 )
 
@@ -48,6 +49,9 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 	}
 
 	if existing != nil {
+		if s.refuseLocked(w, r, setup.Domains, existing.ID) {
+			return
+		}
 		affectedServices, listErr := s.services.ListByDomainID(r.Context(), existing.ID)
 		if listErr != nil {
 			s.internalError(w, listErr)
@@ -117,6 +121,9 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 
 	var existingConfig domain.JSONObject
 	if existing != nil {
+		if s.refuseLocked(w, r, setup.Services, existing.ID) {
+			return
+		}
 		existingConfig = existing.AccessMethodConfig
 	}
 	item := buildServiceFromCreateRequest(req, subdomain, existingConfig)

@@ -55,6 +55,7 @@ export function DomainDrawer({
         onClose={onClose}
         title={domain?.name ?? "New domain"}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={domain ? () => onEdit(false) : onClose} submitLabel={domain ? "Save" : "Create"} />}
+        source={{ section: "domains", id: domain?.id }}
       >
         <DomainForm key={domain?.id ?? "new"} id={FORM} item={domain} taken={taken} providers={providers} onSubmit={onSave} />
       </Drawer>

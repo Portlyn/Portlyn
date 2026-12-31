@@ -39,6 +39,7 @@ function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["
 const clusterTitles: Record<string, string> = {
   tls_disabled: "HTTPS is turned off",
   https_port_taken: "Another program uses the port for HTTPS",
+  setup_file_failed: "The setup file could not be applied",
   redis_fallback: "Redis cannot be reached, limits only count on this server"
 };
 
@@ -119,7 +120,7 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
     .filter((item) => item.level !== "ok" && item.reason !== "offline_nodes")
     .map((item): Problem => {
       const known = clusterTitles[item.reason ?? ""];
-      const text = known ? undefined : item.summary;
+      const text = item.reason === "setup_file_failed" || !known ? item.summary : undefined;
       return { key: `cluster-${item.name}`, tone: item.level === "error" ? "bad" : "warn", title: known ?? item.name, text, area: "Server" };
     });
   const settings = warnings.config

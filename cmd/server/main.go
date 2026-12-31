@@ -71,6 +71,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "export", "apply", "import":
+			if err := runSetupSubcommand(os.Args[1], os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, os.Args[1]+":", err)
+				os.Exit(1)
+			}
+			return
 		case "doctor":
 			if err := runDoctor(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -542,6 +548,7 @@ func main() {
 		crowdSecClient.Start(rootCtx)
 	}
 	exposureScanner.Start(rootCtx)
+	server.FollowSetupFile(rootCtx, cfg.SetupFile)
 	server.StartMonitoring(rootCtx, store.NewMonitorStore(db))
 
 	apiServer := &http.Server{
@@ -693,6 +700,9 @@ Usage:
   portlyn audit compact prune high-volume access rows and re-chain security events (flags: --yes, --no-vacuum)
   portlyn backup [file] write everything into one encrypted file
   portlyn restore <file> bring a backup back, also on another machine or database
+  portlyn export        write the setup as a file without secrets (flags: --output, --url, --token)
+  portlyn apply <file>  make the hub match a file or folder (flags: --dry-run, --prune, --url, --token)
+  portlyn import <from> <file> turn a Pangolin blueprint ('pangolin') or a Nginx Proxy Manager database ('npm') into a setup file
   portlyn migrate       apply pending schema migrations ('status' to list, 'down <id>' to roll one back)
   portlyn update        download, verify and install the latest release (flags: --check, --version, --no-restart, --unit)
   portlyn verify-release verify a release signature in-process (--checksums, --bundle, --asset, --asset-name, --tag)

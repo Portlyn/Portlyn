@@ -16,6 +16,7 @@ export function serviceState(service: Service, now = Date.now()): { tone: Tone; 
 /** Turns the message of the health check into something a person can act on. */
 export function answerProblem(error: string | undefined) {
   const text = error ?? "";
+  if (/node has not connected/i.test(text)) return "The node has not connected yet.";
   if (/connection refused/i.test(text)) return "Nothing runs at this address.";
   if (/no such host|could not be resolved/i.test(text)) return "The host name is unknown.";
   if (/deadline exceeded|timeout/i.test(text)) return "No answer within 1.5 seconds.";

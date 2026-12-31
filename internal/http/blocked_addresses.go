@@ -8,6 +8,7 @@ import (
 
 	"portlyn/internal/domain"
 	"portlyn/internal/limits"
+	"portlyn/internal/setup"
 )
 
 const maxPortBlocklist = 500
@@ -146,6 +147,9 @@ func (s *Server) changeBlockLists(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 			return
 		}
 	}
+	if s.blockListLocked(w, r, lists, change) {
+		return
+	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), action, "network_settings", nil, map[string]any{"name": networkText(network)})
 	for i := range lists.domains {
 		if err := s.changeDomainBlockList(r.Context(), &lists.domains[i], change); err != nil {
@@ -175,6 +179,28 @@ func (s *Server) changeBlockLists(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 		return
 	}
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"address": networkText(network), "blocked": lists.contain(networkText(network))})
+}
+
+// blockListLocked refuses when the setup file would bring a list back later.
+func (s *Server) blockListLocked(w stdhttp.ResponseWriter, r *stdhttp.Request, lists blockLists, change func(domain.JSONStringSlice) domain.JSONStringSlice) bool {
+	marks, err := s.setupMarks().List(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return true
+	}
+	locked := func(section string, id uint, name string, list domain.JSONStringSlice) bool {
+		at := slices.IndexFunc(marks, func(mark domain.SetupFileEntry) bool { return mark.Section == section && mark.TargetID == id })
+		if at < 0 || len(change(list)) == len(list) {
+			return false
+		}
+		writeSetupLock(w, name+" comes", marks[at].File)
+		return true
+	}
+	return slices.ContainsFunc(lists.domains, func(item domain.Domain) bool {
+		return locked(setup.Domains, item.ID, item.Name, item.IPBlocklist)
+	}) || slices.ContainsFunc(lists.ports, func(item domain.PortForward) bool {
+		return locked(setup.Ports, item.ID, item.Name, item.IPBlocklist)
+	})
 }
 
 func (s *Server) changeDomainBlockList(ctx context.Context, item *domain.Domain, change func(domain.JSONStringSlice) domain.JSONStringSlice) error {

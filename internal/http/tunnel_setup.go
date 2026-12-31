@@ -38,14 +38,17 @@ func (s *Server) ensureTunnel(w stdhttp.ResponseWriter, r *stdhttp.Request) bool
 		return true
 	}
 	enabled := true
-	change := tunnel.SettingsChange{Enabled: &enabled}
+	change, changed := tunnel.SettingsChange{Enabled: &enabled}, map[string]any{"tunnel_enabled": true}
 	if strings.TrimSpace(settings.TunnelServerEndpoint) == "" {
 		endpoint, err := s.suggestEndpoint(r, settings)
 		if err != nil {
 			s.tunnelError(w, err)
 			return false
 		}
-		change.Endpoint = &endpoint
+		change.Endpoint, changed["tunnel_server_endpoint"] = &endpoint, endpoint
+	}
+	if s.refuseLockedSettings(w, r, settings, changed) {
+		return false
 	}
 	if settings, err = s.tunnel.UpdateSettings(r.Context(), change); err != nil {
 		s.tunnelError(w, err)

@@ -76,6 +76,7 @@ export default function UsersPage() {
         </PanelHead>
         {found ? (
           <DataTable
+            section="users"
             items={found}
             rowKey={(user) => user.id}
             main={(user) => ({

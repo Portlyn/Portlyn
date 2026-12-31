@@ -1,0 +1,82 @@
+---
+title: Setup as a file
+description: Export the setup, keep it in Git and apply it to a hub.
+sidebar:
+  order: 8
+---
+
+The whole setup fits into a YAML file: settings, nodes, users, groups, DNS providers, domains, service groups, services and ports. Phones and laptops stay out, their keys only exist on the device.
+
+```yaml
+# yaml-language-server: $schema=https://docs.portlyn.dev/setup.schema.json
+dns_providers:
+  - name: cloudflare
+    type: cloudflare
+    config:
+      api_token: { env: CLOUDFLARE_TOKEN }
+domains:
+  - name: example.com
+nodes:
+  - name: nas
+services:
+  - name: Films
+    domain: example.com
+    subdomain: films
+    target_url: http://localhost:8096
+    node: nas
+```
+
+The fields are those of the [API](/guides/api/), with names instead of numbers. A field that is missing has its default, so a service without `access_policy` asks for an account. Settings that are missing stay as they are. The first line gives editors completion and checks.
+
+## Export
+
+**System**, **Setup as a file**, **Download** writes everything that differs from the defaults. A single service has **Download as file** in its menu. On the command line it is `portlyn export`.
+
+## Secrets
+
+Secrets are never exported. The file has a reference in their place, to a variable or to a file next to it:
+
+```yaml
+api_token: { env: CLOUDFLARE_TOKEN }
+api_token: { file: secrets/cloudflare }
+```
+
+A secret that is missing is named and nothing is changed, unless the hub already has it. The password of a user only counts when the user is created.
+
+## Apply
+
+```bash
+portlyn apply --dry-run setup.yaml   # say what would change
+portlyn apply setup.yaml             # a folder works as well
+portlyn apply --prune setup.yaml     # also delete what is not in the file
+```
+
+Either everything is applied or nothing. `--prune` only looks at the sections that are in the file.
+
+On the machine of the hub nothing else is needed, whether it runs or not. For another hub, add `--url https://portlyn.example.com` and `--token`, or set `PORTLYN_URL` and `PORTLYN_TOKEN`. The token needs the role admin. References are looked up where the command runs.
+
+Without the binary, for example in a pipeline:
+
+```bash
+curl --fail-with-body -H "Authorization: Bearer $PORTLYN_TOKEN" -H "Content-Type: application/yaml" \
+  --data-binary @setup.yaml "https://portlyn.example.com/api/v1/setup/apply?dry_run=true"
+```
+
+The hub does not look up references that arrive this way.
+
+Services are recognised by their address and ports by their number, so both can be renamed. Everything else is recognised by its name. A node can be in the file before it exists. The agent that enrols with this name takes its place.
+
+## Follow a file
+
+Set `PORTLYN_SETUP_FILE` to a file or folder. The hub applies it when it starts and when it changes. What comes from it is marked in the dashboard and can only be changed in the file. **Block this address** is refused while a domain or port comes from the file, add the address to `ip_blocklist` there. What leaves the file stays and can be edited again.
+
+If the file has a mistake, the hub keeps its setup and shows the reason under **Needs attention**. Several hubs with one database need the same file.
+
+## From other programs
+
+```bash
+portlyn import pangolin blueprint.yaml --output setup.yaml
+portlyn import npm data/database.sqlite --output setup.yaml
+```
+
+This writes a setup file and lists what could not be taken over. Where a login cannot be taken over, the service asks for an account instead. A Pangolin resource with SSO but without roles is only open to administrators.

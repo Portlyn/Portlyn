@@ -128,6 +128,8 @@ type Manager struct {
 	people   PeopleRepo
 	server   *Server
 	startErr error
+	// rehearsal is set for managers that only work on a transaction.
+	rehearsal *serverState
 }
 
 func NewManager(nodes NodeRepo, clients ClientRepo, settings SettingsRepo) *Manager {
@@ -377,7 +379,7 @@ func (m *Manager) WriteServerConfig(ctx context.Context) error {
 
 func (m *Manager) writeServerConfigLocked(ctx context.Context, settings *domain.AppSettings) error {
 	path := strings.TrimSpace(settings.TunnelConfigPath)
-	if path == "" {
+	if path == "" || m.rehearsal != nil {
 		return nil
 	}
 	nodes, err := m.nodes.List(ctx)

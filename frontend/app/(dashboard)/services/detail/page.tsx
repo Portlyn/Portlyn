@@ -17,6 +17,7 @@ import { ShareDialog } from "@/components/services/share-dialog";
 import { TargetPanel } from "@/components/services/target-panel";
 import { UptimePanel } from "@/components/services/uptime-panel";
 import { Crumbs } from "@/components/shell/crumbs";
+import { FromFile } from "@/components/setup-file/from-file";
 import { TrafficPanel } from "@/components/traffic/traffic-panel";
 import { ConfirmDialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
 import { LoadingPage } from "@/components/ui/empty";
@@ -127,6 +128,7 @@ function ServiceDetail({ id }: { id: number }) {
         }
       >
         {service.error ? <LoadError message={service.error} onRetry={service.reload} /> : null}
+        <FromFile section="services" id={id} />
         <ServiceTitle
           service={item}
           onEdit={() => layer.show("address")}
@@ -147,6 +149,7 @@ function ServiceDetail({ id }: { id: number }) {
         onClose={layer.close}
         title={layer.item ? titles[layer.item] : ""}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={layer.close} />}
+        source={{ section: "services", id }}
       >
         {form}
       </Drawer>

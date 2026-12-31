@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
 
 import { useAuth } from "@/components/providers";
+import { SettingsFromFile } from "@/components/setup-file/from-file";
 import { type Area, areaHref, areas } from "@/components/settings/areas";
 import { toAuthForm } from "@/components/settings/auth-form";
 import { EmailCodesArea } from "@/components/settings/email-codes-area";
@@ -79,6 +80,7 @@ function Settings() {
         />
       </div>
       <PageStack>
+        <SettingsFromFile />
         {source.error ? <LoadError message={source.error} onRetry={source.reload} /> : null}
         {views[area]() ??
           (source.error ? null : (

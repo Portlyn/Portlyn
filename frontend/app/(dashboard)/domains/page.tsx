@@ -177,6 +177,7 @@ function Domains() {
         </PanelHead>
         {shown ? (
           <DataTable
+            section="domains"
             items={shown}
             rowKey={(item) => item.id}
             main={(item) => ({

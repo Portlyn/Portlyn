@@ -112,6 +112,7 @@ type Config struct {
 	HealthExposeVersion             bool
 	AuditHMACSecret                 string
 	KeysMade                        bool
+	SetupFile                       string
 	BackupDir                       string
 	BackupKeep                      int
 	BackupPassphrase                string
@@ -284,6 +285,7 @@ func load(createKeys bool) (Config, error) {
 		CrowdSecFailOpen:                getEnvBool("CROWDSEC_FAIL_OPEN", true),
 		HealthExposeVersion:             getEnvBool("HEALTH_EXPOSE_VERSION", false),
 		AuditHMACSecret:                 getSecretEnv("AUDIT_HMAC_SECRET", secrets, allowInsecureDevMode),
+		SetupFile:                       getEnv("PORTLYN_SETUP_FILE", ""),
 		BackupDir:                       getEnv("BACKUP_DIR", ""),
 		BackupKeep:                      getEnvInt("BACKUP_KEEP", 7),
 		BackupPassphrase:                getEnv("BACKUP_PASSPHRASE", ""),

@@ -52,6 +52,7 @@ func models() []any {
 		&domain.AppShortcut{},
 		&domain.TrafficHour{},
 		&domain.TrafficVisitors{},
+		&domain.SetupFileEntry{},
 	}
 }
 

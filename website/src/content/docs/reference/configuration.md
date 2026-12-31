@@ -86,6 +86,10 @@ Both keep loopback and the cloud metadata address (`169.254.169.254`) blocked, a
 - `GEOIP_FAIL_OPEN` lets visitors pass services with [country or operator rules](/guides/countries/) while the country database is missing. Off by default, so they are refused.
 - `CROWDSEC_FAIL_OPEN` lets visitors pass while CrowdSec does not answer. On by default.
 
+## Setup file
+
+`PORTLYN_SETUP_FILE` is a YAML file or folder that the hub follows. See [Setup as a file](/guides/setup-as-a-file/).
+
 ## Before you go live
 
 - `ALLOW_INSECURE_DEV_MODE=false`
