@@ -4,6 +4,7 @@ import { IconFingerprint, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { registerPasskey } from "@/components/auth/passkeys";
+import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { useSubmit } from "@/components/auth/use-submit";
 import { IconTile } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ const columns: Column<UserCredential>[] = [
 const nameOf = (item: UserCredential) => item.label || "Unnamed passkey";
 
 export function PasskeysPanel({ items, error, reload }: { items: UserCredential[] | null; error: string | null; reload: () => Promise<void> }) {
+  const config = useAuthConfig();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<UserCredential | null>(null);
   const [name, setName] = useState("");
@@ -68,7 +70,7 @@ export function PasskeysPanel({ items, error, reload }: { items: UserCredential[
   return (
     <Panel>
       <PanelHead title="Passkeys">
-        <Button onClick={show}>Add passkey</Button>
+        {config?.passkeys_here ? <Button onClick={show}>Add passkey</Button> : null}
       </PanelHead>
       {error ? <LoadError message={error} onRetry={() => void reload()} /> : null}
       {items ? (
