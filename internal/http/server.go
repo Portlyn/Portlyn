@@ -21,6 +21,7 @@ import (
 	"portlyn/internal/acme"
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
+	"portlyn/internal/backup"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
@@ -67,6 +68,7 @@ type Server struct {
 	tunnel           *tunnel.Manager
 	accessLog        *accesslog.Recorder
 	updates          *updatecheck.Checker
+	backups          *backup.Keeper
 	webauthn         *auth.WebAuthnService
 	geoip            *geoip.Lookup
 	crowdsec         *security.CrowdSec
@@ -303,6 +305,8 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Patch("/settings/network", s.handleUpdateNetworkSettings)
 				r.Get("/system/overview", s.handleSystemOverview)
 				r.Get("/system/update", s.handleUpdateStatus)
+				r.Get("/system/backups", s.handleListBackups)
+				r.With(auth.RejectAPIToken).Post("/system/backup", s.handleDownloadBackup)
 				r.Get("/system/security-alerts", s.handleSecurityAlerts)
 				r.Get("/security/rotation/status", s.handleRotationStatus)
 				r.Post("/security/rotation/data-key/reencrypt", s.handleReencryptDataKey)

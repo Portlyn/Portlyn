@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,6 +107,9 @@ type Config struct {
 	CrowdSecFailOpen                bool
 	HealthExposeVersion             bool
 	AuditHMACSecret                 string
+	BackupDir                       string
+	BackupKeep                      int
+	BackupPassphrase                string
 	AllowPrivateUpstreams           bool
 }
 
@@ -264,9 +268,15 @@ func Load() (Config, error) {
 		CrowdSecFailOpen:                getEnvBool("CROWDSEC_FAIL_OPEN", true),
 		HealthExposeVersion:             getEnvBool("HEALTH_EXPOSE_VERSION", false),
 		AuditHMACSecret:                 getSecretEnv("AUDIT_HMAC_SECRET", secrets, allowInsecureDevMode),
+		BackupDir:                       getEnv("BACKUP_DIR", ""),
+		BackupKeep:                      getEnvInt("BACKUP_KEEP", 7),
+		BackupPassphrase:                getEnv("BACKUP_PASSPHRASE", ""),
 		AllowPrivateUpstreams:           getEnvBool("PROXY_ALLOW_PRIVATE_UPSTREAMS", true),
 	}
 
+	if cfg.BackupDir == "" {
+		cfg.BackupDir = defaultBackupDir(cfg)
+	}
 	return cfg, cfg.Validate()
 }
 
@@ -285,19 +295,7 @@ func (cfg *Config) ValidationIssues() []ValidationIssue {
 	add := func(level, field, code, message string) {
 		issues = append(issues, ValidationIssue{Level: level, Field: field, Code: code, Message: message})
 	}
-	secretFields := []struct {
-		Field string
-		Value string
-	}{
-		{Field: "JWT_SECRET", Value: cfg.JWTSecret},
-		{Field: "JWT_SIGNING_SECRET", Value: cfg.JWTSigningSecret},
-		{Field: "SESSION_BRIDGE_SECRET", Value: cfg.SessionBridgeSecret},
-		{Field: "OIDC_STATE_SECRET", Value: cfg.OIDCStateSecret},
-		{Field: "MFA_ENCRYPTION_SECRET", Value: cfg.MFAEncryptionSecret},
-		{Field: "CSRF_SECRET", Value: cfg.CSRFSecret},
-		{Field: "DATA_ENCRYPTION_SECRET", Value: cfg.DataEncryptionSecret},
-		{Field: "AUDIT_HMAC_SECRET", Value: cfg.AuditHMACSecret},
-	}
+	secretFields := cfg.secretFields()
 	for _, secret := range secretFields {
 		if strings.TrimSpace(secret.Value) == "" {
 			add("error", secret.Field, "missing_secret", secret.Field+" must not be empty")
@@ -488,6 +486,48 @@ func (cfg *Config) ValidationIssues() []ValidationIssue {
 		}
 	}
 	return issues
+}
+
+type secretField struct {
+	Field string
+	Value string
+}
+
+func (cfg Config) secretFields() []secretField {
+	return []secretField{
+		{Field: "JWT_SECRET", Value: cfg.JWTSecret},
+		{Field: "JWT_SIGNING_SECRET", Value: cfg.JWTSigningSecret},
+		{Field: "SESSION_BRIDGE_SECRET", Value: cfg.SessionBridgeSecret},
+		{Field: "OIDC_STATE_SECRET", Value: cfg.OIDCStateSecret},
+		{Field: "MFA_ENCRYPTION_SECRET", Value: cfg.MFAEncryptionSecret},
+		{Field: "CSRF_SECRET", Value: cfg.CSRFSecret},
+		{Field: "DATA_ENCRYPTION_SECRET", Value: cfg.DataEncryptionSecret},
+		{Field: "AUDIT_HMAC_SECRET", Value: cfg.AuditHMACSecret},
+	}
+}
+
+// Secrets returns every key that stored data depends on, by variable name.
+func (cfg Config) Secrets() map[string]string {
+	secrets := map[string]string{"DATA_ENCRYPTION_LEGACY_SECRETS": strings.Join(cfg.DataEncryptionLegacySecrets, ",")}
+	for _, item := range cfg.secretFields() {
+		secrets[item.Field] = item.Value
+	}
+	return secrets
+}
+
+// BackupPassword protects the nightly copies.
+func (cfg Config) BackupPassword() string {
+	if cfg.BackupPassphrase != "" {
+		return cfg.BackupPassphrase
+	}
+	return cfg.DataEncryptionSecret
+}
+
+func defaultBackupDir(cfg Config) string {
+	if cfg.DatabaseURL != "" && cfg.DatabaseDriver != "sqlite" {
+		return filepath.Join(filepath.Dir(cfg.CertificateStorageDir), "backups")
+	}
+	return filepath.Join(filepath.Dir(cfg.DatabasePath), "backups")
 }
 
 func (cfg Config) DataEncryptionSecrets() []string {

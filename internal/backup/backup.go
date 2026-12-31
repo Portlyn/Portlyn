@@ -28,6 +28,9 @@ const (
 	maxLine = 64 << 20
 )
 
+// workFactor makes guessing a passphrase take about a second per attempt.
+var workFactor = 18
+
 var (
 	ErrPassphrase = errors.New("the passphrase is wrong")
 	ErrTooShort   = fmt.Errorf("the passphrase needs at least %d characters", MinPassphrase)
@@ -113,6 +116,7 @@ func Write(ctx context.Context, out io.Writer, db *gorm.DB, passphrase, version 
 	if err != nil {
 		return err
 	}
+	recipient.SetWorkFactor(workFactor)
 	encrypted, err := age.Encrypt(out, recipient)
 	if err != nil {
 		return err

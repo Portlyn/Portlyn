@@ -21,6 +21,7 @@ import (
 	"portlyn/internal/acme"
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
+	"portlyn/internal/backup"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
@@ -41,6 +42,18 @@ var version = "dev"
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "backup":
+			if err := runBackup(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "backup:", err)
+				os.Exit(1)
+			}
+			return
+		case "restore":
+			if err := runRestore(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "restore:", err)
+				os.Exit(1)
+			}
+			return
 		case "init":
 			if err := runInitWizard(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, "init failed:", err)
@@ -136,6 +149,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if snapshot, err := store.SnapshotBeforeMigration(context.Background(), db, cfg.DatabasePath, time.Now()); err != nil {
+		logger.Warn("failed to copy the database before the update", "error", err)
+	} else if snapshot != "" {
+		logger.Info("copied the database before the update", "file", snapshot)
+	}
 	if err := store.Migrate(context.Background(), db); err != nil {
 		logger.Error("failed to migrate database", "error", err)
 		os.Exit(1)
@@ -487,6 +505,17 @@ func main() {
 		},
 	})
 	server.SetUpdateChecker(updateChecker)
+	backups := backup.NewKeeper(backup.KeeperOptions{
+		DB:         db,
+		Dir:        cfg.BackupDir,
+		Keep:       cfg.BackupKeep,
+		Passphrase: cfg.BackupPassword(),
+		Version:    cfg.AppVersion,
+		Secrets:    cfg.Secrets(),
+		Logger:     logger,
+	})
+	server.SetBackups(backups)
+	backups.Start(rootCtx)
 	updateChecker.Start(rootCtx)
 	if crowdSecClient.Enabled() {
 		crowdSecClient.Start(rootCtx)
@@ -643,6 +672,8 @@ Usage:
   portlyn settings sync apply env values for env-controlled settings to the database
   portlyn token create  create an API token from the CLI (flags: --name, --role, --expires-days)
   portlyn audit compact prune high-volume access rows and re-chain security events (flags: --yes, --no-vacuum)
+  portlyn backup [file] write everything into one encrypted file
+  portlyn restore <file> bring a backup back, also on another machine or database
   portlyn migrate       apply pending schema migrations ('status' to list, 'down <id>' to roll one back)
   portlyn update        download, verify and install the latest release (flags: --check, --version, --no-restart, --unit)
   portlyn verify-release verify a release signature in-process (--checksums, --bundle, --asset, --asset-name, --tag)

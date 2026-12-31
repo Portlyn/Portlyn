@@ -19,6 +19,11 @@ import (
 
 const passphrase = "correct horse battery"
 
+func TestMain(m *testing.M) {
+	workFactor = 10
+	os.Exit(m.Run())
+}
+
 func openDatabase(t *testing.T, cfg config.Config) *gorm.DB {
 	t.Helper()
 	db, err := store.NewDatabase(cfg)
