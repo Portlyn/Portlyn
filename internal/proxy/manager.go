@@ -64,6 +64,7 @@ type Manager struct {
 	deniedAudit               *denialThrottle
 	forwarders                *forwarderDetector
 	terminals                 *webterm.Gateway
+	hidden                    hiddenVisitors
 	forwarderHook             func(context.Context, domain.ForwarderReport)
 	visits                    *visitTracker
 	clientCerts               ClientCertChecker
@@ -137,6 +138,7 @@ type ManagerOptions struct {
 	Limits                      limits.Checker
 	Lockdown                    *lockdown.Switch
 	Changes                     ChangeSource
+	ContainerGateway            netip.Addr
 	ServiceDeploymentStore      ServiceDeploymentStore
 	BlockPrivateUpstreams       bool
 	ClientCertHeaderSecret      string
@@ -214,6 +216,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 
 	manager := &Manager{
 		forwarders:                newForwarderDetector(),
+		hidden:                    hiddenVisitors{gateway: options.ContainerGateway},
 		targets:                   newTargetBook(),
 		routes:                    routingStore,
 		services:                  options.ServiceDeploymentStore,
@@ -664,6 +667,10 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		"client_ip_trusted", clientIPTrusted,
 		"user_agent", r.UserAgent(),
 		"way", way,
+	}
+
+	if outcome != "admin" {
+		m.observeVisitor(r)
 	}
 
 	var userID *uint

@@ -461,6 +461,7 @@ func main() {
 			Limits:                      visitorLimits,
 			Lockdown:                    lock,
 			Changes:                     store.NewChangeStore(db),
+			ContainerGateway:            portforward.ContainerGateway(),
 			ServiceDeploymentStore:      serviceStore,
 			BlockPrivateUpstreams:       !cfg.AllowPrivateUpstreams,
 			ClientCertHeaderSecret:      cfg.SessionBridgeSecret,
