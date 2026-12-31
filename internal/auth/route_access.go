@@ -288,7 +288,7 @@ func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, ema
 		result.Code = code
 	}
 	return result, func(ctx context.Context) error {
-		return s.sendOTPEmail(ctx, email, code, item.ExpiresAt, true)
+		return s.sendOTPEmail(ctx, meta.Language, email, code, item.ExpiresAt, true)
 	}, nil
 }
 

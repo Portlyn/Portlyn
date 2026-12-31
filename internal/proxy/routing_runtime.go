@@ -180,7 +180,7 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		if hangs(err) && r.Context().Err() == nil && !isMarkedPreflight(r) {
 			m.recordTargetFailure(effectiveTargetURL, err)
 		}
-		refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", visitorPage{Title: config.ServiceName + " is not answering", Text: "Try again in a few minutes.", Retry: true})
+		refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", notAnswering(Route{ServiceName: config.ServiceName}))
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		if isMarkedPreflight(resp.Request) {

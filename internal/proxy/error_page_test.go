@@ -38,13 +38,35 @@ func TestClosedPageNamesTheNextOpening(t *testing.T) {
 	}}}
 	cases := map[string]string{
 		"2027-01-01T05:00:00Z": "Opens at 07:30 CET",
-		"2027-01-01T20:00:00Z": "Opens Monday at 07:30 CET",
-		"2027-01-04T18:00:00Z": "Opens Friday at 07:30 CET",
+		"2027-01-01T20:00:00Z": "Opens on Monday at 07:30 CET",
+		"2027-01-04T18:00:00Z": "Opens on Friday at 07:30 CET",
 	}
 	for raw, want := range cases {
 		now, _ := time.Parse(time.RFC3339, raw)
-		if got := closedPage(route, now).Text; got != want {
+		if got := closedPage(route, now).Text.in("en"); got != want {
 			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestPagesSpeakTheLanguageOfTheVisitor(t *testing.T) {
+	show := func(language string, page visitorPage) string {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept-Language", language)
+		rec := httptest.NewRecorder()
+		writeVisitorPage(rec, req, http.StatusForbidden, page)
+		return rec.Body.String()
+	}
+	body := show("de-DE,de;q=0.9", notAnswering(Route{ServiceName: "Fotos"}))
+	for _, want := range []string{`<html lang="de">`, "Fotos antwortet nicht", "Erneut versuchen"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%q is missing in %s", want, body)
+		}
+	}
+	monday := time.Date(2027, 1, 4, 7, 30, 0, 0, time.UTC)
+	for day := range 7 {
+		if got := opensOn(monday.AddDate(0, 0, day)).in("pl"); !strings.HasPrefix(got, "Otwarcie w") {
+			t.Errorf("no text for this day: %s", got)
 		}
 	}
 }

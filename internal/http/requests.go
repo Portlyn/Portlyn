@@ -2,6 +2,8 @@ package http
 
 import (
 	"time"
+
+	"portlyn/internal/domain"
 )
 
 type loginRequest struct {
@@ -383,6 +385,8 @@ type updateAuthSettingsRequest struct {
 	SMTPFromName              *string   `json:"smtp_from_name" validate:"omitempty,max=255"`
 	SMTPEncryption            *string   `json:"smtp_encryption" validate:"omitempty,oneof=none starttls implicit_tls"`
 	SMTPInsecureSkipVerify    *bool     `json:"smtp_insecure_skip_verify"`
+
+	AuthTexts *domain.AuthTexts `json:"auth_texts"`
 }
 
 type sendTestEmailRequest struct {

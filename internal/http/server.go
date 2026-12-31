@@ -27,6 +27,7 @@ import (
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
+	"portlyn/internal/locale"
 	"portlyn/internal/observability"
 	"portlyn/internal/portforward"
 	"portlyn/internal/proxy"
@@ -286,6 +287,7 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Use(auth.RejectAPIToken)
 				r.Post("/me/account-setup", s.handleCompleteAccountSetup)
 				r.Post("/me/password", s.handleChangeOwnPassword)
+				r.Put("/me/language", s.handleSetMyLanguage)
 				r.Get("/me/apps", s.handleMyApps)
 				r.Put("/me/apps/{id}/pin", s.handlePinMyApp)
 				r.Post("/me/apps/{id}/opened", s.handleOpenedMyApp)
@@ -633,6 +635,7 @@ func (s *Server) requestMeta(r *stdhttp.Request) auth.RequestMetadata {
 	return auth.RequestMetadata{
 		RemoteAddr: s.clientIPForRequest(r),
 		UserAgent:  r.UserAgent(),
+		Language:   locale.Of(r),
 	}
 }
 

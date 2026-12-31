@@ -301,6 +301,7 @@ type User struct {
 	AuthIssuer              string          `gorm:"size:512" json:"auth_issuer"`
 	DisplayName             string          `gorm:"size:255" json:"display_name"`
 	Username                string          `gorm:"size:255" json:"username"`
+	Language                string          `gorm:"size:16;not null;default:''" json:"language"`
 	LastLoginAt             *time.Time      `json:"last_login_at"`
 	CreatedAt               time.Time       `json:"created_at"`
 	UpdatedAt               time.Time       `json:"updated_at"`
@@ -677,6 +678,7 @@ type AppSettings struct {
 	AuthRouteEmailSendLabel   string          `gorm:"size:255" json:"auth_route_email_send_label"`
 	AuthRouteEmailVerifyLabel string          `gorm:"size:255" json:"auth_route_email_verify_label"`
 	AuthForbiddenRetryLabel   string          `gorm:"size:255" json:"auth_forbidden_retry_label"`
+	AuthTexts                 AuthTexts       `gorm:"type:text;not null;default:'{}'" json:"auth_texts"`
 	OIDCEnabled               bool            `gorm:"not null;default:false" json:"oidc_enabled"`
 	OIDCIssuerURL             string          `gorm:"size:512" json:"oidc_issuer_url"`
 	OIDCClientID              string          `gorm:"size:255" json:"oidc_client_id"`

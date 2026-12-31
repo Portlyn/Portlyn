@@ -479,7 +479,7 @@ func (m *Manager) Handler() http.Handler {
 			case domain.AccessRuleDeny:
 				outcome = "denied"
 				reason = "access_rule_deny"
-				refuse(writer, r, http.StatusForbidden, "forbidden", "access denied", visitorPage{Title: "Access denied", Text: "You are not allowed to open this page."})
+				refuse(writer, r, http.StatusForbidden, "forbidden", "access denied", visitorPage{Title: say("page.denied"), Text: say("page.deniedText")})
 				return
 			case domain.AccessRuleAuthenticate:
 				if route.EffectivePolicy.AccessMode == "" || route.EffectivePolicy.AccessMode == domain.AccessModePublic {
@@ -598,20 +598,20 @@ func (m *Manager) handleSessionBridge(w http.ResponseWriter, r *http.Request) bo
 	}
 	token := strings.TrimSpace(r.URL.Query().Get("token"))
 	if token == "" {
-		writeProxyError(w, http.StatusBadRequest, "invalid_token", "missing session bridge token")
+		refuse(w, r, http.StatusBadRequest, "invalid_token", "missing session bridge token", expiredBridge(r))
 		return true
 	}
 	claims, err := m.auth.ParseSessionBridgeToken(token)
 	if err != nil {
-		writeProxyError(w, http.StatusUnauthorized, "invalid_token", "invalid session bridge token")
+		refuse(w, r, http.StatusUnauthorized, "invalid_token", "invalid session bridge token", expiredBridge(r))
 		return true
 	}
 	if normalizeHost(claims.Host) != normalizeHost(r.Host) {
-		writeProxyError(w, http.StatusForbidden, "forbidden", "session bridge host mismatch")
+		refuse(w, r, http.StatusForbidden, "forbidden", "session bridge host mismatch", expiredBridge(r))
 		return true
 	}
 	if !m.auth.ConsumeBridgeToken(r.Context(), claims.ID) {
-		writeProxyError(w, http.StatusUnauthorized, "invalid_token", "session bridge token already used")
+		refuse(w, r, http.StatusUnauthorized, "invalid_token", "session bridge token already used", expiredBridge(r))
 		return true
 	}
 	m.auth.SetSessionCookieForHost(w, claims.HostToken, normalizeHost(r.Host), m.forwardedProto(r) == "https")

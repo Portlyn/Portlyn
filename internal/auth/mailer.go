@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"portlyn/internal/locale"
 	"portlyn/internal/mail"
 )
 
@@ -14,7 +15,7 @@ func (s *Service) canSendCodes(ctx context.Context) bool {
 	return s.currentSMTPConfig(ctx).Enabled || s.currentOTPConfig(ctx).ResponseIncludesCode
 }
 
-func (s *Service) sendOTPEmail(ctx context.Context, email, code string, expiresAt time.Time, routeAccess bool) error {
+func (s *Service) sendOTPEmail(ctx context.Context, language, email, code string, expiresAt time.Time, routeAccess bool) error {
 	cfg := s.currentSMTPConfig(ctx)
 	includeCode := s.currentOTPConfig(ctx).ResponseIncludesCode
 	if !cfg.Enabled {
@@ -24,13 +25,16 @@ func (s *Service) sendOTPEmail(ctx context.Context, email, code string, expiresA
 		return ErrSMTPNotConfigured
 	}
 
-	subject := "Your sign-in code"
-	if routeAccess {
-		subject = "Your access code"
+	if !locale.Known(language) {
+		language = locale.Fallback
 	}
-	message := "Valid until " + expiresAt.UTC().Format("15:04") + " UTC. If you did not ask for it, ignore this email."
+	subject := locale.Text(language, "mail.signInCode")
+	if routeAccess {
+		subject = locale.Text(language, "mail.accessCode")
+	}
+	message := locale.Text(language, "mail.validUntil", "time", expiresAt.UTC().Format("15:04"))
 	textBody := emailText(subject, message, code)
-	htmlBody := emailHTML(subject, message, code)
+	htmlBody := emailHTMLIn(language, subject, message, code)
 
 	if err := mail.Send(cfg, []string{strings.ToLower(strings.TrimSpace(email))}, subject, textBody, htmlBody); err != nil {
 		return fmt.Errorf("%w: %v", ErrSMTPDeliveryFailed, err)
@@ -76,7 +80,7 @@ func emailText(title, message, code string) string {
 }
 
 var emailTemplate = template.Must(template.New("email").Parse(`<!doctype html>
-<html lang="en">
+<html lang="{{.Language}}">
 <body style="margin:0;padding:32px 20px;background:#ffffff;color:#18181b;font:15px/22px system-ui,-apple-system,'Segoe UI',Arial,sans-serif">
 <div style="max-width:480px;margin:0 auto">
 <h1 style="margin:0 0 12px;font-size:19px;line-height:26px;font-weight:600">{{.Title}}</h1>
@@ -88,7 +92,11 @@ var emailTemplate = template.Must(template.New("email").Parse(`<!doctype html>
 `))
 
 func emailHTML(title, message, code string) string {
+	return emailHTMLIn(locale.Fallback, title, message, code)
+}
+
+func emailHTMLIn(language, title, message, code string) string {
 	var out strings.Builder
-	_ = emailTemplate.Execute(&out, map[string]any{"Title": title, "Code": code, "Lines": strings.Split(message, "\n")})
+	_ = emailTemplate.Execute(&out, map[string]any{"Language": language, "Title": title, "Code": code, "Lines": strings.Split(message, "\n")})
 	return out.String()
 }

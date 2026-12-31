@@ -108,6 +108,8 @@ type Claims struct {
 type RequestMetadata struct {
 	RemoteAddr string
 	UserAgent  string
+	// Language of the page, for people without a language in their account.
+	Language string
 }
 
 type LoginResult struct {
@@ -384,7 +386,7 @@ func (s *Service) RequestOTP(ctx context.Context, email string, meta RequestMeta
 		result.Token = token
 	}
 	return result, func(ctx context.Context) error {
-		if err := s.sendOTPEmail(ctx, email, token, item.ExpiresAt, false); err != nil {
+		if err := s.sendOTPEmail(ctx, firstNonEmpty(user.Language, meta.Language), email, token, item.ExpiresAt, false); err != nil {
 			s.observeAuth("otp_request", "delivery_failed")
 			return err
 		}

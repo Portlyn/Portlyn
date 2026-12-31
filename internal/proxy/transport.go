@@ -19,6 +19,7 @@ import (
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/locale"
 	"portlyn/internal/netguard"
 )
 
@@ -223,7 +224,7 @@ func stripPortlynCookies(headers http.Header) {
 func isPortlynCookieName(name string) bool {
 	name = strings.ToLower(strings.TrimSpace(name))
 	switch name {
-	case auth.SessionCookieName, auth.RefreshCookieName, auth.CSRFCookieName:
+	case auth.SessionCookieName, auth.RefreshCookieName, auth.CSRFCookieName, locale.CookieName:
 		return true
 	}
 	return strings.HasPrefix(name, "portlyn_route_access_")
