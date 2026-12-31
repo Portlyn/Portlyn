@@ -54,8 +54,8 @@ func TestIntegrationOTPLoginFlow(t *testing.T) {
 	if err := json.Unmarshal(requestRec.Body.Bytes(), &otpResult); err != nil {
 		t.Fatalf("decode otp result: %v", err)
 	}
-	if otpResult.Token == "" {
-		t.Fatal("expected otp token in response for insecure test mode")
+	if len(otpResult.Token) != 8 {
+		t.Fatalf("the form has 8 boxes, got the code %q", otpResult.Token)
 	}
 
 	verifyReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewBufferString(`{"email":"otp@example.com","token":"`+otpResult.Token+`"}`))

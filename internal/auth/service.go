@@ -375,10 +375,7 @@ func (s *Service) RequestOTP(ctx context.Context, email string, meta RequestMeta
 		return result, nil, nil
 	}
 
-	token, err := randomCode(8)
-	if err != nil {
-		return nil, nil, err
-	}
+	token := emailCode()
 	item := &domain.LoginToken{
 		UserID:     &user.ID,
 		Email:      email,
@@ -610,6 +607,11 @@ func randomCode(byteLen int) (string, error) {
 		return "", err
 	}
 	return strings.ToUpper(hex.EncodeToString(buf)), nil
+}
+
+// emailCode has as many characters as the forms of the dashboard have boxes.
+func emailCode() string {
+	return rand.Text()[:8]
 }
 
 func hashToken(value string) string {
