@@ -1,4 +1,5 @@
 import { formatDateTime } from "@/lib/format";
+import { t } from "@/lib/language";
 import type { GameStatus, PortForward } from "@/lib/types";
 
 export interface JoinGuest {
@@ -14,6 +15,8 @@ export interface JoinLink {
   id: number;
   name: string;
   url?: string;
+  /** Made by people who joined from their start page. It has no address to pass on. */
+  start_page?: boolean;
   active: boolean;
   expires_at: string | null;
   port_forward_ids: number[];
@@ -32,6 +35,14 @@ export interface JoinView {
   ipv6: boolean;
   missing_ipv4: boolean;
   probe?: { url: string; ticket: string };
+}
+
+/** What to tell somebody whose addresses are not all known. */
+export function addressNote(view: Pick<JoinView, "ipv4" | "ipv6" | "missing_ipv4">) {
+  if (!view.ipv4 && !view.ipv6) {
+    return t("join.unseen");
+  }
+  return view.missing_ipv4 ? t("join.onlyIPv6") : null;
 }
 
 export type JoinEnd = "tonight" | "week" | "always";

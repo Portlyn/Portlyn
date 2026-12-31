@@ -333,7 +333,13 @@ export interface PortForwardStatus {
   unpublished?: string[];
 }
 
-export interface PortForward {
+export interface StartPageFields {
+  start_page: "" | "everyone" | "some";
+  start_page_groups: number[];
+  start_page_users: number[];
+}
+
+export interface PortForward extends Partial<StartPageFields> {
   id: number;
   name: string;
   protocol: PortProtocol;
@@ -369,7 +375,7 @@ export interface GameStatus {
   version?: string;
 }
 
-export interface PortForwardPayload {
+export interface PortForwardPayload extends StartPageFields {
   name: string;
   protocol: PortProtocol;
   listen_port: number;

@@ -89,14 +89,12 @@ func (s *PortForwardStore) Update(ctx context.Context, item *domain.PortForward,
 }
 
 func (s *PortForwardStore) Delete(ctx context.Context, id uint) error {
-	result := s.db.WithContext(ctx).Delete(&domain.PortForward{}, id)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := deleteStartPageLink(tx, id); err != nil {
+			return err
+		}
+		return deleteRow(tx, &domain.PortForward{}, id, "port_forward_id")
+	})
 }
 
 func targetChanged(a, b domain.PortForward) bool {

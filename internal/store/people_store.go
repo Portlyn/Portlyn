@@ -79,7 +79,7 @@ func forgetPerson(tx *gorm.DB, userID uint) error {
 			return err
 		}
 	}
-	return nil
+	return forgetOnStartPages(tx, userID)
 }
 
 // WithdrawGrants ends what a user has handed out: API tokens and open

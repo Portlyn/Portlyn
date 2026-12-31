@@ -7,15 +7,18 @@ import (
 
 // JoinLink lets friends allow their own address on ports of a game server.
 type JoinLink struct {
-	ID             uint           `gorm:"primaryKey"`
-	Name           string         `gorm:"size:255;not null"`
-	TokenHash      string         `gorm:"size:64;not null;uniqueIndex"`
-	TokenEncrypted string         `gorm:"type:text;not null"`
-	ExpiresAt      *time.Time     `gorm:"index"`
-	Ports          []JoinLinkPort `gorm:"foreignKey:JoinLinkID"`
-	Guests         []JoinGuest    `gorm:"foreignKey:JoinLinkID"`
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID             uint       `gorm:"primaryKey"`
+	Name           string     `gorm:"size:255;not null"`
+	TokenHash      string     `gorm:"size:64;not null;uniqueIndex"`
+	TokenEncrypted string     `gorm:"type:text;not null"`
+	ExpiresAt      *time.Time `gorm:"index"`
+	// StartPagePortID is set for the link that people join without knowing it,
+	// from their start page. It has no token.
+	StartPagePortID *uint          `gorm:"uniqueIndex"`
+	Ports           []JoinLinkPort `gorm:"foreignKey:JoinLinkID"`
+	Guests          []JoinGuest    `gorm:"foreignKey:JoinLinkID"`
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 func (l JoinLink) Active(now time.Time) bool {
@@ -37,6 +40,7 @@ type JoinGuest struct {
 	JoinLink   *JoinLink `gorm:"constraint:OnDelete:CASCADE"`
 	Name       string    `gorm:"size:64;not null"`
 	KeyHash    string    `gorm:"size:64;not null"`
+	UserID     *uint     `gorm:"index"`
 	IPv4       string    `gorm:"column:ipv4;size:64;not null"`
 	IPv6       string    `gorm:"column:ipv6;size:64;not null"`
 	Removed    bool      `gorm:"not null"`

@@ -77,7 +77,7 @@ export function JoinLinks({
         <DataTable
           items={links}
           rowKey={(link) => link.id}
-          main={(link) => ({ title: link.name, sub: endText(link), onClick: () => details.show(link.id) })}
+          main={(link) => ({ title: link.name, sub: link.start_page ? `${endText(link)}, from the start page` : endText(link), onClick: () => details.show(link.id) })}
           columns={[
             {
               key: "friends",
@@ -153,7 +153,11 @@ export function JoinLinks({
         confirmLabel={removal.item?.active ? "End" : "Delete"}
         busy={busy}
       >
-        <p>Everybody who joined by this link is kept out.</p>
+        <p>
+          {removal.item?.start_page
+            ? "Everybody who joined from the start page is kept out until they join again."
+            : "Everybody who joined by this link is kept out."}
+        </p>
       </ConfirmDialog>
     </>
   );

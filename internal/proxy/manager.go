@@ -243,6 +243,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 	} else {
 		manager.adminUI = manager.adminProxy(options.AdminUITargetURL, transport)
 	}
+	manager.adminUI = withOfflinePage(manager.adminUI)
 	manager.adminAPI = manager.adminProxy(options.AdminAPITargetURL, ownAPITransport())
 	return manager
 }

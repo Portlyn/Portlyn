@@ -29,6 +29,7 @@ type createPortForwardRequest struct {
 	NodeID        *uint  `json:"node_id" validate:"omitempty,gt=0"`
 	ProxyProtocol bool   `json:"proxy_protocol"`
 	gameServerFields
+	startPageFields
 	IPAllowlist      []string `json:"ip_allowlist" validate:"max=500"`
 	IPBlocklist      []string `json:"ip_blocklist" validate:"max=500"`
 	AllowedCountries []string `json:"allowed_countries" validate:"max=300"`
@@ -49,6 +50,7 @@ type updatePortForwardRequest struct {
 	ClearNodeID   bool    `json:"clear_node_id"`
 	ProxyProtocol *bool   `json:"proxy_protocol"`
 	gameServerFields
+	startPageFields
 	IPAllowlist      *[]string `json:"ip_allowlist" validate:"omitempty,max=500"`
 	IPBlocklist      *[]string `json:"ip_blocklist" validate:"omitempty,max=500"`
 	AllowedCountries *[]string `json:"allowed_countries" validate:"omitempty,max=300"`
@@ -159,6 +161,7 @@ func (s *Server) handleCreatePortForward(w stdhttp.ResponseWriter, r *stdhttp.Re
 		Enabled:          req.Enabled == nil || *req.Enabled,
 	}
 	req.applyTo(&item)
+	s.showOnStartPage(r, &item, req.startPageFields)
 	if req.PortCount != nil {
 		item.PortCount = *req.PortCount
 	}
@@ -192,6 +195,7 @@ func (s *Server) handleUpdatePortForward(w stdhttp.ResponseWriter, r *stdhttp.Re
 	}
 	before := portPlaceRules(*item)
 	applyPortForwardUpdate(item, req)
+	s.showOnStartPage(r, item, req.startPageFields)
 	if !s.resolveNetworks(w, r, item.IPAllowlist, item.IPBlocklist) || !s.checkPortForward(w, r, *item) || !s.checkPlaceRules(w, before, portPlaceRules(*item)) {
 		return
 	}
@@ -296,6 +300,7 @@ func (s *Server) portForwardChanged(r *stdhttp.Request, action string, item doma
 		"game":              item.Game,
 		"hostname":          item.Hostname,
 		"join_required":     item.JoinRequired,
+		"start_page":        item.StartPage,
 	})
 	s.syncPorts(r.Context())
 }
@@ -406,7 +411,7 @@ func validatePortForward(item domain.PortForward, own map[int]struct{}) error {
 	if item.ProxyProtocol && item.Protocol == domain.PortProtocolUDP {
 		return errors.New("proxy_protocol needs tcp")
 	}
-	if err := validateGameServer(item); err != nil {
+	if err := errors.Join(validateGameServer(item), validateStartPage(item)); err != nil {
 		return err
 	}
 	if err := validateForwardHost(item.TargetHost); err != nil {

@@ -9,6 +9,9 @@ export interface MyApp {
   path: string;
   section?: string;
   down: boolean;
+  /** Opening it wakes the machine up. */
+  asleep?: boolean;
+  needs?: "device" | "certificate";
   kind?: ServiceKind;
   pinned: boolean;
   opened_at?: string;
@@ -19,6 +22,13 @@ const RECENT = 4;
 
 export function appURL(app: MyApp) {
   return servicePublicURL({ hostname: app.host, path: app.path });
+}
+
+/** The line below the name. Only what is wrong stands out. */
+export function noteOf(app: MyApp): { text: string; tone?: "wrong" | "wrap" } {
+  if (app.needs) return { text: t(app.needs === "device" ? "home.needsDevice" : "home.needsCertificate"), tone: "wrap" };
+  if (app.asleep) return { text: t("home.asleep") };
+  return app.down ? { text: t("home.down"), tone: "wrong" } : { text: app.host };
 }
 
 function recentlyOpened(apps: MyApp[]) {

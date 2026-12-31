@@ -30,10 +30,16 @@ A friend opens it on the machine they play on and enters a name. Their address i
 - An IPv6 address counts as its /64 network. When the hub has IPv4 and IPv6, the page allows both addresses of the friend.
 - Opening the link again after the address changed is enough, the old address is dropped.
 - Under **Join links** you see who joined and can remove them. Ending a link removes everybody who used it.
-- The port stays closed after the link ended. To open it for everybody, edit the port and turn off **Only friends who joined by link**.
+- The port stays closed after the link ended. To open it for everybody, edit the port and turn off **Only friends who joined**.
 - Country, operator and block rules of the port still apply to friends.
 
 A link lets in up to 100 people. Everybody behind the same router shares one IPv4 address and gets in together.
+
+## Put it on the start page
+
+Turn on **Show on the start page** at the port, for everyone with an account or for some people and groups. They find the server under **Game servers**, with the address to copy and how many people play.
+
+If only friends who joined get in, they click **Join** there. That allows the address they are at, like a join link does. They are listed under **Join links** with their name, where you can remove them or set an end. Access also ends when the port leaves their start page.
 
 ## Several Minecraft servers on one port
 

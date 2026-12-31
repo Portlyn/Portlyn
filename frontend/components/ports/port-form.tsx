@@ -6,6 +6,7 @@ import { AccessLimits } from "@/components/access/access-limits";
 import { type OwnRefusal, ownRefusal } from "@/components/access/own-access";
 import { LastRefusal } from "@/components/ports/last-refusal";
 import { MissingLines } from "@/components/ports/missing-lines";
+import { StartPageFields } from "@/components/ports/start-page-fields";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { FieldRow, Form, Segments, Switch, TextField } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
@@ -21,6 +22,7 @@ import {
   type PortForwardDraft,
   protocolLabel
 } from "@/lib/port-forwards";
+import { startPageError } from "@/lib/start-page";
 import type { Node, PortForward, PortForwardPayload, PortProtocol } from "@/lib/types";
 
 const protocols: PortProtocol[] = ["tcp", "udp", "tcp+udp"];
@@ -54,7 +56,8 @@ export function PortForm({
     name: draft.name.trim().length < 2 ? "At least 2 characters" : null,
     ports: range ? null : `A port or a range of up to ${MAX_PORTS} ports`,
     host: draft.targetHost.trim() ? null : "Hostname or IP address",
-    target: !draft.targetPort.trim() || parsePortRange(draft.targetPort)?.count === 1 ? null : "A single port"
+    target: !draft.targetPort.trim() || parsePortRange(draft.targetPort)?.count === 1 ? null : "A single port",
+    startPage: startPageError(draft.startPage)
   };
 
   const submit = async () => {
@@ -143,9 +146,13 @@ export function PortForm({
           />
         </FieldRow>
         <LastRefusal refusal={item?.status.last_denied} limits={draft.limits} onChange={changeLimits} />
-        {item?.join_required ? (
+        {/* Ports beside the one players type never appear there. */}
+        {item && !item.address ? null : (
+          <StartPageFields draft={draft.startPage} onChange={(startPage) => update({ startPage })} error={checked && errors.startPage} />
+        )}
+        {item?.join_required || draft.startPage.mode !== "" ? (
           <Switch
-            label="Only friends who joined by link"
+            label="Only friends who joined"
             checked={draft.joinRequired ?? false}
             onChange={(joinRequired) => update({ joinRequired })}
           />

@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Form, TextField } from "@/components/ui/field";
 import { CopyLine, Notice } from "@/components/ui/notice";
 import { Status } from "@/components/ui/status";
-import type { JoinView as View } from "@/lib/join";
-import { t, useSpeech, useT } from "@/lib/language";
+import { addressNote, type JoinView as View } from "@/lib/join";
+import { useSpeech, useT } from "@/lib/language";
 import type { AuthUISettings } from "@/lib/types";
 import styles from "./join.module.css";
 
@@ -27,13 +27,6 @@ function PortStatus({ port }: { port: Port }) {
       {port.status.version ? `, ${port.status.version}` : ""}
     </Status>
   );
-}
-
-function addressNote(view: View) {
-  if (!view.ipv4 && !view.ipv6) {
-    return t("join.unseen");
-  }
-  return view.missing_ipv4 ? t("join.onlyIPv6") : null;
 }
 
 export function JoinView({

@@ -51,7 +51,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Several targets per service with failover or spreading, and Wake on LAN for machines that sleep
 - Maintenance pages, redirects, own headers, upload and time limits, compression, HTTP/2 and gRPC targets per service
 - Raw TCP and UDP port forwards for game servers, SSH and the like, directly or through a node
-- Game servers: ports of 36 games, friends join by a link, many Minecraft servers on one port, players online
+- Game servers: ports of 36 games, friends join by a link or from their start page, many Minecraft servers on one port, players online
 - Finds Docker and Podman containers on the hub and its nodes and publishes them with one click or by label
 - SSH and VNC in the browser, behind the same sign-in as every other service
 - Access modes: `public`, `authenticated`, `restricted`

@@ -42,8 +42,10 @@ func (s *JoinStore) query(ctx context.Context) *gorm.DB {
 
 func (s *JoinStore) List(ctx context.Context) ([]domain.JoinLink, error) {
 	var items []domain.JoinLink
-	err := s.query(ctx).Order("id desc").Find(&items).Error
-	return items, err
+	if err := s.query(ctx).Order("id desc").Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return items, s.withoutFormerPeople(ctx, items)
 }
 
 func (s *JoinStore) GetByID(ctx context.Context, id uint) (*domain.JoinLink, error) {
@@ -62,7 +64,9 @@ func (s *JoinStore) first(ctx context.Context, where string, value any) (*domain
 		}
 		return nil, err
 	}
-	return &item, nil
+	items := []domain.JoinLink{item}
+	err := s.withoutFormerPeople(ctx, items)
+	return &items[0], err
 }
 
 // Create closes the ports to everybody else in the same step.
@@ -113,17 +117,19 @@ func setJoinPorts(tx *gorm.DB, link uint, ports []uint) error {
 }
 
 func (s *JoinStore) Delete(ctx context.Context, id uint) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := lockJoinLink(tx, id); err != nil {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return deleteJoinLink(tx, id) })
+}
+
+func deleteJoinLink(tx *gorm.DB, id uint) error {
+	if _, err := lockJoinLink(tx, id); err != nil {
+		return err
+	}
+	for _, child := range []any{&domain.JoinGuest{}, &domain.JoinLinkPort{}} {
+		if err := tx.Where("join_link_id = ?", id).Delete(child).Error; err != nil {
 			return err
 		}
-		for _, child := range []any{&domain.JoinGuest{}, &domain.JoinLinkPort{}} {
-			if err := tx.Where("join_link_id = ?", id).Delete(child).Error; err != nil {
-				return err
-			}
-		}
-		return tx.Delete(&domain.JoinLink{}, id).Error
-	})
+	}
+	return tx.Delete(&domain.JoinLink{}, id).Error
 }
 
 // lockJoinLink comes before every other change of a link and its guests, so
@@ -141,6 +147,11 @@ func lockJoinLink(tx *gorm.DB, id uint) (domain.JoinLink, error) {
 // the browser. Whoever was removed stays out with that browser and address.
 // The address may be missing when the hub cannot see it.
 func (s *JoinStore) Join(ctx context.Context, link uint, keyHash, name string, addr netip.Addr) (*domain.JoinGuest, error) {
+	return s.join(ctx, link, domain.JoinGuest{KeyHash: keyHash, Name: name}, addr)
+}
+
+func (s *JoinStore) join(ctx context.Context, link uint, who domain.JoinGuest, addr netip.Addr) (*domain.JoinGuest, error) {
+	keyHash, name := who.KeyHash, who.Name
 	var guest domain.JoinGuest
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		current, err := lockJoinLink(tx, link)
@@ -183,6 +194,7 @@ func (s *JoinStore) Join(ctx context.Context, link uint, keyHash, name string, a
 		}
 		guest.SeenAt = time.Now().UTC()
 		if guest.ID == 0 {
+			guest.UserID = who.UserID
 			return tx.Omit("JoinLink").Create(&guest).Error
 		}
 		// Without the removed flag, the owner may set it right now.
