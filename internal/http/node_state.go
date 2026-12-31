@@ -20,6 +20,7 @@ const (
 // tunnelView is what this hub sees of the tunnel right now.
 type tunnelView struct {
 	handshakes map[string]time.Time
+	endpoint   string
 	enabled    bool
 	failed     bool
 }
@@ -30,7 +31,7 @@ func (s *Server) tunnelView(ctx context.Context) tunnelView {
 	}
 	view := tunnelView{handshakes: s.tunnel.PeerHandshakes(), failed: s.tunnel.StartError() != nil}
 	if settings, err := s.appSettings.Get(ctx); err == nil {
-		view.enabled = settings.TunnelEnabled
+		view.enabled, view.endpoint = settings.TunnelEnabled, domain.TunnelEndpoint(settings)
 	}
 	return view
 }
@@ -38,17 +39,20 @@ func (s *Server) tunnelView(ctx context.Context) tunnelView {
 func (s *Server) evaluateNodeStatus(node *domain.Node, view tunnelView) {
 	seen := time.Now()
 	if node.LastHeartbeatAt != nil && s.cfg.NodeOfflineAfter > 0 {
-		node.Status = domain.NodeStatusOnline
-		if time.Since(*node.LastHeartbeatAt) > s.cfg.NodeOfflineAfter {
-			node.Status = domain.NodeStatusOffline
+		node.Status = domain.NodeStatusOffline
+		if time.Since(*node.LastHeartbeatAt) <= s.cfg.NodeOfflineAfter {
+			node.Status = domain.NodeStatusOnline
+			seen = *node.LastHeartbeatAt
 		}
-		seen = *node.LastHeartbeatAt
 	}
 	// Only the hub that the packets reach sees the handshake. The others go by
 	// the last report of the node.
 	if at, ok := view.handshakes[node.WGPublicKey]; ok && (node.WGLastHandshake == nil || at.After(*node.WGLastHandshake)) {
 		node.WGLastHandshake = &at
 		seen = time.Now()
+	}
+	if node.WGPublicKey != "" && view.endpoint != "" {
+		node.WGEndpoint = view.endpoint
 	}
 	node.TunnelStatus = tunnelStatus(node, seen)
 	node.TunnelProblem = ""

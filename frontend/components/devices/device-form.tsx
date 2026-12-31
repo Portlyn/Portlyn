@@ -2,54 +2,68 @@
 
 import { useState } from "react";
 
-import { subnetsOf } from "@/components/nodes/nodes";
+import { accessOf, accessOptions } from "@/components/devices/device-access";
+import { LinkButton } from "@/components/ui/button";
 import { Form, TextArea, TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { MultiSelect } from "@/components/ui/select";
-import type { Node } from "@/lib/types";
+import type { MeshClient, Node } from "@/lib/types";
 
-export interface DevicePayload {
+export interface DeviceDraft {
   name: string;
   description: string;
-  allowed_node_ids: number[];
+  /** Values of `accessOptions`. */
+  selected: string[];
 }
 
-export function DeviceForm({ id, nodes, onSubmit }: { id: string; nodes: Node[]; onSubmit: (payload: DevicePayload) => void }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [nodeIDs, setNodeIDs] = useState<string[]>([]);
+export function DeviceForm({
+  id,
+  device,
+  nodes,
+  children,
+  onSubmit
+}: {
+  id: string;
+  device?: MeshClient;
+  nodes: Node[];
+  children?: React.ReactNode;
+  onSubmit: (draft: DeviceDraft) => void;
+}) {
+  const options = accessOptions(nodes);
+  const [name, setName] = useState(device?.name ?? "");
+  const [description, setDescription] = useState(device?.description ?? "");
+  const [selected, setSelected] = useState(() => (device ? accessOf(device, nodes) : options.length === 1 ? [options[0].value] : []));
   const [checked, setChecked] = useState(false);
-  const options = nodes
-    .filter((node) => subnetsOf(node).length > 0)
-    .map((node) => ({ value: String(node.id), label: `${node.name}, ${subnetsOf(node).join(", ")}` }));
   const errors = {
     name: name.trim() ? null : "A name is needed",
-    nodes: nodeIDs.length > 0 ? null : "At least one node"
+    selected: selected.length > 0 ? null : "At least one network"
   };
 
   const submit = () => {
-    if (errors.name || errors.nodes) {
+    if (errors.name || errors.selected) {
       setChecked(true);
       return;
     }
-    onSubmit({ name: name.trim(), description: description.trim(), allowed_node_ids: nodeIDs.map(Number) });
+    onSubmit({ name: name.trim(), description: description.trim(), selected });
   };
 
   return (
     <Form id={id} onSubmit={submit}>
       {options.length === 0 ? (
-        <Notice tone="warn">No node shares a network yet. Add subnets to a node first, otherwise a device cannot reach anything.</Notice>
+        <Notice tone="warn" action={<LinkButton href="/nodes">Nodes</LinkButton>}>
+          No node shares a network yet, so a device cannot reach anything.
+        </Notice>
       ) : null}
       <TextField label="Name" placeholder="Phone" value={name} onChange={setName} error={checked && errors.name} />
       <MultiSelect
         label="Can reach"
-        hint="Only nodes with subnets can be chosen"
-        placeholder="Select nodes"
+        placeholder="Select networks"
         options={options}
-        values={nodeIDs}
-        onChange={setNodeIDs}
-        error={checked && errors.nodes}
+        values={selected}
+        onChange={setSelected}
+        error={checked && errors.selected}
       />
+      {children}
       <TextArea label="Description" rows={3} value={description} onChange={setDescription} />
     </Form>
   );

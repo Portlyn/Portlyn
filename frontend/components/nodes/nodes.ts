@@ -3,15 +3,58 @@ import { parseSource, type TagParseResult } from "@/lib/access-rules";
 import { formatRelative, hasDate } from "@/lib/format";
 import type { Node, NodeEnrollmentToken, PortForward, Service } from "@/lib/types";
 
+export function splitList(value?: string) {
+  return (value ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** Splits "vpn.example.com:51820", also with an IPv6 address in brackets. */
+export function splitEndpoint(endpoint?: string, defaultPort = 51820) {
+  const match = /^\[?(.*?)\]?:(\d+)$/.exec(endpoint ?? "");
+  return match ? { host: match[1], port: match[2] } : { host: endpoint ?? "", port: String(defaultPort) };
+}
+
+const problemLabels = {
+  revoked: "Tunnel revoked",
+  missing: "Online, no tunnel",
+  off: "Tunnel is off",
+  failed: "Tunnel is not running"
+};
+
 export function nodeState(node: Node, now = Date.now()): { tone: Tone; label: string } {
   if (node.status === "online") {
-    return node.tunnel_status === "connected" ? { tone: "ok", label: "Online" } : { tone: "warn", label: "Online, no tunnel" };
+    if (node.tunnel_status === "connected") {
+      return { tone: "ok", label: "Online" };
+    }
+    if (node.tunnel_problem === "blocked") {
+      return { tone: "warn", label: `UDP ${splitEndpoint(node.wg_endpoint).port} does not arrive` };
+    }
+    return { tone: "warn", label: problemLabels[node.tunnel_problem ?? "missing"] };
   }
   if (!hasDate(node.last_heartbeat_at)) {
     return { tone: "wait", label: "Never connected" };
   }
   const since = formatRelative(node.last_heartbeat_at, "", now);
   return { tone: "bad", label: since.endsWith(" ago") ? `Offline for ${since.slice(0, -4)}` : "Offline" };
+}
+
+/** What a person has to do so that an online node gets its tunnel. */
+export function nodeRemedy(node: Node) {
+  if (node.status !== "online" || node.tunnel_status === "connected") {
+    return null;
+  }
+  const { host, port } = splitEndpoint(node.wg_endpoint);
+  switch (node.tunnel_problem) {
+    case "blocked":
+      return `Open UDP port ${port} on ${host}, in the firewall and at the provider`;
+    case "off":
+    case "failed":
+      return "Check the tunnel in the settings";
+    default:
+      return "Install the node again";
+  }
 }
 
 function count(amount: number, noun: string) {
@@ -31,10 +74,17 @@ export function nodeUse(node: Node, services: Service[], ports: PortForward[]) {
 }
 
 export function subnetsOf(node: Node) {
-  return (node.advertised_subnets ?? "")
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
+  return splitList(node.advertised_subnets);
+}
+
+/** Networks that more than one node shares. Only the first node gets the traffic. */
+export function sharedTwice(node: Node, networks: string[], nodes: Node[]) {
+  return networks.flatMap((network) => {
+    const others = nodes.filter((other) => other.id !== node.id && subnetsOf(other).includes(network));
+    if (others.length === 0) return [];
+    const first = [node, ...others].sort((a, b) => a.id - b.id)[0];
+    return [{ network, others: others.map((other) => other.name), first: first.name }];
+  });
 }
 
 /** A single address becomes a network of its own, the hub only stores networks. */
@@ -67,4 +117,37 @@ export function openTokens(tokens: NodeEnrollmentToken[], now = Date.now()) {
     (token) =>
       token.active && !(token.single_use && token.used_at) && (!token.expires_at || new Date(token.expires_at).getTime() > now)
   );
+}
+
+const attemptReasons = {
+  used: "the command was already used",
+  expired: "the command has expired",
+  insecure: "nodes need the HTTPS address of the dashboard",
+  tunnel_off: "the tunnel is off"
+};
+
+/** Why the last machine that tried the command was turned away. */
+export function rejectedAttempt(token?: NodeEnrollmentToken) {
+  if (!token?.last_attempt_error || !hasDate(token.last_attempt_at)) {
+    return null;
+  }
+  const time = new Intl.DateTimeFormat("de-DE", { timeStyle: "short" }).format(new Date(token.last_attempt_at));
+  return `${token.last_attempt_name || "A machine"} tried at ${time}, but ${attemptReasons[token.last_attempt_error]}`;
+}
+
+const TUNNEL_TAKES_MS = 20_000;
+
+export function installState(token?: NodeEnrollmentToken, node?: Node, now = Date.now()): { tone: Tone; label: string } {
+  if (!node) {
+    const rejected = rejectedAttempt(token);
+    return rejected ? { tone: "bad", label: rejected } : { tone: "wait", label: "Waiting for the node" };
+  }
+  const state = nodeState(node, now);
+  if (state.tone === "ok") {
+    return { tone: "ok", label: `${node.name} is connected` };
+  }
+  const since = new Date(token?.used_at ?? node.created_at).getTime();
+  return now - since < TUNNEL_TAKES_MS
+    ? { tone: "wait", label: `${node.name} is connecting` }
+    : { tone: state.tone, label: `${node.name}: ${state.label}` };
 }

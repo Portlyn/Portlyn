@@ -234,6 +234,7 @@ export interface DNSProviderKind {
 }
 
 type TunnelStatus = "inactive" | "provisioned" | "connected" | "stale";
+type TunnelProblem = "revoked" | "missing" | "off" | "failed" | "blocked";
 
 export interface Node {
   id: number;
@@ -263,7 +264,10 @@ export interface Node {
   wg_rx_bytes?: number;
   wg_tx_bytes?: number;
   advertised_subnets?: string;
+  local_networks?: string;
+  platform?: string;
   tunnel_status?: TunnelStatus | string;
+  tunnel_problem?: TunnelProblem;
   created_at: string;
   updated_at: string;
 }
@@ -328,6 +332,8 @@ export interface MeshClient {
   wg_tunnel_ip?: string;
   wg_allowed_ips?: string;
   allowed_node_ids?: string;
+  networks?: string;
+  outdated?: boolean;
   enabled: boolean;
   wg_last_handshake?: string | null;
   tunnel_status?: TunnelStatus | string;
@@ -348,9 +354,11 @@ export interface TunnelSettings {
   server_public_key?: string;
   server_endpoint?: string;
   listen_port?: number;
+  port_fixed?: boolean;
   cidr?: string;
   server_tunnel_ip?: string;
   config_path?: string;
+  error?: string;
   configured_peer_count: number;
   connected_peer_count: number;
 }
@@ -513,6 +521,10 @@ export interface NodeEnrollmentToken {
   single_use: boolean;
   active: boolean;
   used_at: string | null;
+  node_id: number | null;
+  last_attempt_at?: string | null;
+  last_attempt_name?: string;
+  last_attempt_error?: "used" | "expired" | "insecure" | "tunnel_off" | "";
   created_at: string;
   updated_at: string;
 }

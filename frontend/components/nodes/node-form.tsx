@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 
-import { parseSubnet, subnetsOf } from "@/components/nodes/nodes";
+import { NetworksField } from "@/components/nodes/networks-field";
+import { subnetsOf } from "@/components/nodes/nodes";
 import { FieldRow, Form, TextArea, TextField } from "@/components/ui/field";
-import { Select, TagsField } from "@/components/ui/select";
+import { Select } from "@/components/ui/select";
 import { hasDate } from "@/lib/format";
 import type { Node } from "@/lib/types";
 
@@ -18,7 +19,17 @@ export interface NodeChanges {
   version?: string;
 }
 
-export function NodeForm({ id, node, onSubmit }: { id: string; node: Node; onSubmit: (changes: NodeChanges) => void }) {
+export function NodeForm({
+  id,
+  node,
+  nodes,
+  onSubmit
+}: {
+  id: string;
+  node: Node;
+  nodes: Node[];
+  onSubmit: (changes: NodeChanges) => void;
+}) {
   const [draft, setDraft] = useState({
     name: node.name,
     description: node.description,
@@ -58,14 +69,7 @@ export function NodeForm({ id, node, onSubmit }: { id: string; node: Node; onSub
     <Form id={id} onSubmit={submit}>
       <TextField label="Name" value={draft.name} onChange={(name) => update({ name })} error={checked && errors.name} />
       <TextArea label="Description" rows={3} value={draft.description} onChange={(description) => update({ description })} />
-      <TagsField
-        label="Subnets"
-        hint="Local networks that services and devices can reach through this node"
-        placeholder="192.168.1.0/24"
-        values={subnets}
-        onChange={setSubnets}
-        parse={parseSubnet}
-      />
+      <NetworksField node={node} nodes={nodes} values={subnets} onChange={setSubnets} />
       {reportsItself ? null : (
         <FieldRow>
           <Select

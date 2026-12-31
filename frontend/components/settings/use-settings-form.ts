@@ -11,8 +11,11 @@ export interface SettingsForm<S, F> {
   settings: S;
   form: F;
   update: (next: Partial<F>) => void;
-  /** Sends only the given fields. Edits to other fields stay unsaved. */
-  save: (payload: { [K in keyof F]?: unknown }) => Promise<void>;
+  /**
+   * Sends only the given fields. Edits to other fields stay unsaved. An error
+   * that `refused` takes care of is not shown as a toast.
+   */
+  save: (payload: { [K in keyof F]?: unknown }, refused?: (err: unknown) => boolean) => Promise<void>;
   busy: boolean;
 }
 
@@ -21,9 +24,15 @@ export function useSettingsForm<S, F extends object>(path: string, toForm: (sett
   const [edits, setEdits] = useState<Partial<F>>({});
   const { busy, run } = useAction();
 
-  const save: SettingsForm<S, F>["save"] = async (payload) => {
-    const saved = await run(async () => {
-      await apiFetch(path, { method: "PATCH", body: JSON.stringify(payload) });
+  const save: SettingsForm<S, F>["save"] = async (payload, refused) => {
+    let saved = false;
+    await run(async () => {
+      try {
+        await apiFetch(path, { method: "PATCH", body: JSON.stringify(payload) });
+        saved = true;
+      } catch (err) {
+        if (!refused?.(err)) throw err;
+      }
       await reload();
     }, "The settings could not be saved.");
     if (saved) {

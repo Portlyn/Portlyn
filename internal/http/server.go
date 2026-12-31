@@ -242,6 +242,7 @@ func (s *Server) Router() stdhttp.Handler {
 	r.Get("/readyz", s.handleReadyz)
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/install.sh", s.handleInstallScript)
+	r.Get("/install.ps1", s.handleInstallPowerShell)
 	r.Get("/metrics", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		if s.metrics == nil {
 			writeErrorRequest(w, r, stdhttp.StatusNotFound, "metrics_disabled", "metrics are not configured")

@@ -3,6 +3,7 @@
 import { IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 
+import { rejectedAttempt } from "@/components/nodes/nodes";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Panel, PanelHead } from "@/components/ui/panel";
@@ -11,6 +12,11 @@ import { apiFetch } from "@/lib/api";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import type { NodeEnrollmentToken } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
+
+function kindOf(token: NodeEnrollmentToken) {
+  if (token.node_id) return "Installs the node again";
+  return token.single_use ? "One node" : "Several nodes";
+}
 
 /** Install commands that would still let a new node in. */
 export function OpenTokens({ tokens, reload }: { tokens: NodeEnrollmentToken[]; reload: () => Promise<void> }) {
@@ -38,7 +44,7 @@ export function OpenTokens({ tokens, reload }: { tokens: NodeEnrollmentToken[]; 
           <DataTable
             items={tokens}
             rowKey={(token) => token.id}
-            main={(token) => ({ title: token.name, sub: token.single_use ? "One node" : "Several nodes" })}
+            main={(token) => ({ title: token.name, sub: rejectedAttempt(token) ?? kindOf(token) })}
             columns={[
               {
                 key: "expires",
@@ -75,7 +81,7 @@ export function OpenTokens({ tokens, reload }: { tokens: NodeEnrollmentToken[]; 
         title={`Delete install command for ${target?.name}?`}
         busy={busy}
       >
-        <p>It can no longer be used to add a node.</p>
+        <p>It can no longer be used.</p>
       </ConfirmDialog>
     </>
   );

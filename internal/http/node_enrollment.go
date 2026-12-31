@@ -216,7 +216,9 @@ func (s *Server) nodeToEnroll(r *stdhttp.Request, token *domain.NodeEnrollmentTo
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, err
 		}
-		if err == nil && node.HeartbeatAuthMode != "mtls" {
+		// A command from before a revocation must not undo it.
+		revoked := err == nil && node.TunnelRevokedAt != nil && !token.CreatedAt.After(*node.TunnelRevokedAt)
+		if err == nil && node.HeartbeatAuthMode != "mtls" && !revoked {
 			return node, nil
 		}
 	}

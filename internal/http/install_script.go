@@ -10,6 +10,9 @@ import (
 //go:embed assets/install-node.sh
 var installNodeScript string
 
+//go:embed assets/install-node.ps1
+var installNodePowerShell string
+
 const defaultNodeAgentDownloadBase = "https://github.com/portlyn/portlyn/releases"
 
 func (s *Server) nodeAgentDownloadBase() string {
@@ -19,12 +22,21 @@ func (s *Server) nodeAgentDownloadBase() string {
 	return defaultNodeAgentDownloadBase
 }
 
-func (s *Server) handleInstallScript(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	script := installNodeScript
-	script = strings.ReplaceAll(script, "__API_BASE__", s.nodeAgentAPIBaseHint())
-	script = strings.ReplaceAll(script, "__DOWNLOAD_BASE__", s.nodeAgentDownloadBase())
-	script = strings.ReplaceAll(script, "__VERSION__", "latest")
-	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+func (s *Server) handleInstallScript(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
+	s.writeInstallScript(w, "text/x-shellscript; charset=utf-8", installNodeScript)
+}
+
+func (s *Server) handleInstallPowerShell(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
+	s.writeInstallScript(w, "text/plain; charset=utf-8", installNodePowerShell)
+}
+
+func (s *Server) writeInstallScript(w stdhttp.ResponseWriter, contentType, script string) {
+	script = strings.NewReplacer(
+		"__API_BASE__", s.nodeAgentAPIBaseHint(),
+		"__DOWNLOAD_BASE__", s.nodeAgentDownloadBase(),
+		"__VERSION__", "latest",
+	).Replace(script)
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(script))
 }

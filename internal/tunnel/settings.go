@@ -42,6 +42,8 @@ var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]([a-zA-Z0-9_-]{0,61}[a-zA
 func (m *Manager) UpdateSettings(ctx context.Context, change SettingsChange) (*domain.AppSettings, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Half a change is worse than one nobody waits for.
+	ctx = context.WithoutCancel(ctx)
 
 	current, err := m.settings.Get(ctx)
 	if err != nil {
@@ -65,11 +67,15 @@ func (m *Manager) UpdateSettings(ctx context.Context, change SettingsChange) (*d
 		return nil, err
 	}
 	moved := next.TunnelCIDR != current.TunnelCIDR || next.TunnelServerTunnelIP != current.TunnelServerTunnelIP
+	var addresses addressPlan
 	if moved {
 		for _, node := range nodes {
 			if err := CheckSubnets(node.AdvertisedSubnets, next.TunnelCIDR); err != nil {
 				return nil, err
 			}
+		}
+		if addresses, err = m.planAddresses(ctx, &next); err != nil {
+			return nil, err
 		}
 	}
 	running := m.server != nil && m.server.Started()
@@ -81,21 +87,21 @@ func (m *Manager) UpdateSettings(ctx context.Context, change SettingsChange) (*d
 	if err := m.settings.Upsert(ctx, &next); err != nil {
 		return nil, err
 	}
-	if moved {
-		if err := m.readdressLocked(ctx, &next); err != nil {
-			return nil, err
-		}
+	undo := func(err error) error {
+		return errors.Join(err, m.settings.Upsert(ctx, current), m.assignAddresses(ctx, addresses.before), m.applyLocked(ctx, current))
+	}
+	if err := m.assignAddresses(ctx, addresses.after); err != nil {
+		return nil, undo(err)
 	}
 	if running && next.TunnelEnabled && (moved || domain.TunnelEndpoint(&next) != domain.TunnelEndpoint(current)) {
-		addresses := make([]string, 0, len(nodes))
+		connected := make([]string, 0, len(nodes))
 		for _, node := range nodes {
-			addresses = append(addresses, node.WGTunnelIP)
+			connected = append(connected, node.WGTunnelIP)
 		}
-		m.tellLocked(ctx, CommandRefresh, addresses...)
+		m.tellLocked(ctx, CommandRefresh, connected...)
 	}
 	if err := m.applyLocked(ctx, &next); err != nil {
-		undoErr := errors.Join(m.settings.Upsert(ctx, current), m.readdressLocked(ctx, current), m.applyLocked(ctx, current))
-		return nil, errors.Join(err, undoErr)
+		return nil, undo(err)
 	}
 	return &next, m.writeServerConfigLocked(ctx, &next)
 }
@@ -233,53 +239,4 @@ func (m *Manager) applyLocked(ctx context.Context, settings *domain.AppSettings)
 		return m.startErr
 	}
 	return m.applyPeersLocked(ctx)
-}
-
-// readdressLocked moves nodes and devices into the network of the tunnel.
-// Nodes learn their new address themselves, devices need a new config.
-func (m *Manager) readdressLocked(ctx context.Context, settings *domain.AppSettings) error {
-	pool, err := m.loadPool(ctx, settings)
-	if err != nil {
-		return err
-	}
-	nodes, err := m.nodes.List(ctx)
-	if err != nil {
-		return err
-	}
-	for i := range nodes {
-		node := &nodes[i]
-		if node.WGTunnelIP == "" || pool.Fits(node.WGTunnelIP) {
-			continue
-		}
-		address, err := pool.Allocate()
-		if err != nil {
-			return err
-		}
-		node.WGTunnelIP, node.WGAllowedIPs = address.String(), address.String()+"/32"
-		if err := m.nodes.Update(ctx, node); err != nil {
-			return err
-		}
-	}
-	if m.clients == nil {
-		return nil
-	}
-	clients, err := m.clients.List(ctx)
-	if err != nil {
-		return err
-	}
-	for i := range clients {
-		client := &clients[i]
-		if client.WGTunnelIP == "" || pool.Fits(client.WGTunnelIP) {
-			continue
-		}
-		address, err := pool.Allocate()
-		if err != nil {
-			return err
-		}
-		client.WGTunnelIP = address.String()
-		if err := m.clients.Update(ctx, client); err != nil {
-			return err
-		}
-	}
-	return nil
 }

@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 
-import { InstallDialog } from "@/components/nodes/install-dialog";
+import { useTunnelSetup } from "@/components/nodes/tunnel-setup";
 import { Drawer, DrawerButtons } from "@/components/ui/dialog";
 import { Form, Switch, TextField } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { apiFetch } from "@/lib/api";
-import type { Node, NodeEnrollmentTokenCreateResponse } from "@/lib/types";
+import type { NodeEnrollmentTokenCreateResponse } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 
 const FORM = "add-node-form";
@@ -20,27 +20,21 @@ const lifetimes = [
   { value: "2592000", label: "30 days" }
 ];
 
-/** Asks for a name, then shows the command and waits until the node reports back. */
 export function AddNode({
   open,
-  nodes,
   onClose,
-  reload
+  onCreated
 }: {
   open: boolean;
-  nodes: Node[];
   onClose: () => void;
-  reload: () => Promise<void>;
+  onCreated: (token: NodeEnrollmentTokenCreateResponse) => void;
 }) {
   const [draft, setDraft] = useState(empty);
   const [checked, setChecked] = useState(false);
-  const [created, setCreated] = useState<NodeEnrollmentTokenCreateResponse | null>(null);
-  const [showCommand, setShowCommand] = useState(false);
   const { busy, run } = useAction();
+  const tunnel = useTunnelSetup();
   const name = draft.name.trim();
   const error = name.length < 2 ? "At least 2 characters" : null;
-  const connected = created ? nodes.find((node) => node.enrollment_token_id === created.id) : undefined;
-  const waiting = showCommand && !connected;
 
   useEffect(() => {
     if (open) {
@@ -49,63 +43,53 @@ export function AddNode({
     }
   }, [open]);
 
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setInterval(() => void reload(), 3000);
-    return () => window.clearInterval(timer);
-  }, [reload, waiting]);
-
-  const submit = async () => {
+  const submit = () => {
     if (error) {
       setChecked(true);
       return;
     }
-    const done = await run(async () => {
-      setCreated(
-        await apiFetch<NodeEnrollmentTokenCreateResponse>("/api/v1/node-enrollment-tokens", {
-          method: "POST",
-          body: JSON.stringify({ name, ttl_seconds: Number(draft.ttl), single_use: !draft.several })
-        })
-      );
-    }, "The install command could not be created.");
-    if (done) {
-      onClose();
-      setShowCommand(true);
-      await reload();
-    }
+    void run(
+      () =>
+        tunnel.withTunnel(async () => {
+          const token = await apiFetch<NodeEnrollmentTokenCreateResponse>("/api/v1/node-enrollment-tokens", {
+            method: "POST",
+            body: JSON.stringify({ name, ttl_seconds: Number(draft.ttl), single_use: !draft.several })
+          });
+          onCreated(token);
+        }),
+      "The install command could not be created."
+    );
   };
 
   return (
-    <>
-      <Drawer
-        open={open}
-        onClose={onClose}
-        title="Add node"
-        footer={<DrawerButtons form={FORM} busy={busy} onCancel={onClose} submitLabel="Create" />}
-      >
-        <Form id={FORM} onSubmit={() => void submit()}>
-          <TextField
-            label="Name"
-            placeholder="homeserver"
-            value={draft.name}
-            onChange={(value) => setDraft({ ...draft, name: value })}
-            error={checked && error}
-          />
-          <Select
-            label="Install within"
-            value={draft.ttl}
-            options={lifetimes}
-            onChange={(ttl) => setDraft({ ...draft, ttl: ttl ?? empty.ttl })}
-          />
-          <Switch
-            label="Use the command on several machines"
-            hint={draft.several ? "Each node takes the hostname of its machine" : undefined}
-            checked={draft.several}
-            onChange={(several) => setDraft({ ...draft, several })}
-          />
-        </Form>
-      </Drawer>
-      <InstallDialog open={showCommand} token={created} connected={connected} onClose={() => setShowCommand(false)} />
-    </>
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title="Add node"
+      footer={<DrawerButtons form={FORM} busy={busy} onCancel={onClose} submitLabel="Create" />}
+    >
+      <Form id={FORM} onSubmit={submit}>
+        <TextField
+          label="Name"
+          placeholder="homeserver"
+          value={draft.name}
+          onChange={(value) => setDraft({ ...draft, name: value })}
+          error={checked && error}
+        />
+        {tunnel.field}
+        <Select
+          label="Install within"
+          value={draft.ttl}
+          options={lifetimes}
+          onChange={(ttl) => setDraft({ ...draft, ttl: ttl ?? empty.ttl })}
+        />
+        <Switch
+          label="Use the command on several machines"
+          hint={draft.several ? "Each node takes the hostname of its machine" : undefined}
+          checked={draft.several}
+          onChange={(several) => setDraft({ ...draft, several })}
+        />
+      </Form>
+    </Drawer>
   );
 }

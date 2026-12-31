@@ -51,7 +51,7 @@ func TestDeviceReachesOnlyChosenNetworks(t *testing.T) {
 		t.Fatal("the device does not reach exactly the chosen network")
 	}
 
-	updated, err := manager.UpdateClient(ctx, 1, DeviceChange{Name: new("Phone Lena"), Access: &DeviceAccess{NodeIDs: []uint{1}}})
+	updated, err := manager.UpdateClient(ctx, 1, DeviceChange{Name: new("Phone Lena"), Access: &DeviceAccess{NodeIDs: []uint{1}, Networks: []string{}}})
 	if err != nil || updated.Name != "Phone Lena" || updated.WGPublicKey != client.WGPublicKey {
 		t.Fatalf("update changed more than it should: %+v, %v", updated, err)
 	}

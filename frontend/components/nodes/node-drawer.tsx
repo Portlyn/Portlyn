@@ -2,7 +2,7 @@
 
 import { DrawerFacts } from "@/components/nodes/drawer-facts";
 import { type NodeChanges, NodeForm } from "@/components/nodes/node-form";
-import { nodeState, nodeUse, plainVersion, subnetsOf } from "@/components/nodes/nodes";
+import { nodeRemedy, nodeState, nodeUse, plainVersion, subnetsOf } from "@/components/nodes/nodes";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Drawer, DrawerButtons } from "@/components/ui/dialog";
 import type { Fact } from "@/components/ui/panel";
@@ -32,6 +32,7 @@ function mainFacts(node: Node, services: Service[], ports: PortForward[]): Fact[
   const state = nodeState(node);
   const use = nodeUse(node, services, ports);
   const subnets = subnetsOf(node);
+  const remedy = nodeRemedy(node);
   return [
     [
       "Status",
@@ -39,12 +40,13 @@ function mainFacts(node: Node, services: Service[], ports: PortForward[]): Fact[
         {state.label}
       </Status>
     ],
-    node.last_heartbeat_error !== "" && ["Problem", heartbeatResult(node)],
+    remedy !== null && ["What to do", remedy],
+    node.status !== "online" && node.last_heartbeat_error !== "" && ["Problem", heartbeatResult(node)],
     ["Last seen", formatDateTime(node.last_seen_at)],
     ["Tunnel address", node.wg_tunnel_ip ? mono(node.wg_tunnel_ip) : "None"],
     node.wg_tunnel_ip !== "" && ["Traffic", `${formatBytes(node.wg_rx_bytes ?? 0)} in, ${formatBytes(node.wg_tx_bytes ?? 0)} out`],
     node.wg_tunnel_ip !== "" && ["Last handshake", formatDateTime(node.wg_last_handshake)],
-    ["Subnets", subnets.length > 0 ? mono(subnets.join(", ")) : "None"],
+    ["Shared networks", subnets.length > 0 ? mono(subnets.join(", ")) : "None"],
     use.services.length > 0 && [
       "Services",
       use.services.map((service, index) => (
@@ -66,8 +68,11 @@ function mainFacts(node: Node, services: Service[], ports: PortForward[]): Fact[
   ];
 }
 
+const platforms: Record<string, string> = { linux: "Linux", darwin: "macOS", windows: "Windows", docker: "Docker" };
+
 function technicalFacts(node: Node): Fact[] {
   return [
+    Boolean(node.platform) && ["Runs on", platforms[node.platform ?? ""] ?? node.platform],
     ["Version", node.version ? plainVersion(node.version) : "Unknown"],
     ["Heartbeat from", node.last_heartbeat_ip ? mono(node.last_heartbeat_ip) : "None yet"],
     ["Result", heartbeatResult(node)],
@@ -87,23 +92,27 @@ function technicalFacts(node: Node): Fact[] {
 export function NodeDrawer({
   open,
   node,
+  nodes,
   editing,
   busy,
   services,
   ports,
   onEdit,
   onRevoke,
+  onInstall,
   onSave,
   onClose
 }: {
   open: boolean;
   node?: Node;
+  nodes: Node[];
   editing: boolean;
   busy: boolean;
   services: Service[];
   ports: PortForward[];
   onEdit: () => void;
   onRevoke: () => void;
+  onInstall: () => void;
   onSave: (changes: NodeChanges) => void;
   onClose: () => void;
 }) {
@@ -122,12 +131,15 @@ export function NodeDrawer({
                 Revoke tunnel
               </Button>
             ) : null}
+            <Button onClick={onInstall} busy={busy}>
+              Install again
+            </Button>
             <Button onClick={onEdit}>Edit</Button>
           </>
         )
       }
     >
-      {node && editing ? <NodeForm key={node.id} id={FORM} node={node} onSubmit={onSave} /> : null}
+      {node && editing ? <NodeForm key={node.id} id={FORM} node={node} nodes={nodes} onSubmit={onSave} /> : null}
       {node && !editing ? <DrawerFacts items={mainFacts(node, services, ports)} technical={technicalFacts(node)} /> : null}
     </Drawer>
   );
