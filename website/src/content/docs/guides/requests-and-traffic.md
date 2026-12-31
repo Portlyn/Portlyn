@@ -7,7 +7,7 @@ sidebar:
 
 ## Requests
 
-**Logs**, **Requests** lists every request to your services, newest first. New ones appear at the top while **Live** is on. Search for a host, a path, a user, a device, an address or a status like `404` or `5xx`. **Filters** narrows the list down by service, method, user, device, address, country and time. **User** also finds what the devices of a person opened without a sign-in. **Export** saves what the filters show as CSV, up to 200,000 rows.
+**Logs**, **Requests** lists every request to your services, newest first. New ones appear at the top while **Live** is on. A request shows what let the visitor in: an account, a device, a key, a shared link, a certificate, a PIN, a code or a rule. Search for a host, a path, a user, a device, a key, an address or a status like `404` or `5xx`. **Filters** narrows the list down by service, method, user, device, address, country and time. **User** also finds what the devices of a person opened without a sign-in. **Export** saves what the filters show as CSV, up to 200,000 rows.
 
 Each day is a file in the folder `requests` of the data directory, `/data/requests` in the container. Finished days are compressed. The oldest days go when they are older than the days you chose, or when all files together reach 1 GB. The part of an address after `?` and the secret of a shared link are not stored.
 

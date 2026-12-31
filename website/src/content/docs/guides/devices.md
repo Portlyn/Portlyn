@@ -15,6 +15,7 @@ A sign-in is still needed if
 
 - "Signed in by device" is off in the access settings of the service,
 - the service only accepts single sign-on, a PIN or a code by email,
+- it is an [SSH or VNC](/guides/ssh-and-vnc/) service, or a [lockdown](/guides/networks-and-rules/#lockdown) is on,
 - the person is an admin and admins need a second factor.
 
 A deactivated person or a removed device loses access at once. With several hubs that share a database, the other hubs refuse the person at once and close the tunnel within a minute.

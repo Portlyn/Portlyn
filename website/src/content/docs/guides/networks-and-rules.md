@@ -41,7 +41,7 @@ A service group holds who gets in and the rules. Services that take their access
 
 - Public services ask to sign in.
 - Shared links, [keys](/guides/apps-and-keys/), PINs, codes by email and rules that let visitors in without an account stop working. New links cannot be made, but links, keys and visits can still be ended.
-- A [device certificate](/guides/device-certificates/) no longer replaces the sign-in. Where it is needed, it is needed next to the sign-in.
+- A [device certificate](/guides/device-certificates/) no longer replaces the sign-in, and neither does a [device in the tunnel](/guides/devices/). Where it is needed, it is needed next to the sign-in.
 - Open [SSH and VNC](/guides/ssh-and-vnc/) sessions end. People with an account can connect again.
 - Raw ports close and open connections end. A join link of a [game server](/guides/game-servers/) only works when one of its ports stays open.
 

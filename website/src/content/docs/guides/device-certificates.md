@@ -28,7 +28,7 @@ Under **Access**, **Device certificates**, create one and give it a name. The pa
 
 The link works for one hour. Close the browser completely after the installation if it does not ask for the certificate.
 
-A certificate can belong to a person. Services that only let some groups in need that, and the app behind the service gets the email address of that person. The certificate stops working when the person is deactivated or deleted.
+A certificate can belong to a person. Services that only let some people or groups in need that, and the app behind the service gets the email address of that person. The certificate stops working when the person is deactivated or deleted.
 
 **Revoke** takes effect with the next request, on every hub that uses the same database.
 
