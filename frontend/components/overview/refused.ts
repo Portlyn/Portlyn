@@ -1,5 +1,5 @@
 import { parseDetails } from "@/components/audit/audit-events";
-import { requestResult } from "@/components/logs/request-result";
+import { resultOfDetails } from "@/components/logs/request-result";
 import type { AuditLog, Service } from "@/lib/types";
 
 const attempts: Record<string, string> = {
@@ -33,9 +33,8 @@ export function refusalsOf(logs: AuditLog[], services: Service[]): Refusal[] {
         return typeof value === "string" ? value : "";
       };
       const service = services.find((candidate) => item.resource_type === "service" && candidate.id === item.resource_id);
-      const reason =
-        attempts[item.action] ??
-        requestResult({ outcome: field("outcome"), reason: field("reason"), status: item.status_code ?? 0 }).replace(/^Refused,? (by )?/, "");
+      const result = resultOfDetails(details && typeof details === "object" ? details : {}, item.status_code);
+      const reason = attempts[item.action] ?? result.replace(/^Refused,? (by )?/, "");
       return {
         key: item.id,
         time: item.timestamp,

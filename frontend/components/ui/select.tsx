@@ -80,6 +80,7 @@ export function Select({
   );
 }
 
+/** With `onSearch` the options are what the server found, and `nameOf` labels chosen values that are not among them. */
 export function MultiSelect({
   label,
   hint,
@@ -87,15 +88,22 @@ export function MultiSelect({
   values,
   onChange,
   options,
-  placeholder
+  placeholder,
+  onSearch,
+  nameOf,
+  empty = "Nothing found"
 }: FieldProps & {
   label: string;
   values: string[];
   onChange: (values: string[]) => void;
   options: Option[];
   placeholder: string;
+  onSearch?: (text: string) => void;
+  nameOf?: (value: string) => string;
+  empty?: string;
 }) {
   const labels = new Map(options.map((option) => [option.value, option.label]));
+  const name = (value: string) => labels.get(value) ?? nameOf?.(value) ?? value;
   const box = useRef<HTMLDivElement>(null);
   return (
     <Field label={label} hint={hint} error={error}>
@@ -103,15 +111,17 @@ export function MultiSelect({
         <Combobox.Root
           multiple
           items={options.map((option) => option.value)}
-          itemToStringLabel={(value: string) => labels.get(value) ?? value}
+          itemToStringLabel={name}
           value={values}
           onValueChange={onChange}
+          onInputValueChange={onSearch}
+          filter={onSearch ? null : undefined}
         >
           <Combobox.Chips ref={box} className={styles.box}>
             {values.map((value) => (
-              <Combobox.Chip key={value} className={styles.chip} aria-label={labels.get(value) ?? value}>
-                {labels.get(value) ?? value}
-                <Combobox.ChipRemove aria-label={`Remove ${labels.get(value) ?? value}`}>
+              <Combobox.Chip key={value} className={styles.chip} aria-label={name(value)}>
+                {name(value)}
+                <Combobox.ChipRemove aria-label={`Remove ${name(value)}`}>
                   <IconX />
                 </Combobox.ChipRemove>
               </Combobox.Chip>
@@ -121,11 +131,11 @@ export function MultiSelect({
           <Combobox.Portal>
             <Combobox.Positioner className={styles.layer} anchor={box} sideOffset={4}>
               <Combobox.Popup className={styles.popup}>
-                <Combobox.Empty className={styles.none}>Nothing found</Combobox.Empty>
+                <Combobox.Empty className={styles.none}>{empty}</Combobox.Empty>
                 <Combobox.List>
                   {(value: string) => (
                     <Combobox.Item key={value} value={value} className={styles.option}>
-                      {labels.get(value) ?? value}
+                      {name(value)}
                       <Combobox.ItemIndicator>
                         <IconCheck />
                       </Combobox.ItemIndicator>
@@ -147,6 +157,7 @@ const SPLIT = /[\s,;]+/;
 export function TagsField({
   label,
   hint,
+  action,
   values,
   onChange,
   parse,
@@ -183,7 +194,7 @@ export function TagsField({
   };
 
   return (
-    <Field label={label} hint={hint} error={error}>
+    <Field label={label} hint={hint} error={error} action={action}>
       {({ id, describedBy, invalid }) => (
         <div className={styles.box} data-tags data-invalid={invalid}>
           {values.map((value) => (

@@ -8,21 +8,23 @@ import (
 )
 
 type networkSettingsResponse struct {
-	GeoIPDBPath           string `json:"geoip_db_path"`
-	GeoIPAvailable        bool   `json:"geoip_available"`
-	CrowdSecEnabled       bool   `json:"crowdsec_enabled"`
-	CrowdSecAPIURL        string `json:"crowdsec_api_url"`
-	CrowdSecKeyConfigured bool   `json:"crowdsec_api_key_configured"`
-	CrowdSecPollSeconds   int    `json:"crowdsec_poll_interval_secs"`
-	CrowdSecActive        bool   `json:"crowdsec_active"`
-	CrowdSecIPDecisions   int    `json:"crowdsec_ip_decisions"`
-	CrowdSecRangeRules    int    `json:"crowdsec_range_decisions"`
+	CountryDatabase       countryDatabaseResponse `json:"country_database"`
+	GeoIPDBPath           string                  `json:"geoip_db_path"`
+	GeoIPAvailable        bool                    `json:"geoip_available"`
+	CrowdSecEnabled       bool                    `json:"crowdsec_enabled"`
+	CrowdSecAPIURL        string                  `json:"crowdsec_api_url"`
+	CrowdSecKeyConfigured bool                    `json:"crowdsec_api_key_configured"`
+	CrowdSecPollSeconds   int                     `json:"crowdsec_poll_interval_secs"`
+	CrowdSecActive        bool                    `json:"crowdsec_active"`
+	CrowdSecIPDecisions   int                     `json:"crowdsec_ip_decisions"`
+	CrowdSecRangeRules    int                     `json:"crowdsec_range_decisions"`
 
 	CrowdSecLastSync *time.Time `json:"crowdsec_last_sync,omitempty"`
 	CrowdSecError    string     `json:"crowdsec_error,omitempty"`
 }
 
 type updateNetworkSettingsRequest struct {
+	CountryDatabase     *bool   `json:"country_database_enabled"`
 	GeoIPDBPath         *string `json:"geoip_db_path"`
 	CrowdSecEnabled     *bool   `json:"crowdsec_enabled"`
 	CrowdSecAPIURL      *string `json:"crowdsec_api_url"`
@@ -42,8 +44,9 @@ func (s *Server) networkSettingsPayload() (networkSettingsResponse, error) {
 		CrowdSecKeyConfigured: strings.TrimSpace(settings.CrowdSecAPIKeyEncrypted) != "",
 		CrowdSecPollSeconds:   settings.CrowdSecPollIntervalSecs,
 	}
-	if s.geoip != nil {
-		resp.GeoIPAvailable = s.geoip.Available()
+	resp.GeoIPAvailable = s.geoip.Available()
+	if resp.CountryDatabase, err = s.countryDatabasePayload(); err != nil {
+		return networkSettingsResponse{}, err
 	}
 	if s.crowdsec != nil {
 		resp.CrowdSecActive = s.crowdsec.Enabled()
@@ -86,7 +89,13 @@ func (s *Server) handleUpdateNetworkSettings(w stdhttp.ResponseWriter, r *stdhtt
 		return
 	}
 	if req.GeoIPDBPath != nil {
-		settings.GeoIPDBPath = strings.TrimSpace(*req.GeoIPDBPath)
+		// Setting a path alone used to turn the lookup on, and clearing it off.
+		if path := strings.TrimSpace(*req.GeoIPDBPath); path != settings.GeoIPDBPath {
+			settings.GeoIPDBPath, settings.CountryDatabaseEnabled = path, path != ""
+		}
+	}
+	if req.CountryDatabase != nil {
+		settings.CountryDatabaseEnabled = *req.CountryDatabase
 	}
 	if req.CrowdSecEnabled != nil {
 		settings.CrowdSecEnabled = *req.CrowdSecEnabled
@@ -120,11 +129,12 @@ func (s *Server) handleUpdateNetworkSettings(w stdhttp.ResponseWriter, r *stdhtt
 		s.internalError(w, err)
 		return
 	}
-	s.applyNetworkSecurity(reloaded.GeoIPDBPath, reloaded.CrowdSecEnabled, reloaded.CrowdSecAPIURL, reloaded.CrowdSecAPIKeyEncrypted, reloaded.CrowdSecPollIntervalSecs)
+	s.refreshCountryDatabase(r.Context())
+	s.applyNetworkSecurity(reloaded.CrowdSecEnabled, reloaded.CrowdSecAPIURL, reloaded.CrowdSecAPIKeyEncrypted, reloaded.CrowdSecPollIntervalSecs)
 
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "network_settings", nil, map[string]any{
-		"geoip_configured": strings.TrimSpace(reloaded.GeoIPDBPath) != "",
-		"crowdsec_enabled": reloaded.CrowdSecEnabled,
+		"country_database_enabled": reloaded.CountryDatabaseEnabled,
+		"crowdsec_enabled":         reloaded.CrowdSecEnabled,
 	})
 
 	resp, err := s.networkSettingsPayload()
@@ -135,12 +145,7 @@ func (s *Server) handleUpdateNetworkSettings(w stdhttp.ResponseWriter, r *stdhtt
 	writeJSON(w, stdhttp.StatusOK, resp)
 }
 
-func (s *Server) applyNetworkSecurity(geoipPath string, crowdsecEnabled bool, crowdsecURL, crowdsecKey string, pollSeconds int) {
-	if s.geoip != nil {
-		if err := s.geoip.Load(strings.TrimSpace(geoipPath)); err != nil {
-			s.logger.Warn("geoip reload failed", "path", geoipPath, "error", err)
-		}
-	}
+func (s *Server) applyNetworkSecurity(crowdsecEnabled bool, crowdsecURL, crowdsecKey string, pollSeconds int) {
 	if s.crowdsec != nil {
 		s.crowdsec.Disable()
 		if crowdsecEnabled && strings.TrimSpace(crowdsecURL) != "" && strings.TrimSpace(crowdsecKey) != "" {

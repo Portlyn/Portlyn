@@ -1,4 +1,5 @@
 import type { Tone } from "@/components/ui/status";
+import { countryName } from "@/lib/countries";
 import { formatDateTime } from "@/lib/format";
 import type { Service } from "@/lib/types";
 
@@ -30,6 +31,11 @@ const decisions: Record<string, string> = {
   deny_not_deployed: "The service is not live yet.",
   deny_blocklist: "The address is in the blocked networks.",
   deny_allowlist: "The address is not in the allowed networks.",
+  deny_reputation: "The address is reported by CrowdSec.",
+  deny_reputation_unavailable: "CrowdSec does not answer.",
+  deny_country: "The country of the address is not allowed.",
+  deny_operator: "The network operator of the address is blocked.",
+  deny_country_unavailable: "The country database is not loaded.",
   deny_access_rule: "An access rule denies the request.",
   deny_access_window: "The service is closed at this time.",
   deny_unauthenticated: "The service needs a login.",
@@ -42,6 +48,9 @@ const labels: Record<string, string> = {
   service_deployed: "Service",
   ip_blocklist: "Blocked networks",
   ip_allowlist: "Allowed networks",
+  reputation: "CrowdSec",
+  country: "Country",
+  operator: "Network operator",
   access_rules: "Access rules",
   access_window: "Access hours",
   access_mode: "Login",
@@ -70,6 +79,15 @@ function stepText({ name, status, message }: ExplainStep, asked: Asked) {
     case "ip_allowlist":
       if (!asked.address) return "Needs an address";
       return passed ? "The address is allowed" : "The address is not in the list";
+    case "country":
+    case "operator": {
+      if (message.startsWith("Enter ")) return "Needs an address";
+      if (message.startsWith("Local ")) return "Does not apply to local addresses";
+      if (message.startsWith("No country")) return "The country database is not loaded";
+      const value = /^(?:Country|Operator) (.+) is (?:not )?allowed\.$/.exec(message)?.[1] ?? "unknown";
+      if (value === "unknown") return passed ? "Not known, allowed" : "Not known, refused";
+      return `${name === "country" ? countryName(value) : value} is ${passed ? "allowed" : "not allowed"}`;
+    }
     case "access_rules":
       if (message.startsWith("Enter ")) return "Needs an address";
       return message.startsWith("No access rule") ? "No rule matches" : plain(message).replace(/\.$/, "");
@@ -100,23 +118,8 @@ function checksFrom(response: ExplainResponse, asked: Asked): Check[] {
   }));
 }
 
-/** Limits that the hub enforces but leaves out of its explanation. */
-function untested(service: Service): string[] {
-  const countries = service.allowed_countries.length + service.blocked_countries.length > 0;
-  const networks = (service.domain?.ip_allowlist.length ?? 0) + (service.domain?.ip_blocklist.length ?? 0) > 0;
-  return [
-    countries && "Countries",
-    networks && `Networks of ${service.domain?.name}`,
-    service.use_group_policy && "Rules of the service group"
-  ].filter((label): label is string => Boolean(label));
-}
-
 export function evaluate(service: Service, response: ExplainResponse, asked: Asked) {
-  const missing = untested(service);
-  const checks = [
-    ...checksFrom(response, asked),
-    ...missing.map((label): Check => ({ label, tone: "wait", text: "Not part of this test" }))
-  ];
+  const checks = checksFrom(response, asked);
   if (!service.enabled) {
     checks.unshift({ label: "Paused", tone: "bad", text: "No request is answered" });
     return { allowed: false, tone: "bad" as Tone, text: "The service is paused.", checks };
@@ -124,7 +127,5 @@ export function evaluate(service: Service, response: ExplainResponse, asked: Ask
   if (!response.allowed) {
     return { allowed: false, tone: "bad" as Tone, text: decisions[response.decision] ?? "The request is denied.", checks };
   }
-  return missing.length > 0
-    ? { allowed: true, tone: "warn" as Tone, text: "Unless one of the untested limits applies.", checks }
-    : { allowed: true, tone: "ok" as Tone, text: "The request reaches the service.", checks };
+  return { allowed: true, tone: "ok" as Tone, text: "The request reaches the service.", checks };
 }

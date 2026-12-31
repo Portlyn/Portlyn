@@ -1,3 +1,4 @@
+import { type Place, refusalText } from "@/lib/limits";
 import type { AccessLogEntry } from "@/lib/types";
 
 export const outcomeOptions = [
@@ -11,6 +12,7 @@ const reasons: Record<string, string> = {
   login_required: "Sent to sign in",
   authz: "Refused, no access to this service",
   restricted_policy: "Refused, the user is not in an allowed group",
+  /** Entries from 1.7 and older do not say which. */
   network_policy: "Refused, address or country not allowed",
   access_rule_deny: "Refused by an access rule",
   access_window: "Refused, outside the allowed hours",
@@ -31,8 +33,24 @@ function delivered(status: number) {
   return "Delivered";
 }
 
-export function requestResult(entry: Pick<AccessLogEntry, "outcome" | "reason" | "status">) {
+export function requestResult(entry: Pick<AccessLogEntry, "outcome" | "reason" | "status" | "country" | "asn" | "operator">) {
   if (entry.outcome === "degraded") return "Not sent, the service failed several times in a row";
   if (entry.outcome === "proxied") return delivered(entry.status);
+  const limit = refusalText(entry);
+  if (limit) return `Refused, ${limit}`;
   return reasons[entry.reason] ?? (entry.reason || entry.outcome).replaceAll("_", " ");
+}
+
+/** The same for the details of an audit entry. */
+export function resultOfDetails(details: Record<string, unknown>, status = 0) {
+  const text = (name: string) => (typeof details[name] === "string" ? details[name] : "");
+  return requestResult({ outcome: text("outcome"), reason: text("reason"), status, ...placeOfDetails(details) });
+}
+
+export function placeOfDetails({ country, asn, operator }: Record<string, unknown>): Place {
+  return {
+    country: typeof country === "string" ? country : undefined,
+    asn: typeof asn === "number" ? asn : undefined,
+    operator: typeof operator === "string" ? operator : undefined
+  };
 }

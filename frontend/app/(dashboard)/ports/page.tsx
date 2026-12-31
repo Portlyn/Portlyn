@@ -61,6 +61,7 @@ const columns: Column<PortForward>[] = [
     render: (item) => (
       <Status tone={states[item.status.state].tone} title={item.status.error}>
         {item.status.error || states[item.status.state].label}
+        {item.status.denied > 0 ? `, ${item.status.denied} refused` : ""}
       </Status>
     )
   }

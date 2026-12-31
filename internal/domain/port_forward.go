@@ -26,6 +26,7 @@ type PortForward struct {
 	IPBlocklist      JSONStringSlice `gorm:"type:text;not null" json:"ip_blocklist"`
 	AllowedCountries JSONStringSlice `gorm:"type:text;not null" json:"allowed_countries"`
 	BlockedCountries JSONStringSlice `gorm:"type:text;not null" json:"blocked_countries"`
+	BlockedASNs      JSONUintSlice   `gorm:"column:blocked_asns;type:text;not null;default:'[]'" json:"blocked_asns"`
 	Enabled          bool            `gorm:"not null" json:"enabled"`
 	CreatedAt        time.Time       `json:"created_at"`
 	UpdatedAt        time.Time       `json:"updated_at"`

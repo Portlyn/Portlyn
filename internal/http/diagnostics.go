@@ -3,11 +3,9 @@ package http
 import (
 	"encoding/json"
 	stdhttp "net/http"
-	"net/netip"
 	"strings"
 	"time"
 
-	"portlyn/internal/domain"
 	"portlyn/internal/store"
 )
 
@@ -98,25 +96,4 @@ func stringFromMap(m map[string]any, key string) string {
 		return v
 	}
 	return ""
-}
-
-func matchesCIDRList(addr netip.Addr, values domain.JSONStringSlice) bool {
-	for _, raw := range values {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" {
-			continue
-		}
-		if strings.Contains(trimmed, "/") {
-			if prefix, err := netip.ParsePrefix(trimmed); err == nil {
-				if prefix.Contains(addr) {
-					return true
-				}
-			}
-			continue
-		}
-		if other, err := netip.ParseAddr(trimmed); err == nil && other == addr {
-			return true
-		}
-	}
-	return false
 }

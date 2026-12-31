@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/limits"
 )
 
 type compiledAccessRule struct {
@@ -82,10 +83,10 @@ func compileAccessRulePath(raw string) ([]string, bool) {
 }
 
 func (r compiledAccessRule) matches(ip netip.Addr, path string) bool {
-	if len(r.Include) > 0 && !matchesAnyPrefix(ip, r.Include) {
+	if len(r.Include) > 0 && !limits.Contains(r.Include, ip) {
 		return false
 	}
-	if matchesAnyPrefix(ip, r.Exclude) {
+	if limits.Contains(r.Exclude, ip) {
 		return false
 	}
 	if r.AnyPath {

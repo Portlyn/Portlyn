@@ -71,6 +71,8 @@ type Server struct {
 	backups          *backup.Keeper
 	webauthn         *auth.WebAuthnService
 	geoip            *geoip.Lookup
+	countryDatabase  *geoip.Updater
+	countryUploads   *store.CountryDatabaseStore
 	crowdsec         *security.CrowdSec
 	crowdsecCtx      context.Context
 	webhookDispatch  *audit.WebhookDispatcher
@@ -83,10 +85,14 @@ type Server struct {
 	monitoring       *store.MonitorStore
 }
 
-func (s *Server) SetNetworkSecurity(ctx context.Context, lookup *geoip.Lookup, crowdsec *security.CrowdSec) {
+func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
 	s.crowdsecCtx = ctx
-	s.geoip = lookup
 	s.crowdsec = crowdsec
+}
+
+func (s *Server) SetCountryDatabase(lookup *geoip.Lookup, updater *geoip.Updater) {
+	s.geoip = lookup
+	s.countryDatabase = updater
 }
 
 func (s *Server) SetWebhookDispatcher(dispatcher *audit.WebhookDispatcher) {
@@ -153,6 +159,8 @@ func NewServer(
 		users:            userStore,
 		apiTokens:        store.NewAPITokenStore(db),
 		portForwards:     store.NewPortForwardStore(db),
+		countryUploads:   store.NewCountryDatabaseStore(db),
+		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
 		nodes:            nodeStore,
 		clients:          clientStore,
@@ -308,6 +316,12 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/settings/alerts/test", s.handleTestAlerts)
 				r.Get("/settings/network", s.handleGetNetworkSettings)
 				r.Patch("/settings/network", s.handleUpdateNetworkSettings)
+				r.Post("/settings/network/country-database/update", s.handleUpdateCountryDatabase)
+				r.Post("/settings/network/country-database/upload", s.handleUploadCountryDatabase)
+				r.Delete("/settings/network/country-database/upload", s.handleForgetCountryDatabaseUpload)
+				r.Get("/geo/lookup", s.handleGeoLookup)
+				r.Get("/geo/operators", s.handleGeoOperators)
+				r.Post("/geo/check", s.handleGeoCheck)
 				r.Get("/system/overview", s.handleSystemOverview)
 				r.Get("/system/update", s.handleUpdateStatus)
 				r.Get("/system/backups", s.handleListBackups)

@@ -53,7 +53,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Access methods per route: session, OIDC SSO, PIN, email code, magic link
 - User groups and service groups for reusable policy
 - Access windows with timezone aware weekday and time ranges
-- IP allow and block lists, GeoIP allow and block lists per service
+- IP allow and block lists, country allow and block lists and blocked network operators, per service and port. The country database loads and updates itself
 - CrowdSec LAPI integration with periodic decisions pull and usage metrics for `cscli metrics`
 
 ### Identity
@@ -95,7 +95,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 
 - Releases are built from GitHub Actions and signed with Cosign keyless via Sigstore
 - Self update verifies the SHA-256 checksum and the full Sigstore certificate chain through sigstore-go against an embedded TUF trust root before atomic swap
-- No telemetry and no analytics SDK. The hub checks GitHub for new releases every 12 hours and sends no instance data. Turn it off with `UPDATE_CHECK=false`
+- No telemetry and no analytics SDK. The hub checks GitHub for new releases every 12 hours and sends no instance data. Turn it off with `UPDATE_CHECK=false`. Once you turn on country lookup, it also downloads the country database from GitHub or DB-IP
 
 ## Installation
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { LogList } from "@/components/logs/log-list";
-import { requestColumns, requestDetail } from "@/components/logs/request-columns";
+import { columnsFor, requestDetail } from "@/components/logs/request-columns";
 import { entryKey } from "@/components/logs/request-search";
 import { LinkButton } from "@/components/ui/button";
 import { LoadingRows } from "@/components/ui/empty";
@@ -31,7 +31,7 @@ export function RecentRequests({ serviceID }: { serviceID: number }) {
           items={data.items}
           rowKey={entryKey}
           time={(entry) => entry.time}
-          columns={requestColumns}
+          columns={columnsFor(data.items)}
           selected={selected}
           onSelect={setSelected}
           detail={requestDetail}

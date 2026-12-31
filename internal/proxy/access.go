@@ -12,6 +12,7 @@ import (
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/limits"
 )
 
 func (m *Manager) authorizeRequest(w http.ResponseWriter, r *http.Request, route Route) (*domain.User, []uint, bool) {
@@ -159,99 +160,38 @@ func (m *Manager) redirectToRouteForbidden(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusFound)
 }
 
-func (m *Manager) enforceNetworkRules(w http.ResponseWriter, r *http.Request, route Route) bool {
+// enforceLimits refuses the visitor and returns the limit that did it.
+func (m *Manager) enforceLimits(w http.ResponseWriter, r *http.Request, route Route) limits.Reason {
 	clientIP, err := m.realClientIP(r)
 	if err != nil {
 		writeProxyError(w, http.StatusForbidden, "forbidden", "unable to determine client ip")
-		return false
+		return "client_address_unknown"
 	}
-
-	if matchesAnyPrefix(clientIP, route.BlockPrefixes) {
-		refuse(w, r, http.StatusForbidden, "forbidden", "client ip is blocked", notFromHere(route, clientIP.String()))
-		return false
-	}
-
-	if len(route.AllowPrefixes) > 0 && !matchesAnyPrefix(clientIP, route.AllowPrefixes) {
-		refuse(w, r, http.StatusForbidden, "forbidden", "client ip is not allowed", notFromHere(route, clientIP.String()))
-		return false
-	}
-
-	if m.reputation != nil && m.reputation.Enabled() {
-		if !m.reputation.Healthy() {
-			if m.crowdSecFailOpen {
-				if m.logger != nil {
-					m.logger.Warn("reputation decisions unavailable or stale; failing open per config",
-						"service_id", route.ServiceID, "host", route.Host)
-				}
-			} else {
-				if m.logger != nil {
-					m.logger.Warn("reputation decisions unavailable or stale; denying request (fail-closed)",
-						"service_id", route.ServiceID, "host", route.Host)
-				}
-				refuse(w, r, http.StatusServiceUnavailable, "reputation_unavailable", "reputation cannot be evaluated", notAvailable(route))
-				return false
-			}
+	reason := m.limits.Check(route.limits(), clientIP)
+	switch reason {
+	case "":
+		return ""
+	case limits.CrowdSecUnavailable:
+		refuse(w, r, http.StatusServiceUnavailable, "reputation_unavailable", "reputation cannot be evaluated", notAvailable(route))
+	case limits.NoDatabase:
+		refuse(w, r, http.StatusServiceUnavailable, "geoip_unavailable", "geo restriction cannot be evaluated", notAvailable(route))
+	default:
+		if reason == limits.CrowdSec && m.metrics != nil {
+			m.metrics.ObserveReputationBlock()
 		}
-		if blocked, reason := m.reputation.IsBlocked(net.IP(clientIP.AsSlice())); blocked {
-			if m.metrics != nil {
-				m.metrics.ObserveReputationBlock()
-			}
-			refuse(w, r, http.StatusForbidden, "forbidden", "reputation block: "+reason, notFromHere(route, clientIP.String()))
-			return false
-		}
+		refuse(w, r, http.StatusForbidden, "forbidden", "client address is refused: "+string(reason), notFromHere(route, clientIP.String()))
 	}
-
-	if len(route.AllowedCountries) > 0 || len(route.BlockedCountries) > 0 {
-		switch {
-		case m.countryLookup == nil || !m.countryLookup.Available():
-			if m.geoIPFailOpen {
-				if m.logger != nil {
-					m.logger.Warn("geoip rules configured but database not loaded; failing open per config",
-						"service_id", route.ServiceID, "host", route.Host)
-				}
-			} else {
-				if m.logger != nil {
-					m.logger.Warn("geoip rules configured but database not loaded; denying request (fail-closed)",
-						"service_id", route.ServiceID, "host", route.Host)
-				}
-				refuse(w, r, http.StatusServiceUnavailable, "geoip_unavailable", "geo restriction cannot be evaluated", notAvailable(route))
-				return false
-			}
-		default:
-			country := m.countryLookup.CountryISO(net.IP(clientIP.AsSlice()))
-			if country == "" && m.logger != nil {
-				m.logger.Warn("geoip could not resolve client country; check trusted proxy config",
-					"service_id", route.ServiceID, "client_ip", clientIP.String())
-			}
-			ok, reason := countryAllowedByRoute(country, route.AllowedCountries, route.BlockedCountries)
-			if !ok {
-				refuse(w, r, http.StatusForbidden, "forbidden", "geoip: "+reason, notFromHere(route, clientIP.String()))
-				return false
-			}
-		}
-	}
-
-	return true
+	return reason
 }
 
-func countryAllowedByRoute(country string, allowed, blocked []string) (bool, string) {
-	if country == "" {
-		return true, ""
+func (r Route) limits() limits.Rules {
+	return limits.Rules{
+		Allow:            r.AllowPrefixes,
+		Block:            r.BlockPrefixes,
+		AllowedCountries: r.AllowedCountries,
+		BlockedCountries: r.BlockedCountries,
+		BlockedASNs:      r.BlockedASNs,
 	}
-	for _, c := range blocked {
-		if strings.EqualFold(c, country) {
-			return false, "blocked_country"
-		}
-	}
-	if len(allowed) == 0 {
-		return true, ""
-	}
-	for _, c := range allowed {
-		if strings.EqualFold(c, country) {
-			return true, ""
-		}
-	}
-	return false, "country_not_allowed"
 }
 
 func (m *Manager) enforceAccessWindows(w http.ResponseWriter, r *http.Request, route Route) bool {
@@ -404,15 +344,6 @@ func ValidateService(service domain.Service) error {
 		return fmt.Errorf("access rules: %w", err)
 	}
 	return nil
-}
-
-func matchesAnyPrefix(ip netip.Addr, prefixes []netip.Prefix) bool {
-	for _, prefix := range prefixes {
-		if prefix.Contains(ip) {
-			return true
-		}
-	}
-	return false
 }
 
 func parseClientIP(remoteAddr string) (netip.Addr, error) {

@@ -97,4 +97,4 @@ Each arrow is a separate trust boundary:
 
 ## Telemetry
 
-Portlyn collects no telemetry and has no analytics SDK. The hub asks the public GitHub release API for new versions every 12 hours and sends no version, instance id or usage data. Turn it off with `UPDATE_CHECK=false`. All other outbound traffic comes from features you explicitly configure (ACME, webhooks, OIDC, DNS provider APIs, CrowdSec LAPI).
+Portlyn collects no telemetry and has no analytics SDK. The hub asks the public GitHub release API for new versions every 12 hours and sends no version, instance id or usage data. Turn it off with `UPDATE_CHECK=false`. Country lookup is off by default. Once an admin turns it on, the hub checks github.com and release-assets.githubusercontent.com once a day for a newer country database, and download.db-ip.com when GitHub has none. These requests carry no version, instance id or visitor address, lookups happen on the hub. All other outbound traffic comes from features you explicitly configure (ACME, webhooks, OIDC, DNS provider APIs, CrowdSec LAPI).

@@ -73,6 +73,11 @@ Portlyn blocks its own outbound requests from reaching private addresses, which 
 
 Both keep loopback and the cloud metadata address (`169.254.169.254`) blocked, and both cover the save-time validation and the actual connection, so a DNS rebind can't slip past. `doctor` warns while either is on.
 
+## When a lookup is not possible
+
+- `GEOIP_FAIL_OPEN` lets visitors pass services with [country or operator rules](/guides/countries/) while the country database is missing. Off by default, so they are refused.
+- `CROWDSEC_FAIL_OPEN` lets visitors pass while CrowdSec does not answer. On by default.
+
 ## Before you go live
 
 - `ALLOW_INSECURE_DEV_MODE=false`

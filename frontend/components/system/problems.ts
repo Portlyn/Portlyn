@@ -19,6 +19,23 @@ const settingsWarnings: Record<string, { title: string; area: string }> = {
   oidc_incomplete: { title: "Single sign-on is on, but not completely set up", area: "sso" }
 };
 
+/** Names of the first three and how many more there are. */
+function listed(names: string[]) {
+  const shown = names.slice(0, 3).join(", ");
+  return names.length > 3 ? `${shown} and ${names.length - 3} more` : shown;
+}
+
+function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["config"][number], now: number): Problem | null {
+  const base = { key: `config-${code}`, area: "Settings", href: "/settings?area=network" };
+  if (code === "country_database_missing") {
+    return { ...base, tone: "bad", title: `${listed(names ?? [])} cannot be opened from the internet`, text: "The country database is not loaded" };
+  }
+  if (code === "country_database_outdated") {
+    return { ...base, tone: "warn", title: "The country database is out of date", text: `Last update ${formatRelative(built_at, "", now)}` };
+  }
+  return null;
+}
+
 const clusterTitles: Record<string, string> = {
   tls_disabled: "HTTPS is turned off",
   acme_last_error: "The last certificate request failed",
@@ -108,6 +125,8 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
   const settings = warnings.config
     .filter((item) => item.code !== "admin_mfa_required")
     .map((item): Problem => {
+      const database = databaseProblem(item, now);
+      if (database) return database;
       const known = settingsWarnings[item.code];
       return {
         key: `config-${item.code}`,

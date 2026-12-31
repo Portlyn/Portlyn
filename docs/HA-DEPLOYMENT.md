@@ -26,6 +26,7 @@ proven in CI. A single hub is the safer default until that changes.
 
 - Keep auth and crypto secrets identical across all instances: `JWT_SIGNING_SECRET`, `SESSION_BRIDGE_SECRET`, `OIDC_STATE_SECRET`, `MFA_ENCRYPTION_SECRET`, `CSRF_SECRET`, `DATA_ENCRYPTION_SECRET`, and `AUDIT_HMAC_SECRET` (a differing `AUDIT_HMAC_SECRET` breaks audit hash-chain verification across instances).
 - Use the same app version across the cluster during rollout.
+- Each instance keeps its own country database next to its certificate directory. The switch in the settings and uploaded files apply to all instances within 30 seconds.
 - Configure health checks against `/readyz` and `/healthz`.
 - If Redis is unavailable, Portlyn falls back to local mode; this is not a supported HA steady state.
 

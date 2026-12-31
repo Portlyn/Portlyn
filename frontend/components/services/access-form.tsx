@@ -3,11 +3,13 @@
 import { useState } from "react";
 
 import { AccessLimits } from "@/components/access/access-limits";
+import { ownRefusal } from "@/components/access/own-access";
 import { WhoFields } from "@/components/access/who-fields";
 import { HoursFields } from "@/components/services/hours-fields";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Form, TextArea } from "@/components/ui/field";
 import { type AccessDraft, accessPayload, accessProblem, authPolicyOf, draftOf, effectiveSource, sourceOfGroup, sourceOfService, whoOf } from "@/lib/service-access";
+import { limitFields, limitsOf } from "@/lib/limits";
 import type { AccessWindow, Group, Service } from "@/lib/types";
 
 /** What to confirm when a change opens the service to people who could not get in before. */
@@ -40,12 +42,7 @@ export function AccessForm({
   onSubmit: (payload: Record<string, unknown>) => void;
 }) {
   const [draft, setDraft] = useState(() => draftOf(sourceOfService(service), service.use_group_policy));
-  const [limits, setLimits] = useState({
-    allowedIPs: service.ip_allowlist ?? [],
-    blockedIPs: service.ip_blocklist ?? [],
-    allowedCountries: service.allowed_countries ?? [],
-    blockedCountries: service.blocked_countries ?? []
-  });
+  const [limits, setLimits] = useState(() => limitsOf(service));
   const [windows, setWindows] = useState<AccessWindow[]>(service.access_windows ?? []);
   const [message, setMessage] = useState(service.access_message ?? "");
   const [checked, setChecked] = useState(false);
@@ -66,22 +63,19 @@ export function AccessForm({
       access_method: access.method,
       access_method_config: access.config,
       access_message: message.trim(),
-      ip_allowlist: limits.allowedIPs,
-      ip_blocklist: limits.blockedIPs,
-      allowed_countries: limits.allowedCountries,
-      blocked_countries: limits.blockedCountries,
+      ...limitFields(limits),
       access_windows: windows
     });
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (Object.keys(problems).length > 0) {
       setChecked(true);
       return;
     }
-    const widening = wideningOf(service, draft, limits.allowedIPs);
-    if (widening) {
-      setWarning(widening);
+    const found = wideningOf(service, draft, limits.allowedIPs) ?? (await ownRefusal(limitsOf(service), limits));
+    if (found) {
+      setWarning(found);
     } else {
       send();
     }
@@ -89,7 +83,7 @@ export function AccessForm({
 
   return (
     <>
-      <Form id={id} onSubmit={submit}>
+      <Form id={id} onSubmit={() => void submit()}>
         <WhoFields
           draft={draft}
           onChange={(next) => setDraft({ ...draft, ...next })}
@@ -98,7 +92,7 @@ export function AccessForm({
           pinExists={pinExists}
           inheritLabel={serviceGroup || service.use_group_policy ? `As set in ${serviceGroup?.name ?? "the service group"}` : undefined}
         />
-        <AccessLimits {...limits} onChange={(next) => setLimits({ ...limits, ...next })} />
+        <AccessLimits limits={limits} onChange={(next) => setLimits((current) => ({ ...current, ...next }))} />
         <HoursFields windows={windows} onChange={setWindows} />
         <TextArea label="Message on the sign-in page" placeholder="None" value={message} onChange={setMessage} />
       </Form>

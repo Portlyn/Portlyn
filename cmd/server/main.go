@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
 	apihttp "portlyn/internal/http"
+	"portlyn/internal/limits"
 	"portlyn/internal/observability"
 	"portlyn/internal/portforward"
 	"portlyn/internal/proxy"
@@ -341,15 +343,34 @@ func main() {
 	}
 
 	geoipLookup := geoip.NewLookup()
+	countryUploads := store.NewCountryDatabaseStore(db)
+	countryDatabase := geoip.NewUpdater(geoipLookup, geoip.Options{
+		Dir: filepath.Join(filepath.Dir(cfg.CertificateStorageDir), "geo"),
+		Config: func(ctx context.Context) (geoip.Config, error) {
+			settings, err := appSettingsStore.Get(ctx)
+			if err != nil || !settings.CountryDatabaseEnabled {
+				return geoip.Config{}, err
+			}
+			out := geoip.Config{Enabled: true, Path: strings.TrimSpace(settings.GeoIPDBPath), Uploads: map[geoip.Kind]string{}}
+			hashes, err := countryUploads.Hashes(ctx)
+			for kind, sum := range hashes {
+				out.Uploads[geoip.Kind(kind)] = sum
+			}
+			return out, err
+		},
+		Upload: func(ctx context.Context, kind geoip.Kind) ([]byte, error) {
+			return countryUploads.Load(ctx, string(kind))
+		},
+		Logger: logger,
+	})
+	// Before the first request, services with country rules are closed until then.
+	if err := countryDatabase.Refresh(context.Background()); err != nil {
+		logger.Warn("country database: reading the settings failed", "error", err)
+	}
 	crowdSecClient := security.NewCrowdSec()
 	crowdSecClient.SetLogger(logger)
 	crowdSecClient.SetVersion(cfg.AppVersion)
 	if currentSettings, err := appSettingsStore.Get(context.Background()); err == nil {
-		if path := strings.TrimSpace(currentSettings.GeoIPDBPath); path != "" {
-			if err := geoipLookup.Load(path); err != nil {
-				logger.Warn("geoip: load failed", "path", path, "error", err)
-			}
-		}
 		if currentSettings.CrowdSecEnabled {
 			interval := time.Duration(currentSettings.CrowdSecPollIntervalSecs) * time.Second
 			crowdSecClient.Configure(currentSettings.CrowdSecAPIURL, currentSettings.CrowdSecAPIKeyEncrypted, interval)
@@ -383,6 +404,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	visitorLimits := limits.Checker{
+		Places:           geoipLookup,
+		Reputation:       crowdSecClient,
+		GeoIPFailOpen:    cfg.GeoIPFailOpen,
+		CrowdSecFailOpen: cfg.CrowdSecFailOpen,
+		Logger:           logger,
+	}
 	proxyManager := proxy.NewManager(
 		routingStore,
 		configCache,
@@ -402,11 +430,8 @@ func main() {
 			EmbeddedAdminUI:             embeddedFrontendHandler(),
 			EmbeddedAdminUIScriptHashes: embeddedScriptHashes(),
 			TunnelDialer:                tunnelServer,
-			CountryLookup:               geoipLookup,
-			Reputation:                  crowdSecClient,
+			Limits:                      visitorLimits,
 			ServiceDeploymentStore:      serviceStore,
-			GeoIPFailOpen:               cfg.GeoIPFailOpen,
-			CrowdSecFailOpen:            cfg.CrowdSecFailOpen,
 			BlockPrivateUpstreams:       !cfg.AllowPrivateUpstreams,
 			ClientCertHeaderSecret:      cfg.SessionBridgeSecret,
 			AccessLog:                   accessLog,
@@ -475,7 +500,9 @@ func main() {
 
 	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	server.SetNetworkSecurity(rootCtx, geoipLookup, crowdSecClient)
+	server.SetNetworkSecurity(rootCtx, crowdSecClient)
+	server.SetCountryDatabase(geoipLookup, countryDatabase)
+	countryDatabase.Start(rootCtx)
 	server.SetWebhookDispatcher(webhookDispatcher)
 	if redisClient != nil {
 		server.SetNodeRateLimiter(rate.NewRedisLimiter(redisClient, "portlyn:node:ratelimit"))
@@ -489,14 +516,11 @@ func main() {
 	})
 	exposureScanner.SetForwarderReport(proxyManager.ForwarderReport)
 	portForwards := portforward.New(portforward.Options{
-		List:             store.NewPortForwardStore(db).List,
-		DialTunnel:       tunnelServer.DialContext,
-		DialLocal:        portforward.LocalDialer(!cfg.AllowPrivateUpstreams, apihttp.OwnTCPPorts(cfg)),
-		Countries:        geoipLookup,
-		Reputation:       crowdSecClient,
-		GeoIPFailOpen:    cfg.GeoIPFailOpen,
-		CrowdSecFailOpen: cfg.CrowdSecFailOpen,
-		Logger:           logger,
+		List:       store.NewPortForwardStore(db).List,
+		DialTunnel: tunnelServer.DialContext,
+		DialLocal:  portforward.LocalDialer(!cfg.AllowPrivateUpstreams, apihttp.OwnTCPPorts(cfg)),
+		Limits:     visitorLimits,
+		Logger:     logger,
 	})
 	server.SetPortForwards(portForwards)
 	portForwards.Start(rootCtx)

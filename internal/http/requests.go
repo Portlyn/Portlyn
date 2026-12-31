@@ -186,6 +186,7 @@ type createServiceRequest struct {
 	IPBlocklist        []string                  `json:"ip_blocklist"`
 	AllowedCountries   []string                  `json:"allowed_countries"`
 	BlockedCountries   []string                  `json:"blocked_countries"`
+	BlockedASNs        []uint                    `json:"blocked_asns" validate:"max=500"`
 	AccessWindows      []accessWindowRequest     `json:"access_windows"`
 	AccessRules        []accessRuleRequest       `json:"access_rules" validate:"max=100,dive"`
 	LoginHosts         []string                  `json:"login_hosts" validate:"max=100"`
@@ -217,6 +218,7 @@ type updateServiceRequest struct {
 	IPBlocklist        *[]string                  `json:"ip_blocklist"`
 	AllowedCountries   *[]string                  `json:"allowed_countries"`
 	BlockedCountries   *[]string                  `json:"blocked_countries"`
+	BlockedASNs        *[]uint                    `json:"blocked_asns" validate:"omitempty,max=500"`
 	AccessWindows      *[]accessWindowRequest     `json:"access_windows"`
 	AccessRules        *[]accessRuleRequest       `json:"access_rules" validate:"omitempty,max=100,dive"`
 	LoginHosts         *[]string                  `json:"login_hosts" validate:"omitempty,max=100"`

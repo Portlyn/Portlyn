@@ -22,6 +22,10 @@ describe("requestQueries", () => {
     expect(search("a.example/api")).toEqual([{ q: "a.example/api" }, { host: "a.example", q: "/api" }]);
   });
 
+  it("filters by country and operator", () => {
+    expect(search("/api", { countries: ["FR", "DE"], operators: [3320] })).toEqual([{ country: "FR,DE", asn: "3320", q: "/api" }]);
+  });
+
   it("keeps the values of the filter form", () => {
     expect(search("photos 10.0.0.1", { host: "a.example", ip: "::1", outcome: "denied", service: "4" })).toEqual([
       { host: "a.example", ip: "::1", outcome: "denied", service_id: "4", q: "photos 10.0.0.1" }

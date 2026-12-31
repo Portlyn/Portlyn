@@ -33,7 +33,7 @@ services:
 
 ## Who can connect
 
-There is no login on a raw port. You can limit access by IP address, CIDR and country, and CrowdSec decisions apply as well. Do not put databases or admin tools on a public port without an IP allowlist.
+There is no login on a raw port. You can limit access by IP address, CIDR, [country and network operator](/guides/countries/), and CrowdSec decisions apply as well. Do not put databases or admin tools on a public port without an IP allowlist.
 
 The hub refuses its own HTTP and API ports as a target.
 

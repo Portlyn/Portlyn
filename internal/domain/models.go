@@ -461,6 +461,7 @@ type Service struct {
 	IPBlocklist          JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"ip_blocklist"`
 	AllowedCountries     JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"allowed_countries"`
 	BlockedCountries     JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"blocked_countries"`
+	BlockedASNs          JSONUintSlice    `gorm:"column:blocked_asns;type:text;not null;default:'[]'" json:"blocked_asns"`
 	AccessWindows        AccessWindowList `gorm:"type:text;not null;default:'[]'" json:"access_windows"`
 	AccessRules          AccessRuleList   `gorm:"type:text;not null;default:'[]'" json:"access_rules"`
 	LoginHosts           JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"login_hosts"`
@@ -645,6 +646,7 @@ type AppSettings struct {
 	TunnelServerTunnelIP      string          `gorm:"size:64;not null;default:'10.42.0.1'" json:"tunnel_server_tunnel_ip"`
 	TunnelConfigPath          string          `gorm:"size:512" json:"tunnel_config_path"`
 	GeoIPDBPath               string          `gorm:"size:512" json:"geoip_db_path"`
+	CountryDatabaseEnabled    bool            `gorm:"not null;default:false" json:"country_database_enabled"`
 	CrowdSecEnabled           bool            `gorm:"not null;default:false" json:"crowdsec_enabled"`
 	CrowdSecAPIURL            string          `gorm:"size:512" json:"crowdsec_api_url"`
 	CrowdSecAPIKeyEncrypted   string          `gorm:"type:text" json:"-"`
