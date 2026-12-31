@@ -313,6 +313,35 @@ func TestSecondSource(t *testing.T) {
 	}
 }
 
+func TestSecondSourceTakesOverWhenTheFirstStandsStill(t *testing.T) {
+	h := newHub(t)
+	h.publish(Country, build(t, primaryCountries, clock, countries(nil)))
+	h.publish(ASN, build(t, primaryOperators, clock, operators(nil)))
+	h.step()
+	h.time = time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	if asked := h.step(); !slices.Contains(asked, "country-2027-03.gz") {
+		t.Fatalf("requested %v", asked)
+	}
+	h.wants(StateOutdated, SourcePrimary, "")
+	h.publishFallback(Country, "2027-03", gz(t, build(t, fallbackCountries, h.time, countries(table{"203.0.113.0/24": country("FR")}))))
+	h.time = h.time.Add(2 * day)
+	h.step()
+	h.wants(StateReady, SourceFallback, "")
+	if got := h.countryOf("203.0.113.1"); got != "FR" {
+		t.Fatalf("still the old file, got %q", got)
+	}
+
+	h.time = h.time.Add(8 * day)
+	h.step()
+	own := build(t, "GeoLite2-Country", h.time.Add(-30*day), countries(nil))
+	h.config.Uploads, h.uploads[Country] = map[Kind]string{Country: sumOf(own)}, gz(t, own)
+	h.step()
+	h.wants(StateReady, SourceUpload, "")
+	h.config.Uploads = nil
+	h.step()
+	h.wants(StateReady, SourceFallback, "")
+}
+
 func TestArchiveThatUnpacksToTooMuchIsRefused(t *testing.T) {
 	h := newHub(t)
 	h.publishFallback(Country, "2026-12", gz(t, make([]byte, maxFileBytes+1)))
