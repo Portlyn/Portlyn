@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 )
 
@@ -13,6 +14,18 @@ var ErrConflict = errors.New("resource conflict")
 var ErrAlreadyUsed = errors.New("resource already used")
 var ErrStale = errors.New("resource changed concurrently")
 var ErrInUse = errors.New("still in use")
+
+// conflict turns the refusal of a unique index into ErrConflict.
+func conflict(err error) error {
+	if err == nil {
+		return nil
+	}
+	var refused *pgconn.PgError
+	if (errors.As(err, &refused) && refused.Code == "23505") || strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		return ErrConflict
+	}
+	return err
+}
 
 // inUse names what still refers to a row, so it is not deleted.
 func inUse(tx *gorm.DB, model any, nameColumn, foreignKey string, id uint) error {
