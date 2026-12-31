@@ -10,6 +10,8 @@ it("recognizes apps by the names people give their services", () => {
   expect(appWithRules("Overseerr")).toBe("Seerr");
   expect(appWithRules("home-assistant")).toBe("Home Assistant");
   expect(appWithRules("Wiki", "wiki.example.com")).toBeNull();
+  expect(appWithRules("Wiki", "wiki.plexhome.example")).toBeNull();
+  expect(appWithRules("Overseerr", "plex-requests.example.com")).toBe("Seerr");
 });
 
 it("asks admins to sign in before it opens the rest", () => {
@@ -24,6 +26,12 @@ it("follows a service below a path", () => {
   expect(open.paths).toEqual(["/music/rest"]);
   expect(letsAppIn([open], "Navidrome", "/music")).toBe(true);
   expect(letsAppIn([open], "Navidrome")).toBe(false);
+});
+
+it("does not take a rule for the network at home for one that lets the app in", () => {
+  const home = { name: "Home", action: "allow", sources: ["192.168.0.0/16"], paths: [] } as const;
+  expect(letsAppIn([{ ...home, sources: [...home.sources], paths: [] }], "Immich")).toBe(false);
+  expect(letsAppIn([{ ...home, sources: [], paths: [] }], "Immich")).toBe(true);
 });
 
 it("only offers what the rule editor accepts and a template exists for", () => {

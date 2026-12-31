@@ -42,4 +42,4 @@ The button is there for Audiobookshelf, Home Assistant, Immich, Jellyfin, Navidr
 
 Rules only look at the path. Where an app uses one path for reading and for managing, such as `/Items/<id>` in Jellyfin, the permissions of the app decide.
 
-In Home Assistant, the settings and add-ons still ask for a sign-in when they are loaded directly.
+In Home Assistant, the settings and add-ons still ask for a sign-in when they are loaded directly. Files in the `www` folder of Home Assistant are public at `/local` once the app is let in, Home Assistant has no login for them.
