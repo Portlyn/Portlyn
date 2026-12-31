@@ -87,7 +87,7 @@ func TestSearchOperators(t *testing.T) {
 		"198.51.100.0/24": operator(3320, "Deutsche Telekom AG"),
 		"192.0.2.0/24":    operator(64500, "Telekom Srbija"),
 		"9.9.9.0/24":      operator(64501, "Vodatelekom"),
-		"9.9.0.0/20":      operator(64502, "Telekomunikasyon"),
+		"9.10.0.0/20":     operator(64502, "Telekomunikasyon"),
 		"9.8.0.0/20":      operator(64502, "Telekomunikasyon"),
 		"9.7.0.0/20":      operator(64502, "Telekomunikasyon"),
 	}))))

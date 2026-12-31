@@ -11,6 +11,8 @@ import (
 	"github.com/oschwald/maxminddb-golang/v2"
 )
 
+const maxOwnFileBytes = 512 << 20
+
 // ownFile remembers what was read last from the path in the settings.
 type ownFile struct {
 	path    string
@@ -107,6 +109,13 @@ func (u *Updater) loadOwnFile() *Problem {
 }
 
 func readOwnFile(path string) (*file, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxOwnFileBytes {
+		return nil, errors.New("not a file, or larger than 512 MB")
+	}
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
