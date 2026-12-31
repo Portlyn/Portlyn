@@ -48,7 +48,7 @@ type Client struct {
 
 func NewClient(opts ClientOptions) *Client {
 	if opts.MTU <= 0 {
-		opts.MTU = 1420
+		opts.MTU = DefaultMTU
 	}
 	if opts.Keepalive <= 0 {
 		opts.Keepalive = 25

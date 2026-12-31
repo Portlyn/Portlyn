@@ -409,7 +409,7 @@ func (m *Manager) writeServerConfigLocked(ctx context.Context, settings *domain.
 		PrivateKey: settings.TunnelServerPrivateKey,
 		Address:    settings.TunnelServerTunnelIP + cidrMask(settings.TunnelCIDR),
 		ListenPort: settings.TunnelListenPort,
-		MTU:        1420,
+		MTU:        DefaultMTU,
 		Peers:      peers,
 	}
 	rendered := RenderServerConfig(cfg)

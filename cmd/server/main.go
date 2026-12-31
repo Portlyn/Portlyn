@@ -328,7 +328,7 @@ func main() {
 	}
 
 	tunnelManager := tunnel.NewManager(nodeStore, clientStore, appSettingsStore)
-	tunnelServer := tunnel.NewServer(tunnel.ServerOptions{MTU: 1420})
+	tunnelServer := tunnel.NewServer(tunnel.ServerOptions{})
 	tunnelManager.AttachServer(tunnelServer)
 	if startSettings, err := appSettingsStore.Get(context.Background()); err == nil && startSettings.TunnelEnabled {
 		if _, ensureErr := tunnelManager.EnsureServerKey(context.Background()); ensureErr != nil {

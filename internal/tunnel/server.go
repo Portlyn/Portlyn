@@ -47,7 +47,7 @@ type ForwardRule struct {
 
 func NewServer(opts ServerOptions) *Server {
 	if opts.MTU <= 0 {
-		opts.MTU = 1420
+		opts.MTU = DefaultMTU
 	}
 	if opts.LogLevel == 0 {
 		opts.LogLevel = device.LogLevelError
