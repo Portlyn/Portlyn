@@ -40,6 +40,8 @@ test.describe("domains and routing", () => {
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByText("More", { exact: true }).last().click();
     await page.getByLabel("Allowed networks").fill("203.0.113.0/24");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0, { timeout: 15_000 });
 
