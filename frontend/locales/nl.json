@@ -38,7 +38,7 @@
   "app.on": "Aan",
   "app.qr": "QR-code voor de authenticator-app",
   "app.scan": "Scan dit met je authenticator-app of voer de sleutel in, en typ daarna de getoonde code.",
-  "app.setUp": "Authenticator-app instellen",
+  "app.setUp": "App instellen",
   "app.startFailed": "Het instellen kon niet worden gestart.",
   "app.status": "Status",
   "app.title": "Authenticator-app",

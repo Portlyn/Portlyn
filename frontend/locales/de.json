@@ -38,7 +38,7 @@
   "app.on": "An",
   "app.qr": "QR-Code für die Authenticator-App",
   "app.scan": "Scanne den Code mit deiner Authenticator-App oder gib den Schlüssel ein. Tippe dann den angezeigten Code ab.",
-  "app.setUp": "Authenticator-App einrichten",
+  "app.setUp": "App einrichten",
   "app.startFailed": "Die Einrichtung konnte nicht gestartet werden.",
   "app.status": "Status",
   "app.title": "Authenticator-App",
