@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,5 +118,27 @@ func TestWebhooksTryAgainWhenTheOtherSideIsDown(t *testing.T) {
 	dispatcher.fire(domain.AuditWebhook{ID: 1, URL: server.URL, Format: "discord"}, payload)
 	if len(bodies) != 1 || !strings.Contains(bodies[0], `"content":"Jellyfin does not answer."`) {
 		t.Fatalf("%q", bodies)
+	}
+}
+
+func TestAFloodOfEventsDoesNotPileUp(t *testing.T) {
+	var sent atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		sent.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	dispatcher := NewWebhookDispatcher(&stubWebhookStore{}, true)
+	dispatcher.client, dispatcher.pauses, dispatcher.waiting = server.Client(), []time.Duration{300 * time.Millisecond}, make(chan struct{}, 2)
+	var all sync.WaitGroup
+	for range 20 {
+		all.Go(func() { dispatcher.fire(domain.AuditWebhook{ID: 1, URL: server.URL}, webhookPayload{Event: "login_failed"}) })
+	}
+	all.Wait()
+	if got := sent.Load(); got < 20 || got > 30 {
+		t.Fatalf("%d deliveries, want 20 and a few more tries", got)
+	}
+	if len(dispatcher.waiting) != 0 {
+		t.Fatal("a place was not given back")
 	}
 }
