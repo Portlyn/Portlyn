@@ -87,6 +87,9 @@ func TestSearchOperators(t *testing.T) {
 		"198.51.100.0/24": operator(3320, "Deutsche Telekom AG"),
 		"192.0.2.0/24":    operator(64500, "Telekom Srbija"),
 		"9.9.9.0/24":      operator(64501, "Vodatelekom"),
+		"9.9.0.0/20":      operator(64502, "Telekomunikasyon"),
+		"9.8.0.0/20":      operator(64502, "Telekomunikasyon"),
+		"9.7.0.0/20":      operator(64502, "Telekomunikasyon"),
 	}))))
 	numbers := func(items []Operator) []uint32 {
 		out := []uint32{}
@@ -96,14 +99,14 @@ func TestSearchOperators(t *testing.T) {
 		return out
 	}
 	for query, want := range map[string][]uint32{
-		"telekom":  {3320, 64500, 64501},
+		"telekom":  {3320, 64500, 64502, 64501},
 		"AS3320":   {3320},
 		" 15169 ":  {15169},
 		"nothing":  {},
 		"":         {},
 		"DEUTSCHE": {3320},
 	} {
-		got := numbers(lookup.SearchOperators(query, 5))
+		got := numbers(lookup.SearchOperators(query, 9))
 		if len(got) != len(want) {
 			t.Errorf("%q: got %v, want %v", query, got, want)
 			continue

@@ -76,8 +76,9 @@ func ParseASN(value string) (uint32, bool) {
 	return uint32(number), err == nil && number > 0
 }
 
-// SearchOperators finds operators by number or by a part of the name. Names
-// with a word that starts like the query come first, then large operators.
+// SearchOperators finds operators by number or by a part of the name. Whole
+// words come first, then the start of a word, and large operators before small
+// ones.
 func (l *Lookup) SearchOperators(query string, limit int) []Operator {
 	out := []Operator{}
 	current := l.get(ASN)
@@ -87,22 +88,23 @@ func (l *Lookup) SearchOperators(query string, limit int) []Operator {
 	}
 	items := current.names.load(current.reader)
 	number, isNumber := ParseASN(query)
-	var inside []Operator
+	var starts, inside []Operator
 	for _, item := range items {
 		if isNumber && item.ASN == number {
 			out = slices.Insert(out, 0, item.Operator)
 			continue
 		}
-		at := strings.Index(item.folded, query)
+		name := " " + item.folded + " "
 		switch {
-		case at < 0:
-		case at == 0 || strings.Contains(item.folded, " "+query):
+		case strings.Contains(name, " "+query+" "):
 			out = append(out, item.Operator)
-		default:
+		case strings.Contains(name, " "+query):
+			starts = append(starts, item.Operator)
+		case strings.Contains(name, query):
 			inside = append(inside, item.Operator)
 		}
 	}
-	out = append(out, inside...)
+	out = slices.Concat(out, starts, inside)
 	return out[:min(limit, len(out))]
 }
 
