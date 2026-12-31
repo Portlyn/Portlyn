@@ -116,6 +116,7 @@ func (s *JoinStore) Delete(ctx context.Context, id uint) error {
 
 // Join adds a guest or moves a known one to a new address. The key hash names
 // the browser. Whoever was removed stays out with that browser and address.
+// The address may be missing when the hub cannot see it.
 func (s *JoinStore) Join(ctx context.Context, link uint, keyHash, name string, addr netip.Addr) (*domain.JoinGuest, error) {
 	var guest domain.JoinGuest
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -141,7 +142,9 @@ func (s *JoinStore) Join(ctx context.Context, link uint, keyHash, name string, a
 		if name != "" {
 			guest.Name = name
 		}
-		guest.SetAddress(addr)
+		if addr.IsValid() {
+			guest.SetAddress(addr)
+		}
 		guest.SeenAt = time.Now().UTC()
 		return tx.Omit("JoinLink").Save(&guest).Error
 	})
@@ -149,6 +152,21 @@ func (s *JoinStore) Join(ctx context.Context, link uint, keyHash, name string, a
 		return nil, err
 	}
 	return &guest, nil
+}
+
+// AddAddress gives a guest of an active link a second address.
+func (s *JoinStore) AddAddress(ctx context.Context, link, guest uint, addr netip.Addr) error {
+	item, err := s.GetByID(ctx, link)
+	if err != nil {
+		return err
+	}
+	for _, known := range item.Guests {
+		if known.ID == guest && item.Active(time.Now()) {
+			_, err := s.Join(ctx, link, known.KeyHash, "", addr)
+			return err
+		}
+	}
+	return ErrNotFound
 }
 
 func (s *JoinStore) SetGuestRemoved(ctx context.Context, link, guest uint, removed bool) error {

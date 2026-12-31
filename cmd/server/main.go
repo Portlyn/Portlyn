@@ -517,6 +517,8 @@ func main() {
 	exposureScanner.SetForwarderReport(proxyManager.ForwarderReport)
 	portForwards := portforward.New(portforward.Options{
 		List:       store.NewPortForwardStore(db).List,
+		Grants:     store.NewJoinStore(db).Grants,
+		Gateway:    portforward.ContainerGateway(),
 		DialTunnel: tunnelServer.DialContext,
 		DialLocal:  portforward.LocalDialer(!cfg.AllowPrivateUpstreams, apihttp.OwnTCPPorts(cfg)),
 		Limits:     visitorLimits,

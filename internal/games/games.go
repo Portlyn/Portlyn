@@ -72,6 +72,13 @@ func Find(id string) (Game, bool) {
 
 func (g Game) FirstPort() int { return g.Ports[0].First }
 
+// Beside is true for ports players never type, such as those for the server
+// browser or files.
+func (g Game) Beside(protocol string, first, count int) bool {
+	ports, ok := g.portsLike(protocol, first, count)
+	return ok && ports != g.Ports[0]
+}
+
 func (p Ports) contains(port int) bool { return port >= p.First && port < p.First+p.Count }
 
 func overlap(a, b string) bool { return a == b || a == "tcp+udp" || b == "tcp+udp" }

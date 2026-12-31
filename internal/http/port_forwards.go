@@ -20,14 +20,15 @@ import (
 )
 
 type createPortForwardRequest struct {
-	Name             string   `json:"name" validate:"required,min=2,max=255"`
-	Protocol         string   `json:"protocol" validate:"required,oneof=tcp udp tcp+udp"`
-	ListenPort       int      `json:"listen_port" validate:"required,min=1,max=65535"`
-	PortCount        *int     `json:"port_count" validate:"omitempty,min=1,max=100"`
-	TargetHost       string   `json:"target_host" validate:"required,max=255"`
-	TargetPort       *int     `json:"target_port" validate:"omitempty,min=1,max=65535"`
-	NodeID           *uint    `json:"node_id" validate:"omitempty,gt=0"`
-	ProxyProtocol    bool     `json:"proxy_protocol"`
+	Name          string `json:"name" validate:"required,min=2,max=255"`
+	Protocol      string `json:"protocol" validate:"required,oneof=tcp udp tcp+udp"`
+	ListenPort    int    `json:"listen_port" validate:"required,min=1,max=65535"`
+	PortCount     *int   `json:"port_count" validate:"omitempty,min=1,max=100"`
+	TargetHost    string `json:"target_host" validate:"required,max=255"`
+	TargetPort    *int   `json:"target_port" validate:"omitempty,min=1,max=65535"`
+	NodeID        *uint  `json:"node_id" validate:"omitempty,gt=0"`
+	ProxyProtocol bool   `json:"proxy_protocol"`
+	gameServerFields
 	IPAllowlist      []string `json:"ip_allowlist" validate:"max=500"`
 	IPBlocklist      []string `json:"ip_blocklist" validate:"max=500"`
 	AllowedCountries []string `json:"allowed_countries" validate:"max=300"`
@@ -37,15 +38,16 @@ type createPortForwardRequest struct {
 }
 
 type updatePortForwardRequest struct {
-	Name             *string   `json:"name" validate:"omitempty,min=2,max=255"`
-	Protocol         *string   `json:"protocol" validate:"omitempty,oneof=tcp udp tcp+udp"`
-	ListenPort       *int      `json:"listen_port" validate:"omitempty,min=1,max=65535"`
-	PortCount        *int      `json:"port_count" validate:"omitempty,min=1,max=100"`
-	TargetHost       *string   `json:"target_host" validate:"omitempty,min=1,max=255"`
-	TargetPort       *int      `json:"target_port" validate:"omitempty,min=1,max=65535"`
-	NodeID           *uint     `json:"node_id" validate:"omitempty,gt=0"`
-	ClearNodeID      bool      `json:"clear_node_id"`
-	ProxyProtocol    *bool     `json:"proxy_protocol"`
+	Name          *string `json:"name" validate:"omitempty,min=2,max=255"`
+	Protocol      *string `json:"protocol" validate:"omitempty,oneof=tcp udp tcp+udp"`
+	ListenPort    *int    `json:"listen_port" validate:"omitempty,min=1,max=65535"`
+	PortCount     *int    `json:"port_count" validate:"omitempty,min=1,max=100"`
+	TargetHost    *string `json:"target_host" validate:"omitempty,min=1,max=255"`
+	TargetPort    *int    `json:"target_port" validate:"omitempty,min=1,max=65535"`
+	NodeID        *uint   `json:"node_id" validate:"omitempty,gt=0"`
+	ClearNodeID   bool    `json:"clear_node_id"`
+	ProxyProtocol *bool   `json:"proxy_protocol"`
+	gameServerFields
 	IPAllowlist      *[]string `json:"ip_allowlist" validate:"omitempty,max=500"`
 	IPBlocklist      *[]string `json:"ip_blocklist" validate:"omitempty,max=500"`
 	AllowedCountries *[]string `json:"allowed_countries" validate:"omitempty,max=300"`
@@ -58,6 +60,7 @@ type portForwardResponse struct {
 	domain.PortForward
 	NodeName string             `json:"node_name,omitempty"`
 	Status   portforward.Status `json:"status"`
+	gameView
 }
 
 type nodePoll struct {
@@ -92,6 +95,7 @@ func (p *nodePolls) get(id uint) (nodePoll, bool) {
 
 func (s *Server) SetPortForwards(manager *portforward.Manager) {
 	s.portForwarder = manager
+	manager.OnTicket(s.takeJoinTicket)
 }
 
 func OwnTCPPorts(cfg config.Config) map[int]struct{} {
@@ -118,6 +122,7 @@ func (s *Server) handleListPortForwards(w stdhttp.ResponseWriter, r *stdhttp.Req
 	for _, item := range items {
 		out = append(out, s.portForwardResponse(item))
 	}
+	s.addGameViews(r, out)
 	writeJSON(w, stdhttp.StatusOK, out)
 }
 
@@ -126,12 +131,7 @@ func (s *Server) handleGetPortForward(w stdhttp.ResponseWriter, r *stdhttp.Reque
 	if !ok {
 		return
 	}
-	item, err := s.portForwards.GetByID(r.Context(), id)
-	if err != nil {
-		s.handleStoreError(w, err)
-		return
-	}
-	writeJSON(w, stdhttp.StatusOK, s.portForwardResponse(*item))
+	s.writePortForward(w, r, stdhttp.StatusOK, id)
 }
 
 func (s *Server) handleCreatePortForward(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -155,6 +155,7 @@ func (s *Server) handleCreatePortForward(w stdhttp.ResponseWriter, r *stdhttp.Re
 		BlockedASNs:      normalizeASNs(req.BlockedASNs),
 		Enabled:          req.Enabled == nil || *req.Enabled,
 	}
+	req.applyTo(&item)
 	if req.PortCount != nil {
 		item.PortCount = *req.PortCount
 	}
@@ -200,6 +201,7 @@ func (s *Server) handleUpdatePortForward(w stdhttp.ResponseWriter, r *stdhttp.Re
 }
 
 func applyPortForwardUpdate(item *domain.PortForward, req updatePortForwardRequest) {
+	req.applyTo(item)
 	if req.Name != nil {
 		item.Name = strings.TrimSpace(*req.Name)
 	}
@@ -279,11 +281,18 @@ func (s *Server) portForwardChanged(r *stdhttp.Request, action string, item doma
 		"allowed_countries": item.AllowedCountries,
 		"blocked_countries": item.BlockedCountries,
 		"blocked_asns":      item.BlockedASNs,
+		"game":              item.Game,
+		"hostname":          item.Hostname,
+		"join_required":     item.JoinRequired,
 	})
+	s.syncPorts(r.Context())
+}
+
+func (s *Server) syncPorts(ctx context.Context) {
 	if s.portForwarder == nil {
 		return
 	}
-	if err := s.portForwarder.Sync(context.WithoutCancel(r.Context())); err != nil {
+	if err := s.portForwarder.Sync(context.WithoutCancel(ctx)); err != nil {
 		s.logger.Warn("port forwards: sync failed", "error", err)
 	}
 }
@@ -294,7 +303,9 @@ func (s *Server) writePortForward(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 		s.handleStoreError(w, err)
 		return
 	}
-	writeJSON(w, status, s.portForwardResponse(*item))
+	out := []portForwardResponse{s.portForwardResponse(*item)}
+	s.addGameViews(r, out)
+	writeJSON(w, status, out[0])
 }
 
 func (s *Server) portForwardResponse(item domain.PortForward) portForwardResponse {
@@ -378,6 +389,9 @@ func validatePortForward(item domain.PortForward, own map[int]struct{}) error {
 	}
 	if item.ProxyProtocol && item.Protocol == domain.PortProtocolUDP {
 		return errors.New("proxy_protocol needs tcp")
+	}
+	if err := validateGameServer(item); err != nil {
+		return err
 	}
 	if err := validateForwardHost(item.TargetHost); err != nil {
 		return err

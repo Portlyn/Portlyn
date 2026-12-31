@@ -90,6 +90,26 @@ func TestQueryOffsetsFollowMovedPorts(t *testing.T) {
 	}
 }
 
+func TestBeside(t *testing.T) {
+	for _, tc := range []struct {
+		game, protocol string
+		first, count   int
+		want           bool
+	}{
+		{"valheim", "udp", 3000, 2, false},
+		{"teamspeak", "udp", 9988, 1, false},
+		{"teamspeak", "tcp", 30034, 1, true},
+		{"ark-evolved", "udp", 27015, 1, true},
+		{"dont-starve-together", "udp", 10998, 1, true},
+		{"dont-starve-together", "udp", 11000, 1, false},
+	} {
+		game, _ := games.Find(tc.game)
+		if got := game.Beside(tc.protocol, tc.first, tc.count); got != tc.want {
+			t.Errorf("%s %s %d+%d: got %v", tc.game, tc.protocol, tc.first, tc.count, got)
+		}
+	}
+}
+
 func ask(t *testing.T, id string, port int) (games.Info, error) {
 	t.Helper()
 	game, _ := games.Find(id)

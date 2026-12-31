@@ -66,6 +66,19 @@ func TestJoinLinks(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 
+	anna, err := joins.Join(ctx, link.ID, "anna", "Anna", netip.Addr{})
+	if err != nil || len(anna.Networks()) != 0 {
+		t.Fatalf("guest without an address: %+v, %v", anna, err)
+	}
+	if err := joins.AddAddress(ctx, link.ID+1, anna.ID, netip.MustParseAddr("203.0.113.1")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("address for a guest of another link: %v", err)
+	}
+	if err := joins.AddAddress(ctx, link.ID, anna.ID, netip.MustParseAddr("203.0.113.1")); err != nil || len(grants(t, joins)) != 6 {
+		t.Fatalf("second address: %v, %v", err, grants(t, joins))
+	}
+	if err := joins.SetGuestRemoved(ctx, link.ID, anna.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := joins.SetGuestRemoved(ctx, link.ID+1, tom.ID, true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("guest of another link: %v", err)
 	}
