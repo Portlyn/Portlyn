@@ -19,7 +19,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"portlyn/internal/accesslog"
 	"portlyn/internal/acme"
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
@@ -392,13 +391,7 @@ func main() {
 		}
 	}
 
-	accessLog, err := accesslog.New(accesslog.Options{
-		Capacity:     cfg.AccessLogBuffer,
-		FilePath:     cfg.AccessLogPath,
-		MaxFileBytes: int64(cfg.AccessLogMaxSizeMB) << 20,
-		MaxFiles:     cfg.AccessLogMaxFiles,
-		Logger:       logger,
-	})
+	accessLog, trafficCounter, err := openRequestLog(cfg, db, appSettingsStore, logger)
 	if err != nil {
 		logger.Error("failed to open access log", "error", err)
 		os.Exit(1)
@@ -524,6 +517,7 @@ func main() {
 	})
 	server.SetPortForwards(portForwards)
 	portForwards.Start(rootCtx)
+	trafficCounter.Start(rootCtx, portForwards.Totals)
 	proxyManager.Start(rootCtx)
 	updateChecker := updatecheck.New(updatecheck.Options{
 		Repo:           updateRepo,
@@ -658,7 +652,7 @@ func main() {
 	defer cancel()
 	acmeManager.StopWorker()
 	auditSink.Close()
-	accessLog.Close()
+	saveTraffic(trafficCounter, logger)
 	if redisClient != nil {
 		_ = redisClient.Close()
 	}
@@ -677,6 +671,8 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	accessLog.Close()
+	saveTraffic(trafficCounter, logger)
 }
 
 func portFromAddr(addr string) string {

@@ -83,6 +83,7 @@ type Server struct {
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
 	monitoring       *store.MonitorStore
+	traffic          *store.TrafficStore
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -159,6 +160,7 @@ func NewServer(
 		users:            userStore,
 		apiTokens:        store.NewAPITokenStore(db),
 		portForwards:     store.NewPortForwardStore(db),
+		traffic:          store.NewTrafficStore(db),
 		countryUploads:   store.NewCountryDatabaseStore(db),
 		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
@@ -306,6 +308,13 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/services/{id}/uptime", s.handleServiceUptime)
 				r.Post("/services/{id}/explain", s.handleExplainServiceAccess)
 				r.Get("/access-logs", s.handleListAccessLogs)
+				r.Get("/access-logs/export", s.handleExportAccessLogs)
+				r.Get("/traffic", s.handleTraffic)
+				r.Get("/traffic/refused", s.handleTrafficRefused)
+				r.Post("/blocked-addresses", s.handleBlockAddress)
+				r.Delete("/blocked-addresses", s.handleUnblockAddress)
+				r.Get("/settings/request-log", s.handleGetRequestLogSettings)
+				r.Patch("/settings/request-log", s.handleUpdateRequestLogSettings)
 				r.Get("/audit-logs", s.handleListAuditLogs)
 				r.Get("/audit-logs/verify", s.handleVerifyAuditChain)
 				r.Get("/settings/auth", s.handleGetAuthSettings)

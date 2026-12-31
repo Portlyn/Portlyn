@@ -30,6 +30,49 @@ components:
       in: cookie
       name: portlyn_session
   schemas:
+    RequestLogSettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        days: { type: integer, minimum: 1, maximum: 365 }
+        addresses: { type: string, enum: [full, short, none] }
+        traffic_limit_gb: { type: integer, minimum: 0, description: "0 for no limit" }
+        stored_bytes: { type: integer, readOnly: true }
+        stored_since: { type: string, format: date-time, readOnly: true }
+    TrafficTarget:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string, description: "Name of the service or port, or a country code" }
+        requests: { type: integer, description: Connections for ports }
+        errors: { type: integer }
+        refused: { type: integer }
+        bytes: { type: integer }
+    Traffic:
+      type: object
+      properties:
+        since: { type: string, format: date-time }
+        hours:
+          type: array
+          items:
+            type: object
+            properties:
+              hour: { type: integer, description: Hours since 1970-01-01 UTC }
+              requests: { type: integer }
+              errors: { type: integer }
+              refused: { type: integer }
+              bytes_in: { type: integer }
+              bytes_out: { type: integer }
+        daily_visitors: { type: integer, description: "Estimate, the average of the complete days" }
+        services: { type: array, items: { $ref: "#/components/schemas/TrafficTarget" } }
+        ports: { type: array, items: { $ref: "#/components/schemas/TrafficTarget" } }
+        countries: { type: array, items: { $ref: "#/components/schemas/TrafficTarget" } }
+        month:
+          type: object
+          properties:
+            since: { type: string, format: date-time }
+            bytes: { type: integer }
+            limit_gb: { type: integer }
     Error:
       type: object
       properties:
@@ -1151,20 +1194,101 @@ paths:
 
   /access-logs:
     get:
-      summary: Recent proxied requests, newest first (admin only)
+      summary: Proxied requests, newest first (admin only)
       parameters:
         - { in: query, name: host, schema: { type: string } }
         - { in: query, name: service_id, schema: { type: integer } }
+        - { in: query, name: user_id, schema: { type: integer } }
+        - { in: query, name: method, schema: { type: string } }
         - { in: query, name: status, schema: { type: string }, description: "Exact code or a class like 4xx" }
         - { in: query, name: ip, schema: { type: string }, description: Client IP prefix }
-        - { in: query, name: q, schema: { type: string }, description: Matches path, user agent or user email }
-        - { in: query, name: outcome, schema: { type: string } }
+        - { in: query, name: q, schema: { type: string }, description: "Words that all appear in the address, browser, user email, service name or request ID" }
+        - { in: query, name: outcome, schema: { type: string }, description: "proxied, refused, sign_in, not_found or degraded. denied stands for refused and sign_in together" }
         - { in: query, name: country, schema: { type: string }, description: "Country codes, separated by commas" }
         - { in: query, name: asn, schema: { type: string }, description: "Network operators, like 3320 or AS3320, separated by commas" }
+        - { in: query, name: since, schema: { type: string, format: date-time } }
         - { in: query, name: before, schema: { type: string, format: date-time } }
+        - { in: query, name: cursor, schema: { type: string }, description: "Continues with older requests, takes next of the last answer" }
+        - { in: query, name: after, schema: { type: string }, description: "Only later requests, takes newest of the last answer" }
+        - { in: query, name: wait, schema: { type: integer, maximum: 20 }, description: "With after, seconds to wait for a request" }
         - { in: query, name: limit, schema: { type: integer, default: 200, maximum: 1000 } }
       responses:
+        "200":
+          description: "Requests. A long search stops after a while, then next is set and reached says how far it got"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+                  enabled: { type: boolean }
+                  next: { type: string }
+                  newest: { type: string }
+                  reached: { type: string, format: date-time }
+
+  /access-logs/export:
+    get:
+      summary: The newest 200000 requests that match as CSV, takes the filters of /access-logs (admin only)
+      responses:
+        "200": { description: File, content: { text/csv: { schema: { type: string } } } }
+
+  /traffic:
+    get:
+      summary: Requests, visitors and bytes per hour (admin only)
+      parameters:
+        - { in: query, name: since, schema: { type: string, format: date-time }, description: "At most 62 days ago, by default the last 24 hours" }
+        - { in: query, name: service_id, schema: { type: integer }, description: "Only this service, without the lists" }
+      responses:
+        "200":
+          description: Numbers per hour, the busiest services, ports and countries, and the volume of this month
+          content: { application/json: { schema: { $ref: "#/components/schemas/Traffic" } } }
+
+  /traffic/refused:
+    get:
+      summary: Addresses that were refused most often, as far back as the request log goes (admin only)
+      parameters:
+        - { in: query, name: since, schema: { type: string, format: date-time } }
+      responses:
         "200": { description: List }
+
+  /blocked-addresses:
+    post:
+      summary: Add an address to the blocked networks of every domain and port (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address]
+              properties:
+                address: { type: string, description: "An IP address, or a network of at most /24 or /48" }
+      responses:
+        "200": { description: Blocked }
+        "400": { description: Not an address or too large }
+        "409": { description: "The own address, the address of a proxy, or nothing to protect" }
+    delete:
+      summary: Remove an address from the blocked networks of every domain and port (admin only)
+      parameters:
+        - { in: query, name: address, required: true, schema: { type: string } }
+      responses:
+        "200": { description: No longer blocked }
+
+  /settings/request-log:
+    get:
+      tags: [Settings]
+      summary: What the request log keeps, and the monthly traffic limit
+      responses:
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/RequestLogSettings" } } } }
+    patch:
+      tags: [Settings]
+      summary: Change what the request log keeps, or the monthly traffic limit
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RequestLogSettings" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/RequestLogSettings" } } } }
+        "400": { description: Not a valid value }
 
   /system/update:
     get:

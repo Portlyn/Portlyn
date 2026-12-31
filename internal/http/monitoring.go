@@ -120,7 +120,11 @@ func (s *Server) monitorChecks(ctx context.Context) ([]monitor.Check, error) {
 			checks = append(checks, monitor.Check{Kind: domain.MonitorKindBackup, ID: 1, Name: "backup", OK: failure == "", Reason: "failed", Detail: failure})
 		}
 	}
-	return checks, nil
+	limits, err := s.trafficChecks(ctx, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	return append(checks, limits...), nil
 }
 
 var statusInError = regexp.MustCompile(`returned status (\d{3})`)
@@ -185,6 +189,8 @@ func alert(event monitor.Event, behindNode int) (action, message string) {
 			return "backup_recovered", "The nightly backup works again."
 		}
 		return "backup_failed", "The nightly backup could not be written: " + event.Detail
+	case domain.MonitorKindTraffic:
+		return trafficAlert(event)
 	default:
 		return "update_available", "Portlyn " + strings.TrimPrefix(event.Name, "v") + " is available."
 	}
@@ -221,7 +227,7 @@ func (s *Server) tellAlerts(ctx context.Context, events []monitor.Event) {
 	}
 	messages := make([]string, 0, len(events))
 	for _, event := range events {
-		if event.Kind == domain.MonitorKindUpdate && event.OK {
+		if (event.Kind == domain.MonitorKindUpdate || event.Kind == domain.MonitorKindTraffic) && event.OK {
 			continue
 		}
 		affected := 0
