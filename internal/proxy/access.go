@@ -30,6 +30,9 @@ func (m *Manager) authorizeRequest(w http.ResponseWriter, r *http.Request, route
 			var status int
 			var authOK bool
 			user, groupIDs, status, authOK = m.authenticateProxyRequest(r)
+			if !authOK && status == http.StatusUnauthorized && method == domain.AccessMethodSession {
+				user, groupIDs, authOK = m.signedInByDevice(r, route)
+			}
 			if !authOK {
 				m.askToSignIn(w, r, route, status)
 				return nil, nil, false

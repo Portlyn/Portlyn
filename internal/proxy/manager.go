@@ -463,6 +463,13 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 
+		if device, _ := deviceOf(r); route.Service.DevicesOnly && device == nil {
+			outcome = "denied"
+			reason = "devices_only"
+			refuse(writer, r, http.StatusForbidden, "devices_only", "this service is only open to connected devices", onlyFromDevices(route))
+			return
+		}
+
 		if refused := m.enforceLimits(writer, r, route); refused != "" {
 			outcome = "denied"
 			reason = string(refused)
@@ -709,6 +716,11 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		args = append(args, "user_id", user.ID, "user_role", user.Role)
 		details["user_id"] = user.ID
 	}
+	device, _ := deviceOf(r)
+	if device != nil {
+		args = append(args, "device_id", device.ID, "device", device.Name)
+		details["device"] = device.Name
+	}
 	if m.logger != nil {
 		m.logger.Info("proxy request completed", args...)
 	}
@@ -739,6 +751,9 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		if user != nil {
 			entry.UserID = &user.ID
 			entry.UserEmail = user.Email
+		}
+		if device != nil {
+			entry.Device = device.Name
 		}
 		if rule != nil {
 			entry.AccessRule = "#" + strconv.Itoa(rule.Index)
@@ -859,6 +874,9 @@ func isLocalRequestSource(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
+	if _, inTunnel := deviceOf(r); inTunnel {
+		return false
+	}
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err != nil {
 		host = strings.TrimSpace(r.RemoteAddr)
@@ -952,6 +970,9 @@ func (m *Manager) requestURL(r *http.Request) string {
 
 func (m *Manager) requestFromTrustedProxy(r *http.Request) bool {
 	if r == nil || len(m.trustedProxyCIDRs) == 0 {
+		return false
+	}
+	if _, inTunnel := deviceOf(r); inTunnel {
 		return false
 	}
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
