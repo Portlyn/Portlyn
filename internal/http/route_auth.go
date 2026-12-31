@@ -193,6 +193,9 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 		writeError(w, stdhttp.StatusBadRequest, "invalid_access_method", "service is not protected by an email code")
 		return
 	}
+	if !s.enforceNodeRateLimit(w, r, fmt.Sprintf("route_email_request:%d", service.ID), s.cfg.AuthRateLimit.LoginAttempts, s.cfg.AuthRateLimit.Window) {
+		return
+	}
 	refused := validateRouteEmailDomain(req.Email, config)
 	result, deliver, err := s.auth.RequestRouteEmailCode(r.Context(), service.ID, req.Email, refused == nil, s.requestMeta(r), s.cfg.AllowInsecureDevMode && s.cfg.OTP.ResponseIncludesCode)
 	if err != nil {

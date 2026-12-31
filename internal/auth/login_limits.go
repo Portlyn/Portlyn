@@ -2,7 +2,8 @@ package auth
 
 import (
 	"context"
-	"net/netip"
+
+	"portlyn/internal/rate"
 )
 
 // broadLimitFactor applies where many people share a counter. A stranger who
@@ -17,7 +18,7 @@ type attemptLimit struct {
 // passwordLimits puts the narrow limit first: once it is reached, further
 // attempts from there no longer count against the account.
 func (s *Service) passwordLimits(email, remoteAddr string) []attemptLimit {
-	address := rateLimitNetwork(remoteAddr)
+	address := rate.ClientNetwork(rateLimitRemoteAddr(remoteAddr))
 	return []attemptLimit{
 		{key: "pwd:" + address + "|" + email, limit: s.rateLimit.LoginAttempts},
 		{key: "pwd-ip:" + address, limit: s.rateLimit.LoginAttempts * broadLimitFactor},
@@ -40,22 +41,4 @@ func (s *Service) forgetAttempt(ctx context.Context, limits []attemptLimit) {
 			_ = s.fallbackRateLimiter.Refund(ctx, item.key)
 		}
 	}
-}
-
-// rateLimitNetwork groups IPv6 addresses, one connection usually has a whole /64.
-func rateLimitNetwork(remoteAddr string) string {
-	host := rateLimitRemoteAddr(remoteAddr)
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
-		return host
-	}
-	addr = addr.Unmap().WithZone("")
-	if addr.Is4() {
-		return addr.String()
-	}
-	prefix, err := addr.Prefix(64)
-	if err != nil {
-		return host
-	}
-	return prefix.String()
 }

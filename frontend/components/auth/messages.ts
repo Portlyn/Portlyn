@@ -48,7 +48,7 @@ export function authMessage(err: unknown, fallback: string) {
 }
 
 /** Only known addresses get as far as these answers, so showing them would tell strangers who has access. */
-const dependsOnAddress = new Set(["email_domain_not_allowed", "rate_limited", "smtp_delivery_failed"]);
+const dependsOnAddress = new Set(["email_domain_not_allowed", "smtp_delivery_failed"]);
 
 /** Asks for a code by email. Resolves to the code itself only on development servers. */
 export async function askForCode(request: () => Promise<{ code?: string; token?: string }>) {

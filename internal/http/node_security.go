@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"portlyn/internal/rate"
 )
 
 func (s *Server) nodeTransportSecure(r *http.Request) bool {
@@ -32,7 +34,7 @@ func (s *Server) enforceNodeRateLimit(w http.ResponseWriter, r *http.Request, bu
 	if s.nodeRateLimiter == nil || limit <= 0 || window <= 0 {
 		return true
 	}
-	key := bucket + ":" + s.clientIPForRequest(r)
+	key := bucket + ":" + rate.ClientNetwork(s.clientIPForRequest(r))
 	allowed, _, reset, err := s.nodeRateLimiter.Allow(r.Context(), key, limit, window)
 	if err != nil {
 		s.logger.Error("node rate limit check failed", "bucket", bucket, "error", err)
