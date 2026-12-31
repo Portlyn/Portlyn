@@ -324,7 +324,7 @@ func (m *Manager) authoritativeClientIP(r *http.Request) string {
 
 func (m *Manager) realClientIP(r *http.Request) (netip.Addr, error) {
 	if m.requestFromTrustedProxy(r) {
-		if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), m.trustedProxyCIDRs); ok {
+		if addr, ok := clientIPFromForwardedChain(strings.Join(r.Header.Values("X-Forwarded-For"), ","), m.trustedProxyCIDRs); ok {
 			return addr, nil
 		}
 		if realIP := strings.TrimSpace(r.Header.Get("X-Real-Ip")); realIP != "" {

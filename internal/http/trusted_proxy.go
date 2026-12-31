@@ -30,7 +30,7 @@ func (s *Server) requestFromTrustedProxy(r *stdhttp.Request) bool {
 
 func (s *Server) clientIPForRequest(r *stdhttp.Request) string {
 	if s.requestFromTrustedProxy(r) {
-		if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), s.cfg.TrustedProxyCIDRs); ok {
+		if addr, ok := clientIPFromForwardedChain(strings.Join(r.Header.Values("X-Forwarded-For"), ","), s.cfg.TrustedProxyCIDRs); ok {
 			return addr.String()
 		}
 		if realIP := strings.TrimSpace(r.Header.Get("X-Real-Ip")); realIP != "" {
@@ -80,13 +80,23 @@ func clientIPFromForwardedChain(header string, trustedCIDRs []string) (netip.Add
 	}
 	parts := strings.Split(header, ",")
 	for i := len(parts) - 1; i >= 0; i-- {
-		addr, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
+		addr, err := parseForwardedAddr(parts[i])
 		if err != nil {
-			continue
+			// Everything further left was written by somebody unknown.
+			return netip.Addr{}, false
 		}
 		if !addrInTrustedCIDRs(addr, trustedCIDRs) {
 			return addr, true
 		}
 	}
 	return netip.Addr{}, false
+}
+
+// parseForwardedAddr also reads 192.0.2.1:4711, some proxies add the port.
+func parseForwardedAddr(value string) (netip.Addr, error) {
+	value = strings.TrimSpace(value)
+	if withPort, err := netip.ParseAddrPort(value); err == nil {
+		return withPort.Addr(), nil
+	}
+	return netip.ParseAddr(value)
 }
