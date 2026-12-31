@@ -19,7 +19,7 @@ section.sheet {
 
 .line {
   display: grid;
-  grid-template-columns: var(--tracks);
+  grid-template-columns: var(--tracks-wide);
   align-items: center;
   gap: 0 12px;
   width: 100%;
@@ -78,6 +78,12 @@ section.sheet {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.result {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
 }
 
 .lead {
@@ -232,6 +238,16 @@ section.sheet {
   margin-inline: 8px 5px;
   border-radius: 2px;
   background: var(--bad);
+}
+
+@media (max-width: 1280px) {
+  .line {
+    grid-template-columns: var(--tracks);
+  }
+
+  .line > .wide {
+    display: none;
+  }
 }
 
 @media (max-width: 1080px) {

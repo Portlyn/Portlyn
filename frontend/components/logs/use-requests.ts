@@ -46,12 +46,12 @@ export function useRequests(filters: RequestFilters, live: boolean) {
   const extended = useRef(false);
   const turn = useRef(0);
   const generation = useRef(0);
-  const { search, outcome, service, host, ip } = filters;
+  const { search, outcome, service, host, ip, countries, operators } = filters;
 
   const load = useCallback(async () => {
     const mine = ++turn.current;
     try {
-      const page = await fetchPage({ search, outcome, service, host, ip });
+      const page = await fetchPage({ search, outcome, service, host, ip, countries, operators });
       if (mine !== turn.current) return;
       setData((current) => (current && extended.current ? refreshed(current, page) : page));
       setError(null);
@@ -60,7 +60,7 @@ export function useRequests(filters: RequestFilters, live: boolean) {
         setError(err instanceof ApiError ? err.message : "The requests could not be loaded.");
       }
     }
-  }, [search, outcome, service, host, ip]);
+  }, [search, outcome, service, host, ip, countries, operators]);
 
   useEffect(() => {
     extended.current = false;

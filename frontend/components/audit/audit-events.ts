@@ -1,5 +1,5 @@
 import { type LineTone, statusTone } from "@/components/logs/format";
-import { requestResult } from "@/components/logs/request-result";
+import { resultOfDetails } from "@/components/logs/request-result";
 import type { AuditLog } from "@/lib/types";
 
 interface Resource {
@@ -79,7 +79,9 @@ const events: Record<string, string> = {
   tunnel_self_bootstrap: "Node set up its tunnel",
   tunnel_revoke: "Revoked tunnel",
   certificate_status_changed: "Certificate status changed",
-  import_pem: "Imported certificate"
+  import_pem: "Imported certificate",
+  country_database_uploaded: "Uploaded country database",
+  country_database_automatic: "Turned on automatic country database"
 };
 
 const verbs: Record<string, string> = {
@@ -156,9 +158,8 @@ export function describeActor(item: AuditLog, names: AuditNames) {
 
 export function describeResult(item: AuditLog) {
   const details = parseDetails(item.details);
-  const outcome = text(details, "outcome");
-  if (!outcome) return item.status_code ? String(item.status_code) : "";
-  const result = requestResult({ outcome, reason: text(details, "reason"), status: item.status_code ?? 0 });
+  if (!details || typeof details === "string" || !text(details, "outcome")) return item.status_code ? String(item.status_code) : "";
+  const result = resultOfDetails(details, item.status_code);
   return item.status_code ? `${result} (${item.status_code})` : result;
 }
 

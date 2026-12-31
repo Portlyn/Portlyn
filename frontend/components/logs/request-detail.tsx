@@ -1,8 +1,11 @@
+import { PlaceValue } from "@/components/access/place-value";
 import { LinkButton } from "@/components/ui/button";
 import { Facts } from "@/components/ui/panel";
 import { formatBytes } from "@/lib/port-forwards";
 import type { AccessLogEntry } from "@/lib/types";
 import { formatDuration, formatExact } from "./format";
+import styles from "./logs.module.css";
+import { RefusalFix } from "./refusal-fix";
 import { requestResult } from "./request-result";
 
 export function RequestDetail({ entry }: { entry: AccessLogEntry }) {
@@ -10,7 +13,13 @@ export function RequestDetail({ entry }: { entry: AccessLogEntry }) {
     <Facts
       narrow
       items={[
-        ["Result", requestResult(entry)],
+        [
+          "Result",
+          <span key="result" className={styles.result}>
+            {requestResult(entry)}
+            <RefusalFix entry={entry} />
+          </span>
+        ],
         entry.access_rule ? ["Access rule", entry.access_rule] : null,
         entry.service_id
           ? [
@@ -22,6 +31,7 @@ export function RequestDetail({ entry }: { entry: AccessLogEntry }) {
           : null,
         ["Request", `${entry.method} ${entry.host}${entry.path}`],
         ["Client", entry.remote_addr],
+        entry.country || entry.asn ? ["Comes from", <PlaceValue key="place" place={entry} />] : null,
         entry.peer_addr && entry.peer_addr !== entry.remote_addr ? ["Through proxy", entry.peer_addr] : null,
         entry.user_email ? ["User", entry.user_email] : null,
         ["Time", formatExact(entry.time)],

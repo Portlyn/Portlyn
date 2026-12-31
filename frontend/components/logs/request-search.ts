@@ -6,11 +6,13 @@ export interface RequestFilters {
   service: string | null;
   host: string;
   ip: string;
+  countries: string[];
+  operators: number[];
 }
 
-export const noFilters: RequestFilters = { search: "", outcome: null, service: null, host: "", ip: "" };
+export const noFilters: RequestFilters = { search: "", outcome: null, service: null, host: "", ip: "", countries: [], operators: [] };
 
-type Query = Partial<Record<"host" | "status" | "ip" | "q" | "outcome" | "service_id", string>>;
+type Query = Partial<Record<"host" | "status" | "ip" | "q" | "outcome" | "service_id" | "country" | "asn", string>>;
 
 const STATUS = /^[1-5](xx|\d\d)$/i;
 const IPV4 = /^\d{1,3}\.(\d{1,3}\.?){0,3}$/;
@@ -26,6 +28,8 @@ export function requestQueries(filters: RequestFilters): Query[] {
   if (filters.service) base.service_id = filters.service;
   if (filters.host.trim()) base.host = filters.host.trim();
   if (filters.ip.trim()) base.ip = filters.ip.trim();
+  if (filters.countries.length > 0) base.country = filters.countries.join(",");
+  if (filters.operators.length > 0) base.asn = filters.operators.join(",");
 
   const words: string[] = [];
   for (const word of filters.search.split(/\s+/).filter(Boolean)) {

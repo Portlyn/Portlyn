@@ -3,11 +3,12 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
+import { OperatorField } from "@/components/access/operator-field";
 import { FilterButton } from "@/components/logs/filter-button";
 import { LogList } from "@/components/logs/log-list";
 import styles from "@/components/logs/logs.module.css";
 import { RequestChart } from "@/components/logs/request-chart";
-import { requestColumns, requestDetail } from "@/components/logs/request-columns";
+import { columnsFor, requestDetail } from "@/components/logs/request-columns";
 import { outcomeOptions } from "@/components/logs/request-result";
 import { entryKey, noFilters } from "@/components/logs/request-search";
 import { useRequests } from "@/components/logs/use-requests";
@@ -17,8 +18,9 @@ import { LoadingRows } from "@/components/ui/empty";
 import { SearchInput, Switch, TextField } from "@/components/ui/field";
 import { LoadError } from "@/components/ui/notice";
 import { PageStack, Panel, PanelFoot, PanelHead } from "@/components/ui/panel";
-import { Select } from "@/components/ui/select";
+import { MultiSelect, Select } from "@/components/ui/select";
 import { apiFetch } from "@/lib/api";
+import { countryOptions } from "@/lib/countries";
 import type { AccessLogEntry, Service } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 
@@ -39,7 +41,8 @@ function Requests() {
   const services = useResource(() => apiFetch<Service[]>("/api/v1/services"), "Services could not be loaded.");
   const update = (next: Partial<typeof filters>) => setFilters((current) => ({ ...current, ...next }));
 
-  const extra = [filters.service, filters.host.trim(), filters.ip.trim()].filter(Boolean).length;
+  const placed = filters.countries.length + filters.operators.length > 0;
+  const extra = [filters.service, filters.host.trim(), filters.ip.trim(), filters.countries.length, filters.operators.length].filter(Boolean).length;
   const filtered = extra > 0 || filters.search.trim() !== "" || filters.outcome !== null;
 
   return (
@@ -64,7 +67,7 @@ function Requests() {
               onChange={(outcome) => update({ outcome })}
             />
           </div>
-          <FilterButton active={extra} onReset={() => update({ service: null, host: "", ip: "" })}>
+          <FilterButton active={extra} onReset={() => update({ service: null, host: "", ip: "", countries: [], operators: [] })}>
             <Select
               label="Service"
               clearLabel="All services"
@@ -74,6 +77,23 @@ function Requests() {
             />
             <TextField label="Host" placeholder="photos.example.com" value={filters.host} onChange={(host) => update({ host })} />
             <TextField label="Client address" placeholder="192.168.1." value={filters.ip} onChange={(ip) => update({ ip })} />
+            {placed || data?.items.some((entry) => entry.country) ? (
+              <>
+                <MultiSelect
+                  label="Countries"
+                  placeholder="Any"
+                  options={countryOptions}
+                  values={filters.countries}
+                  onChange={(countries) => update({ countries })}
+                />
+                <OperatorField
+                  label="Network operators"
+                  placeholder="Any"
+                  values={filters.operators}
+                  onChange={(operators) => update({ operators })}
+                />
+              </>
+            ) : null}
           </FilterButton>
         </PanelHead>
         {data ? (
@@ -83,7 +103,7 @@ function Requests() {
               items={data.items}
               rowKey={entryKey}
               time={(entry) => entry.time}
-              columns={requestColumns}
+              columns={columnsFor(data.items)}
               selected={selected}
               onSelect={setSelected}
               detail={requestDetail}
