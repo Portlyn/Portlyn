@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"testing"
 
+	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
 
 	"portlyn/internal/domain"
@@ -172,5 +173,41 @@ func TestADeviceTakenFromSomebodyNeedsANewConfig(t *testing.T) {
 	}
 	if updated, err := manager.UpdateClient(ctx, 1, DeviceChange{UserID: &nobody}); err != nil || updated.WGPublicKey != "" {
 		t.Fatalf("whoever gets it next would share it with the one before: %+v %v", updated, err)
+	}
+}
+
+func TestANodeAnswersADeviceButDoesNotCallIt(t *testing.T) {
+	device, lan := netip.MustParsePrefix("10.42.1.1/32"), netip.MustParsePrefix("192.168.1.0/24")
+	server := &Server{}
+	server.SetForwardRules([]ForwardRule{
+		{Sources: []netip.Prefix{device}, Destinations: []netip.Prefix{lan}},
+		{Sources: []netip.Prefix{lan}, Destinations: []netip.Prefix{device}, Reply: true},
+	})
+	packet := func(from, to string, flags header.TCPFlags) []byte {
+		out := make([]byte, header.IPv4MinimumSize+header.TCPMinimumSize)
+		ip := header.IPv4(out)
+		ip.Encode(&header.IPv4Fields{TotalLength: uint16(len(out)), TTL: 64, Protocol: uint8(header.TCPProtocolNumber)})
+		ip.SetSourceAddress(tcpip.AddrFromSlice(netip.MustParseAddr(from).AsSlice()))
+		ip.SetDestinationAddress(tcpip.AddrFromSlice(netip.MustParseAddr(to).AsSlice()))
+		header.TCP(out[header.IPv4MinimumSize:]).Encode(&header.TCPFields{SrcPort: 443, DstPort: 445, Flags: flags, DataOffset: header.TCPMinimumSize})
+		return out
+	}
+	fragment := packet("192.168.1.10", "10.42.1.1", header.TCPFlagAck)
+	header.IPv4(fragment).SetFlagsFragmentOffset(0, 8)
+	for name, tc := range map[string]struct {
+		packet []byte
+		want   bool
+	}{
+		"device calls":     {packet("10.42.1.1", "192.168.1.10", header.TCPFlagSyn), true},
+		"answer":           {packet("192.168.1.10", "10.42.1.1", header.TCPFlagSyn|header.TCPFlagAck), true},
+		"data":             {packet("192.168.1.10", "10.42.1.1", header.TCPFlagAck), true},
+		"node calls":       {packet("192.168.1.10", "10.42.1.1", header.TCPFlagSyn), false},
+		"flags cut off":    {packet("192.168.1.10", "10.42.1.1", header.TCPFlagSyn)[:header.IPv4MinimumSize+8], false},
+		"flags come later": {fragment, false},
+	} {
+		flow, ok := flowOf(tc.packet)
+		if got := ok && server.forwardAllowed(flow); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }
