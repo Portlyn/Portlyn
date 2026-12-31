@@ -281,3 +281,18 @@ func TestTheStartPageDoesNotLetInTheDockerHost(t *testing.T) {
 		t.Error("everybody behind the Docker host is in")
 	}
 }
+
+func TestAFileLeavesTheStartPageOfAPortAlone(t *testing.T) {
+	h := &hub{Server: newSetupTestServer(t), t: t}
+	_, login := addUser(t, h.Server, "root@example.com", domain.RoleAdmin)
+	h.want(http.StatusCreated, http.MethodPost, "/port-forwards", map[string]any{"name": "Survival", "protocol": "tcp", "listen_port": 25565, "target_host": "10.0.0.5", "join_required": true, "start_page": "everyone"}, login.Token, nil)
+	exported, err := h.ExportSetup(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applySetup(t, h.Server, strings.ReplaceAll(string(exported), "10.0.0.5", "10.0.0.6"), SetupOptions{File: "portlyn.yaml"})
+	item, err := h.portForwards.GetByID(t.Context(), 1)
+	if err != nil || item.TargetHost != "10.0.0.6" || !item.JoinRequired || item.StartPage.StartPage != domain.StartPageEveryone {
+		t.Errorf("%+v %v", item, err)
+	}
+}
