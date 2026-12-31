@@ -128,6 +128,7 @@ func (s *Service) findOrCreateOIDCUser(ctx context.Context, claims *OIDCIdentity
 			if err := s.users.UpdateColumns(ctx, user.ID, columns); err != nil {
 				return nil, err
 			}
+			s.InvalidateUser(user.ID)
 			user.AuthProvider = domain.AuthProviderOIDC
 			user.AuthProviderRef = ref
 			return user, nil
@@ -167,6 +168,7 @@ func (s *Service) findOrCreateOIDCUser(ctx context.Context, claims *OIDCIdentity
 			if err := s.users.UpdateFields(ctx, user, fields...); err != nil {
 				return nil, err
 			}
+			s.InvalidateUser(user.ID)
 			return user, nil
 		}
 		if err != nil && !errors.Is(err, store.ErrNotFound) {

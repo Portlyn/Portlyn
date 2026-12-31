@@ -39,13 +39,18 @@ export function serviceHostname(service?: Partial<Service> | null) {
   return service.hostname || buildServiceHostname(service.domain?.name, service.subdomain);
 }
 
-/** Behind a port mapping the hub serves the dashboard and all services on the same port. */
+const isLoopback = (host: string) => host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
+
+/**
+ * Behind a port mapping the hub serves the dashboard and all services on the same port.
+ * A port on this machine can also be the end of an SSH tunnel, other hosts do not have it.
+ */
 export function serviceOrigin(host: string) {
   if (typeof window === "undefined") {
     return `https://${host}`;
   }
-  const { protocol, port } = window.location;
-  return `${protocol}//${host}${port ? `:${port}` : ""}`;
+  const { protocol, hostname, port } = window.location;
+  return `${protocol}//${host}${port && (!isLoopback(hostname) || isLoopback(host)) ? `:${port}` : ""}`;
 }
 
 export function servicePublicURL(service?: Partial<Service> | null) {

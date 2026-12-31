@@ -64,34 +64,28 @@ async function apiError(response: Response) {
   );
 }
 
-/** One request. The CSRF cookie can run out in an open tab, the refusal brings a new one. */
-async function send(path: string, init: RequestInit, withToken: boolean): Promise<Response | ApiError> {
-  const method = (init.method || "GET").toUpperCase();
-  const writes = !["GET", "HEAD", "OPTIONS"].includes(method);
-  let csrfToken = writes ? getCookie("portlyn_csrf") : null;
-
-  for (;;) {
-    const headers = new Headers(init.headers);
-    if (!headers.has("Content-Type") && init.body) {
-      headers.set("Content-Type", "application/json");
-    }
-    if (withToken && authToken) {
-      headers.set("Authorization", `Bearer ${authToken}`);
-    }
-    if (csrfToken) {
-      headers.set("X-CSRF-Token", csrfToken);
-    }
-    const response = await fetch(buildApiUrl(path), { ...init, headers, cache: "no-store", credentials: "include" });
-    if (response.ok) {
-      return response;
-    }
-    const error = await apiError(response);
-    const renewed = error.code === "csrf_failed" ? getCookie("portlyn_csrf") : null;
-    if (!renewed || renewed === csrfToken) {
-      return error;
-    }
-    csrfToken = renewed;
+async function sendOnce(path: string, init: RequestInit, withToken: boolean, csrfToken: string | null) {
+  const headers = new Headers(init.headers);
+  if (!headers.has("Content-Type") && init.body) {
+    headers.set("Content-Type", "application/json");
   }
+  if (withToken && authToken) {
+    headers.set("Authorization", `Bearer ${authToken}`);
+  }
+  if (csrfToken) {
+    headers.set("X-CSRF-Token", csrfToken);
+  }
+  const response = await fetch(buildApiUrl(path), { ...init, headers, cache: "no-store", credentials: "include" });
+  return response.ok ? response : apiError(response);
+}
+
+/** The CSRF cookie can run out in an open tab, the refusal brings a new one. */
+async function send(path: string, init: RequestInit, withToken: boolean): Promise<Response | ApiError> {
+  const writes = !["GET", "HEAD", "OPTIONS"].includes((init.method || "GET").toUpperCase());
+  const csrfToken = writes ? getCookie("portlyn_csrf") : null;
+  const result = await sendOnce(path, init, withToken, csrfToken);
+  const renewed = result instanceof ApiError && result.code === "csrf_failed" ? getCookie("portlyn_csrf") : null;
+  return renewed && renewed !== csrfToken ? sendOnce(path, init, withToken, renewed) : result;
 }
 
 let renewal: Promise<boolean> | null = null;

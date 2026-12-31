@@ -30,7 +30,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<LoginResponse>;
   completeAuth: (response: LoginResponse) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -62,8 +62,9 @@ function AuthProvider({ children }: { children: ReactNode }) {
     clearAuthStorage();
   }, []);
 
-  const handleLogout = useCallback(() => {
-    void logoutRequest();
+  const handleLogout = useCallback(async () => {
+    // The sign-in page asks who is signed in and would lead back here.
+    await logoutRequest();
     clearSession();
     router.push("/login");
   }, [clearSession, router]);

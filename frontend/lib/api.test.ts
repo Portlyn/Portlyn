@@ -215,6 +215,20 @@ describe("an expired CSRF cookie", () => {
     expect(seen).toEqual(["old", "new"]);
   });
 
+  it("gives up when the new cookie is refused as well", async () => {
+    document.cookie = "portlyn_csrf=old; path=/";
+    let sent = 0;
+    globalThis.fetch = vi.fn().mockImplementation(async () => {
+      if (++sent > 5) {
+        throw new Error("asked over and over");
+      }
+      document.cookie = `portlyn_csrf=new-${sent}; path=/`;
+      return jsonResponse({ error: { message: "csrf validation failed", code: "csrf_failed" } }, 403);
+    });
+    await expect(apiFetch("/api/v1/services", { method: "POST" })).rejects.toMatchObject({ code: "csrf_failed" });
+    expect(sent).toBe(2);
+  });
+
   it("does not repeat without a new cookie", async () => {
     document.cookie = "portlyn_csrf=same; path=/";
     globalThis.fetch = vi.fn().mockImplementation(async () => jsonResponse({ error: { message: "csrf validation failed", code: "csrf_failed" } }, 403));
