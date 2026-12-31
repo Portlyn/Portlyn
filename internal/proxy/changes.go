@@ -26,9 +26,11 @@ func (m *Manager) OnChange(listener func(context.Context)) {
 }
 
 type changeWatch struct {
-	stamp   store.ChangeStamp
-	again   bool
-	failed  bool
+	stamp  store.ChangeStamp
+	again  bool
+	failed bool
+	// full is true as long as the shared cache may hold old settings.
+	full    bool
 	checked time.Time
 }
 
@@ -60,7 +62,10 @@ func (m *Manager) followChanges(ctx context.Context, watch *changeWatch) {
 	watch.failed = false
 	changed := stamp != watch.stamp
 	if changed || watch.again {
-		m.forgetSettings(ctx)
+		watch.full = !m.forgetSettings(ctx)
+	} else if watch.full && m.cache.InvalidateAll(ctx) == nil {
+		m.localCache.Purge()
+		watch.full = false
 	}
 	if changed || watch.again || time.Since(watch.checked) >= openCheckInterval {
 		m.endRefused(ctx)
@@ -69,15 +74,26 @@ func (m *Manager) followChanges(ctx context.Context, watch *changeWatch) {
 	watch.stamp, watch.again = stamp, changed
 }
 
-func (m *Manager) forgetSettings(ctx context.Context) {
+func (m *Manager) forgetSettings(ctx context.Context) (emptied bool) {
+	emptied = true
 	if m.cache != nil {
-		if err := m.cache.InvalidateAll(ctx); err != nil && m.logger != nil {
-			m.logger.Warn("shared route cache could not be emptied", "error", err)
+		if err := m.cache.InvalidateAll(ctx); err != nil {
+			emptied = false
+			m.sharedCacheFailed(err)
 		}
 	}
 	m.localCache.Purge()
 	m.auth.InvalidateAll()
 	for _, listener := range m.changeListeners {
 		listener(ctx)
+	}
+	return emptied
+}
+
+// sharedCacheFailed only logs. The change is saved, and followChanges empties
+// the cache as soon as it answers again.
+func (m *Manager) sharedCacheFailed(err error) {
+	if m.logger != nil {
+		m.logger.Warn("shared route cache could not be emptied", "error", err)
 	}
 }

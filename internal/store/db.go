@@ -73,7 +73,9 @@ func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 	// Without PrepareStmt: its cache takes a lock that a query waiting for a
 	// connection keeps from the transaction holding it. With the single connection
 	// of SQLite the whole hub then stands still.
-	gormConfig := &gorm.Config{Logger: dbLogger}
+	// PostgreSQL refuses a prepared SELECT * once a newer hub on the same
+	// database has added a column.
+	gormConfig := &gorm.Config{Logger: dbLogger, QueryFields: true}
 
 	var (
 		db  *gorm.DB

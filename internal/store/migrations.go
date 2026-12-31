@@ -197,7 +197,16 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 	return repairOrphans(ctx, db)
 }
 
+// withAnyFields reads whatever columns there are. A migration uses the models
+// of today, whose newer columns may only come with a later one.
+func withAnyFields(db *gorm.DB) *gorm.DB {
+	db = db.Session(&gorm.Session{})
+	db.QueryFields = false
+	return db
+}
+
 func migrateList(ctx context.Context, db *gorm.DB, list []Migration) error {
+	db = withAnyFields(db)
 	return withMigrationLock(ctx, db, func() error {
 		return withoutSQLiteForeignKeys(ctx, db, func() error {
 			if err := db.WithContext(ctx).AutoMigrate(&SchemaMigration{}); err != nil {
@@ -291,6 +300,7 @@ func Rollback(ctx context.Context, db *gorm.DB, id string) error {
 }
 
 func rollbackList(ctx context.Context, db *gorm.DB, list []Migration, id string) error {
+	db = withAnyFields(db)
 	return withMigrationLock(ctx, db, func() error {
 		if err := db.WithContext(ctx).AutoMigrate(&SchemaMigration{}); err != nil {
 			return fmt.Errorf("create schema_migrations: %w", err)

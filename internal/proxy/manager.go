@@ -182,7 +182,6 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: quickWhenSeveral((&net.Dialer{
-			Timeout:   10 * time.Second,
 			KeepAlive: 30 * time.Second,
 			Control:   makeDialControl(options.BlockPrivateUpstreams),
 		}).DialContext),
@@ -318,12 +317,12 @@ func (m *Manager) InvalidateHost(ctx context.Context, host string) error {
 			invalidate = func() error { return m.cache.InvalidateAll(ctx) }
 		}
 		if err := invalidate(); err != nil {
-			return err
+			m.sharedCacheFailed(err)
 		}
 	}
 	if m.bus != nil {
 		if err := m.bus.PublishRouteChanged(ctx, host); err != nil {
-			return err
+			m.sharedCacheFailed(err)
 		}
 	}
 	if m.metrics != nil {
