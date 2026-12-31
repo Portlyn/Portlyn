@@ -1,7 +1,7 @@
-.here {
+button.here {
   min-width: 0;
   font-weight: 400;
-  text-align: end;
+  text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
 }
