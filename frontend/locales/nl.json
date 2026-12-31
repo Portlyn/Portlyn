@@ -384,6 +384,7 @@
   "join.unseen": "De server kan je adres niet zien. Vraag de eigenaar om je binnen te laten.",
   "join.until": "Open tot {date}",
 
+  "terminal.lockdown": "Een vergrendeling heeft de sessie beëindigd.",
   "terminal.accessRemoved": "Je hebt geen toegang meer.",
   "terminal.blocked": "Portlyn mag geen verbinding maken met dit adres.",
   "terminal.clipboardDenied": "De browser staat het lezen van het klembord niet toe.",

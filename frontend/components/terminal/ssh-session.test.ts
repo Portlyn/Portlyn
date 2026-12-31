@@ -42,6 +42,10 @@ describe("SSH session", () => {
     expect(await endReason({ code: 1006, reason: "" })).toBe("connection_lost");
   });
 
+  it("tells a lockdown from access that is gone", () => {
+    expect(endingOf("lockdown", "Box").text).toBe("A lockdown ended the session.");
+  });
+
   it("only takes the password again after a lost connection", () => {
     expect(endingOf("connection_lost", "Box").resume).toBe(true);
     for (const reason of ["idle", "ended_by_admin", "login_failed", "something new"]) {

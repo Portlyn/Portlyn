@@ -384,6 +384,7 @@
   "join.unseen": "Der Server kann deine Adresse nicht sehen. Bitte den Besitzer, dich hereinzulassen.",
   "join.until": "Offen bis {date}",
 
+  "terminal.lockdown": "Eine Sperre hat die Sitzung beendet.",
   "terminal.accessRemoved": "Du hast keinen Zugriff mehr.",
   "terminal.blocked": "Portlyn darf sich nicht mit dieser Adresse verbinden.",
   "terminal.clipboardDenied": "Der Browser erlaubt keinen Zugriff auf die Zwischenablage.",

@@ -69,7 +69,12 @@ func newHub(t *testing.T, target string, options Options) *hub {
 	h.visit = Visit{
 		Service: domain.Service{ID: 4, Name: "Box", TargetURL: target},
 		User:    domain.User{ID: 7, Email: "lena@example.com", Role: domain.RoleAdmin},
-		Allowed: func(context.Context, domain.Service) bool { return h.allowed.Load() },
+		Refused: func(context.Context, domain.Service) Reason {
+			if h.allowed.Load() {
+				return ""
+			}
+			return AccessRemoved
+		},
 	}
 	options.Store = h.terminals
 	options.Audit = audit.NewLogger(h.trail)

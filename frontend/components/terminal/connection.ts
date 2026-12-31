@@ -48,6 +48,7 @@ export function endingOf(reason: string, name: string): Ending {
     closed: { text: t("terminal.disconnected"), calm: true },
     ended_by_admin: { text: t("terminal.endedByAdmin") },
     access_removed: { text: t("terminal.accessRemoved"), signIn: true },
+    lockdown: { text: t("terminal.lockdown") },
     idle: { text: t("terminal.idle") },
     hub_stopped: { text: t("terminal.restarted"), resume: true },
     connection_lost: { text: t("terminal.connectionLost"), resume: true },

@@ -207,8 +207,8 @@ func TestTerminalAccessIsCheckedAgain(t *testing.T) {
 			if !ok {
 				t.Fatal("no route")
 			}
-			allowed := gate.manager.terminalStillAllowed(r, opened, login.User.ID)
-			if !allowed(ctx, opened.Service) {
+			refused := gate.manager.terminalRefused(r, opened, login.User.ID)
+			if refused(ctx, opened.Service) != "" {
 				t.Fatal("not allowed before")
 			}
 			route := terminalRoute(nil)
@@ -216,7 +216,7 @@ func TestTerminalAccessIsCheckedAgain(t *testing.T) {
 			gate.manager.routes = newFakeRoutingStore(route)
 			gate.manager.cache = NewInMemoryConfigCache()
 			gate.manager.localCache.Purge()
-			if got := allowed(ctx, opened.Service); got != slices.Contains(stays, name) {
+			if got := refused(ctx, opened.Service) == ""; got != slices.Contains(stays, name) {
 				t.Fatalf("allowed is %v", got)
 			}
 		})
@@ -236,13 +236,13 @@ func TestCrowdSecAndOpenTerminals(t *testing.T) {
 	r.RemoteAddr = "203.0.113.5:12345"
 	r.AddCookie(hostCookie(t, handover))
 	opened, _ := gate.manager.matchRoute(context.Background(), boxHost, "/")
-	allowed := gate.manager.terminalStillAllowed(r, opened, login.User.ID)
+	refused := gate.manager.terminalRefused(r, opened, login.User.ID)
 	gate.manager.limits.Reputation = crowdSec{down: true}
-	if !allowed(context.Background(), opened.Service) {
+	if refused(context.Background(), opened.Service) != "" {
 		t.Fatal("an outage ended the session")
 	}
 	gate.manager.limits.Reputation = crowdSec{listed: true}
-	if allowed(context.Background(), opened.Service) {
+	if refused(context.Background(), opened.Service) == "" {
 		t.Fatal("a listed address stays connected")
 	}
 }

@@ -384,6 +384,7 @@
   "join.unseen": "O servidor não consegue ver seu endereço. Peça ao dono para deixar você entrar.",
   "join.until": "Aberto até {date}",
 
+  "terminal.lockdown": "Um bloqueio encerrou a sessão.",
   "terminal.accessRemoved": "Você não tem mais acesso.",
   "terminal.blocked": "O Portlyn não tem permissão para se conectar a este endereço.",
   "terminal.clipboardDenied": "O navegador não permite ler a área de transferência.",

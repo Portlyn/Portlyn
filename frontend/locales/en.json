@@ -384,6 +384,7 @@
   "join.unseen": "The server cannot see your address. Ask the owner to let you in.",
   "join.until": "Open until {date}",
 
+  "terminal.lockdown": "A lockdown ended the session.",
   "terminal.accessRemoved": "You no longer have access.",
   "terminal.blocked": "Portlyn is not allowed to connect to this address.",
   "terminal.clipboardDenied": "The browser does not allow reading the clipboard.",

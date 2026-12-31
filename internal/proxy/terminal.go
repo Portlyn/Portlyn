@@ -100,7 +100,7 @@ func (m *Manager) serveTerminal(w http.ResponseWriter, r *http.Request, route Ro
 			Service:    route.Service,
 			User:       *user,
 			RemoteAddr: m.authoritativeClientIP(r),
-			Allowed:    m.terminalStillAllowed(r, route, user.ID),
+			Refused:    m.terminalRefused(r, route, user.ID),
 		})
 		return
 	}
@@ -123,21 +123,24 @@ func (m *Manager) serveTerminal(w http.ResponseWriter, r *http.Request, route Ro
 	}
 }
 
-// terminalStillAllowed asks again what Handler asked before a session opened,
+// terminalRefused asks again what Handler asked before a session opened,
 // with the settings, the device and the account of now. A lockdown also ends
 // sessions, people with an account may open a new one.
-func (m *Manager) terminalStillAllowed(r *http.Request, opened Route, userID uint) func(context.Context, domain.Service) bool {
+func (m *Manager) terminalRefused(r *http.Request, opened Route, userID uint) func(context.Context, domain.Service) webterm.Reason {
 	var closed atomic.Bool
 	closed.Store(m.lockdown.Closes(opened.Service.StaysOpen))
-	return func(ctx context.Context, machine domain.Service) bool {
+	return func(ctx context.Context, machine domain.Service) webterm.Reason {
 		r := withDeviceOfNow(ctx, r)
 		route, ok := m.matchRoute(ctx, normalizeHost(r.Host), terminalConnPath)
 		if !ok || route.ServiceID != opened.ServiceID || !route.Service.IsTerminal() || !leadsTo(route.Service, machine) {
-			return false
+			return webterm.AccessRemoved
 		}
 		gate := m.judgeOpen(r, route, terminalConnPath, requestMethods(r))
-		if gate.Refused != "" || closed.Swap(gate.Closed) != gate.Closed && gate.Closed {
-			return false
+		if gate.Refused != "" {
+			return webterm.AccessRemoved
+		}
+		if !closed.Swap(gate.Closed) && gate.Closed {
+			return webterm.Lockdown
 		}
 		decision := gate.Terms.Decide(access.Proofs{
 			Certificate: func() access.Certificate { return access.Certificate{Valid: m.clientCertOf(r).Reason == ""} },
@@ -146,6 +149,9 @@ func (m *Manager) terminalStillAllowed(r *http.Request, opened Route, userID uin
 				return person, ok
 			},
 		})
-		return decision.Way == access.WayAccount && decision.Person.User.ID == userID && decision.Person.User.Active
+		if decision.Way != access.WayAccount || decision.Person.User.ID != userID || !decision.Person.User.Active {
+			return webterm.AccessRemoved
+		}
+		return ""
 	}
 }

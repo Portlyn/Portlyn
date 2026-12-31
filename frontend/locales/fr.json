@@ -384,6 +384,7 @@
   "join.unseen": "Le serveur ne voit pas votre adresse. Demandez au propriétaire de vous laisser entrer.",
   "join.until": "Ouvert jusqu'au {date}",
 
+  "terminal.lockdown": "Un verrouillage a mis fin à la session.",
   "terminal.accessRemoved": "Vous n'avez plus accès.",
   "terminal.blocked": "Portlyn n'a pas le droit de se connecter à cette adresse.",
   "terminal.clipboardDenied": "Le navigateur ne permet pas de lire le presse-papiers.",
