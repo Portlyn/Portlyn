@@ -747,6 +747,52 @@ paths:
       responses:
         "200": { description: Profile, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
 
+  /me/apps:
+    get:
+      summary: Services the current user can open
+      responses:
+        "200":
+          description: Apps by name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  apps:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        host: { type: string }
+                        path: { type: string }
+                        section: { type: string, description: First service group by name }
+                        down: { type: boolean }
+                        pinned: { type: boolean }
+                        opened_at: { type: string, format: date-time }
+
+  /me/apps/{id}/pin:
+    put:
+      summary: Pin an app to the top of the own start page
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [pinned], properties: { pinned: { type: boolean } } } } }
+      responses:
+        "204": { description: Saved }
+        "404": { description: Not an app of the user }
+
+  /me/apps/{id}/opened:
+    post:
+      summary: Remember when an app was opened last
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Saved }
+        "404": { description: Not an app of the user }
+
   /me/password:
     post:
       summary: Change the current user's password

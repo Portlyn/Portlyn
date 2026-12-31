@@ -1,0 +1,110 @@
+package http
+
+import (
+	stdhttp "net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"portlyn/internal/auth"
+	"portlyn/internal/domain"
+)
+
+// myApp is a service on somebody's start page.
+type myApp struct {
+	ID       uint       `json:"id"`
+	Name     string     `json:"name"`
+	Host     string     `json:"host"`
+	Path     string     `json:"path"`
+	Section  string     `json:"section,omitempty"`
+	Down     bool       `json:"down"`
+	Pinned   bool       `json:"pinned"`
+	OpenedAt *time.Time `json:"opened_at,omitempty"`
+}
+
+func (s *Server) handleMyApps(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	user, _ := auth.UserFromContext(r.Context())
+	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
+	services, err := s.services.List(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	services = slices.DeleteFunc(services, func(item domain.Service) bool { return !openableApp(user, groupIDs, item) })
+	shortcuts, err := s.appShortcuts.ByService(r.Context(), user.ID)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	health := s.lastServicesHealth(r.Context(), services)
+	apps := make([]myApp, 0, len(services))
+	for _, item := range services {
+		shortcut := shortcuts[item.ID]
+		apps = append(apps, myApp{
+			ID: item.ID, Name: item.Name, Host: domain.ServiceHost(item), Path: item.Path, Section: sectionName(item),
+			Down: health[item.ID].Status == "unhealthy", Pinned: shortcut.Pinned, OpenedAt: shortcut.OpenedAt,
+		})
+	}
+	slices.SortStableFunc(apps, func(a, b myApp) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	writeJSON(w, stdhttp.StatusOK, map[string]any{"apps": apps})
+}
+
+func openableApp(user *domain.User, groupIDs []uint, item domain.Service) bool {
+	return item.Enabled && !strings.HasPrefix(domain.ServiceHost(item), "*") && viewerCanAccessService(user, groupIDs, item)
+}
+
+func sectionName(item domain.Service) string {
+	names := make([]string, 0, len(item.ServiceGroups))
+	for _, group := range item.ServiceGroups {
+		names = append(names, group.Name)
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return slices.Min(names)
+}
+
+// myAppFromRequest answers 404 for everything the user cannot open.
+func (s *Server) myAppFromRequest(w stdhttp.ResponseWriter, r *stdhttp.Request) (userID, serviceID uint, ok bool) {
+	item, ok := s.loadService(w, r)
+	if !ok {
+		return 0, 0, false
+	}
+	user, _ := auth.UserFromContext(r.Context())
+	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
+	if !openableApp(user, groupIDs, *item) {
+		writeError(w, stdhttp.StatusNotFound, "not_found", "not found")
+		return 0, 0, false
+	}
+	return user.ID, item.ID, true
+}
+
+func (s *Server) handlePinMyApp(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	var request struct {
+		Pinned *bool `json:"pinned" validate:"required"`
+	}
+	if !s.decodeAndValidate(w, r, &request) {
+		return
+	}
+	userID, serviceID, ok := s.myAppFromRequest(w, r)
+	if !ok {
+		return
+	}
+	if err := s.appShortcuts.Pin(r.Context(), userID, serviceID, *request.Pinned); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	w.WriteHeader(stdhttp.StatusNoContent)
+}
+
+func (s *Server) handleOpenedMyApp(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	userID, serviceID, ok := s.myAppFromRequest(w, r)
+	if !ok {
+		return
+	}
+	if err := s.appShortcuts.Opened(r.Context(), userID, serviceID, time.Now().UTC()); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	w.WriteHeader(stdhttp.StatusNoContent)
+}

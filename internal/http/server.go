@@ -69,6 +69,7 @@ type Server struct {
 	accessLog        *accesslog.Recorder
 	updates          *updatecheck.Checker
 	backups          *backup.Keeper
+	appShortcuts     *store.AppShortcutStore
 	webauthn         *auth.WebAuthnService
 	geoip            *geoip.Lookup
 	countryDatabase  *geoip.Updater
@@ -160,6 +161,7 @@ func NewServer(
 		users:            userStore,
 		apiTokens:        store.NewAPITokenStore(db),
 		portForwards:     store.NewPortForwardStore(db),
+		appShortcuts:     store.NewAppShortcutStore(db),
 		countryUploads:   store.NewCountryDatabaseStore(db),
 		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
@@ -274,6 +276,9 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Use(auth.RejectAPIToken)
 				r.Post("/me/account-setup", s.handleCompleteAccountSetup)
 				r.Post("/me/password", s.handleChangeOwnPassword)
+				r.Get("/me/apps", s.handleMyApps)
+				r.Put("/me/apps/{id}/pin", s.handlePinMyApp)
+				r.Post("/me/apps/{id}/opened", s.handleOpenedMyApp)
 				r.Get("/me/mfa", s.handleGetMyMFAStatus)
 				r.Post("/me/mfa/setup", s.handleBeginMyMFASetup)
 				r.Post("/me/mfa/enable", s.handleEnableMyMFA)
