@@ -12,8 +12,11 @@ const VIEWER = "viewer@example.test";
 function startApp() {
   const server = createServer((request, response) => {
     response.setHeader("Content-Type", "text/html");
-    const text = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
-    response.end(`<h1>${text(`${request.method} ${request.url}`)}</h1><p>${text(request.headers.authorization ?? "no header")}</p>`);
+    const seen = [`${request.method} ${request.url}`, request.headers.authorization ?? "no header"].map(encodeURIComponent);
+    response.end(`<h1></h1><p></p><script>
+      document.querySelector("h1").textContent = decodeURIComponent("${seen[0]}");
+      document.querySelector("p").textContent = decodeURIComponent("${seen[1]}");
+    </script>`);
   });
   return new Promise<Server>((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
@@ -80,7 +83,7 @@ test.describe("signing in for a service", () => {
     expect(page.url()).toBe(address);
 
     const header = await page.evaluate(async () => (await fetch("/docs/api", { headers: { Authorization: "Bearer app-token" } })).text());
-    expect(header).toContain("Bearer app-token");
+    expect(header).toContain(encodeURIComponent("Bearer app-token"));
   });
 
   test("answers scripts with a status", async ({ request }) => {
