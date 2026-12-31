@@ -69,7 +69,9 @@ func (s *Service) CheckServiceKey(ctx context.Context, value string, serviceID u
 	}
 	item, err := s.findServiceKey(ctx, prefix, value, serviceID, now)
 	if err == nil {
-		if item.LastUsedAt == nil || now.Sub(*item.LastUsedAt) >= serviceKeyTouchInterval {
+		// An app loads many pictures at once, only one of these requests waits for the write.
+		due := item.LastUsedAt == nil || now.Sub(*item.LastUsedAt) >= serviceKeyTouchInterval
+		if due && s.touchedServiceKeys.lock(prefix, now, serviceKeyTouchInterval) {
 			_ = s.serviceKeys.TouchLastUsed(ctx, item.ID, now)
 		}
 		return item, nil
@@ -119,7 +121,8 @@ func (l *lockouts) locked(key string, now time.Time) bool {
 	return now.Before(l.until[key])
 }
 
-func (l *lockouts) lock(key string, now time.Time, window time.Duration) {
+// lock is false when the key was locked already.
+func (l *lockouts) lock(key string, now time.Time, window time.Duration) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.until == nil {
@@ -130,7 +133,11 @@ func (l *lockouts) lock(key string, now time.Time, window time.Duration) {
 			delete(l.until, old)
 		}
 	}
+	if _, locked := l.until[key]; locked {
+		return false
+	}
 	l.until[key] = now.Add(window)
+	return true
 }
 
 const ServiceKeyCookiePrefix = "portlyn_service_key_"

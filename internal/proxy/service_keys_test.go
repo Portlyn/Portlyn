@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -326,5 +329,55 @@ func TestOnlyProgramsAreAskedForAPassword(t *testing.T) {
 		if got := gate.serve(http.MethodGet, wiki+"/", http.Header{name: {value}}).Header().Get("WWW-Authenticate"); got != "" {
 			t.Errorf("a browser known by %s asks for a password in the middle of a page", name)
 		}
+	}
+}
+
+// slowKeys counts the writes and can fail like a database that does not answer.
+type slowKeys struct {
+	*store.ServiceKeyStore
+	writes atomic.Int32
+	down   atomic.Bool
+}
+
+func (s *slowKeys) FindByPrefix(ctx context.Context, prefix string) (*domain.ServiceKey, error) {
+	if s.down.Load() {
+		return nil, errors.New("database is locked")
+	}
+	return s.ServiceKeyStore.FindByPrefix(ctx, prefix)
+}
+
+func (s *slowKeys) TouchLastUsed(ctx context.Context, id uint, at time.Time) error {
+	s.writes.Add(1)
+	time.Sleep(50 * time.Millisecond)
+	return s.ServiceKeyStore.TouchLastUsed(ctx, id, at)
+}
+
+func TestManyRequestsWriteTheLastUseOnce(t *testing.T) {
+	gate := newKeyGate(t, ManagerOptions{}, protectedRoute(echo(t)))
+	key, _ := gate.addKey(t, domain.ServiceKey{Name: "Phone"})
+	keys := &slowKeys{ServiceKeyStore: store.NewServiceKeyStore(gate.db)}
+	gate.auth.SetServiceKeyStore(keys)
+	var all sync.WaitGroup
+	for range 40 {
+		all.Go(func() {
+			if rec := gate.serve(http.MethodGet, wiki+"/", http.Header{"X-Portlyn-Key": {key}}); rec.Code != http.StatusOK {
+				t.Errorf("%d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+	all.Wait()
+	if got := keys.writes.Load(); got != 1 {
+		t.Fatalf("%d writes for requests at the same time", got)
+	}
+}
+
+func TestAKeyThatCannotBeCheckedIsNotCalledWrong(t *testing.T) {
+	gate := newKeyGate(t, ManagerOptions{}, protectedRoute(echo(t)))
+	key, _ := gate.addKey(t, domain.ServiceKey{Name: "Phone"})
+	keys := &slowKeys{ServiceKeyStore: store.NewServiceKeyStore(gate.db)}
+	keys.down.Store(true)
+	gate.auth.SetServiceKeyStore(keys)
+	if rec := gate.serve(http.MethodGet, wiki+"/", http.Header{"X-Portlyn-Key": {key}}); rec.Code != http.StatusServiceUnavailable || errorCode(rec) != "key_unchecked" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }

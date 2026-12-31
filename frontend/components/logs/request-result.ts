@@ -26,6 +26,7 @@ const reasons: Record<string, string> = {
   service_key: "Opened with a key in the address",
   invalid_key: "Refused, wrong key",
   expired_key: "Refused, the key has ended",
+  key_unchecked: "The key could not be checked",
   key_scope: "Refused, the key is not for this path or method",
   key_in_address: "Refused, the key may not be in the address",
   too_many_wrong_keys: "Refused, too many wrong keys"

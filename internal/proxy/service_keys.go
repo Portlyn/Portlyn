@@ -120,7 +120,10 @@ func (m *Manager) openWithKey(w http.ResponseWriter, r *http.Request, route *Rou
 		refusal = keyRefusal{status: http.StatusTooManyRequests, code: "too_many_wrong_keys", message: "too many wrong keys, try again later"}
 	case errors.Is(err, auth.ErrServiceKeyExpired):
 		refusal = keyRefusal{status: http.StatusUnauthorized, code: "expired_key", message: "this key has expired"}
+	case errors.Is(err, auth.ErrInvalidToken):
 	case err != nil:
+		// An app that is told 401 here would throw a good key away.
+		refusal = keyRefusal{status: http.StatusServiceUnavailable, code: "key_unchecked", message: "the key cannot be checked right now"}
 	case (sent.inAddress || sent.inCookie) && !key.InAddress:
 		refusal = keyRefusal{status: http.StatusForbidden, code: "key_in_address", message: "this key may not be sent in the address"}
 	case !keyCovers(*key, r, path):
