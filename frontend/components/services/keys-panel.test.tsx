@@ -41,6 +41,8 @@ it("lets the mobile app of a known service in, after the rules that exist", asyn
   const rule = { name: "", action: "deny" as const, sources: [], paths: ["/x"] };
   const { rerender } = render(<KeysPanel service={{ ...photos, access_rules: [rule] }} busy={false} onRules={onRules} />);
   fireEvent.click(await screen.findByRole("button", { name: "Let the mobile app in" }));
+  expect(onRules).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "Let in" }));
   const [rules] = onRules.mock.calls[0];
   expect(rules.map((item: { action: string }) => item.action)).toEqual(["deny", "authenticate", "allow"]);
   rerender(<KeysPanel service={{ ...photos, access_rules: rules }} busy={false} onRules={onRules} />);

@@ -15,7 +15,9 @@
 }
 
 .head h2 {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
   margin-inline-end: auto;
   font-size: 15px;
   font-weight: 600;
@@ -27,6 +29,16 @@
   color: var(--text-2);
   font-size: 13px;
   font-weight: 400;
+}
+
+.filters,
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.actions {
+  margin-inline-start: auto;
 }
 
 .body {
@@ -88,6 +100,16 @@
 }
 
 @media (max-width: 640px) {
+  .filters,
+  .head > [role="group"]:not(:last-child) {
+    order: 5;
+    width: 100%;
+  }
+
+  .head > [role="group"]:not(:last-child) > button {
+    flex: 1;
+  }
+
   .head input[type="search"] {
     order: 5;
     width: 100%;

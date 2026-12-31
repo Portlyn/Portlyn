@@ -32,10 +32,10 @@ export function MorePanel({ service, onEdit }: { service: Service; onEdit: () =>
   ];
   return (
     <Panel>
-      <PanelHead title="More" note={items.some(Boolean) ? undefined : "defaults"}>
+      <PanelHead title="Options" note={items.some(Boolean) ? undefined : "defaults"}>
         <Button onClick={onEdit}>Edit</Button>
       </PanelHead>
-      <Facts items={items} />
+      <Facts narrow items={items} />
     </Panel>
   );
 }

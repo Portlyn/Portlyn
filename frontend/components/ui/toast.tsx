@@ -5,6 +5,7 @@ import { IconX } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 
 import { ApiError } from "@/lib/api";
+import { sentence } from "@/lib/format";
 import { hasText, speaksEnglish, t, useT } from "@/lib/language";
 import styles from "./toast.module.css";
 
@@ -12,7 +13,7 @@ const manager = Toast.createToastManager();
 
 function textOf(err: ApiError, fallback: string) {
   const key = `error.${err.code}`;
-  if (speaksEnglish()) return err.message;
+  if (speaksEnglish()) return sentence(err.message);
   return hasText(key) ? t(key) : fallback;
 }
 

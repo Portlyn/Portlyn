@@ -17,7 +17,6 @@ import {
   servicesUsing
 } from "@/components/certificates/certificate-state";
 import { CertificateStatus } from "@/components/certificates/certificate-status";
-import styles from "@/components/certificates/certificates.module.css";
 import type { PemPayload } from "@/components/certificates/pem";
 import { plural } from "@/components/domains/plural";
 import { useLayer } from "@/lib/use-layer";
@@ -28,7 +27,7 @@ import { LoadingRows } from "@/components/ui/empty";
 import { SearchInput } from "@/components/ui/field";
 import { RowMenu } from "@/components/ui/menu";
 import { LoadError } from "@/components/ui/notice";
-import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
+import { PageStack, Panel, PanelFilters, PanelHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { type Column, DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
@@ -169,7 +168,7 @@ function Certificates() {
       <Panel>
         <PanelHead title="Certificates">
           {items && items.length > 0 ? (
-            <div className={styles.filters}>
+            <PanelFilters>
               <SearchInput label="Search certificates" value={query} onChange={setQuery} />
               <Select
                 bare
@@ -179,7 +178,7 @@ function Certificates() {
                 clearLabel="All"
                 options={Object.entries(filters).map(([value, { label }]) => ({ value, label }))}
               />
-            </div>
+            </PanelFilters>
           ) : null}
           <Button onClick={() => openDrawer(null, "import")} disabled={domains.length === 0}>
             Import

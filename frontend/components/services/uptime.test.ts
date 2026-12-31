@@ -21,7 +21,7 @@ describe("uptime", () => {
   });
 
   it("never rounds an outage away", () => {
-    expect(uptimeShare([{ checks: 86_400, failures: 1 }])).toBe("99,99%");
+    expect(uptimeShare([{ checks: 86_400, failures: 1 }])).toBe("99.99%");
     expect(uptimeShare([{ checks: 10, failures: 0 }])).toBe("100%");
     expect(uptimeShare([{ checks: 0, failures: 0 }])).toBeNull();
   });

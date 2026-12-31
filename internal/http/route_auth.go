@@ -70,12 +70,15 @@ func (s *Server) handleCreateSessionBridgeToken(w stdhttp.ResponseWriter, r *std
 	}
 	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
 	session, _ := auth.SessionFromContext(r.Context())
-	allowed, err := s.sessionBridgeHostAllowed(r, user, groupIDs, access.ProvidersOf(session), host)
+	allowed, refusedBy, err := s.sessionBridgeHostAllowed(r, user, groupIDs, access.ProvidersOf(session), host)
 	if err != nil {
 		s.internalError(w, err)
 		return
 	}
 	if !allowed {
+		if refusedBy != nil {
+			s.logRefusedSignIn(r, user, *refusedBy, host)
+		}
 		writeError(w, stdhttp.StatusForbidden, "forbidden", "bridge host is not a service you can access")
 		return
 	}
@@ -91,13 +94,14 @@ func (s *Server) handleCreateSessionBridgeToken(w stdhttp.ResponseWriter, r *std
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"token": bridgeToken})
 }
 
-func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User, groupIDs, providers []uint, host string) (bool, error) {
+// sessionBridgeHostAllowed also names the service that does not let the user in.
+func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User, groupIDs, providers []uint, host string) (bool, *domain.Service, error) {
 	if adminHost := normalizeBridgeHost(s.dashboardURL()); adminHost != "" && adminHost == host {
-		return false, nil
+		return false, nil, nil
 	}
 	services, err := s.services.List(r.Context())
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	candidates := make([]domain.Service, 0, 1)
 	exact := false
@@ -115,6 +119,7 @@ func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User,
 		}
 		candidates = append(candidates, item)
 	}
+	var refusedBy *domain.Service
 	for _, item := range candidates {
 		if !domain.LoginAllowedOnHost(item, host) {
 			continue
@@ -127,10 +132,13 @@ func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User,
 			continue
 		}
 		if accessThrough(user, groupIDs, providers, terms) != "" {
-			return true, nil
+			return true, nil, nil
+		}
+		if refusedBy == nil {
+			refusedBy = &item
 		}
 	}
-	return false, nil
+	return false, refusedBy, nil
 }
 
 func (s *Server) handleRoutePIN(w stdhttp.ResponseWriter, r *stdhttp.Request) {

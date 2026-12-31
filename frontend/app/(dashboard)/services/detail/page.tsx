@@ -53,7 +53,7 @@ const titles: Partial<Record<Layer, string>> = {
   target: "Target",
   health: "Health check",
   maintenance: "Maintenance",
-  more: "More"
+  more: "Options"
 };
 
 function ServiceDetail({ id }: { id: number }) {
@@ -181,6 +181,7 @@ function ServiceDetail({ id }: { id: number }) {
             {redirect || isWildcardHost(serviceHostname(item)) ? null : (
               <ExposurePanel service={item} report={reports.find((report) => report.service_id === item.id)} onChecked={around.reload} />
             )}
+            {redirect || terminal ? null : <MorePanel service={item} onEdit={() => layer.show("more")} />}
           </>
         }
       >
@@ -198,11 +199,10 @@ function ServiceDetail({ id }: { id: number }) {
         />
         <ContainerNote link={container} onKeepPaused={() => void save({ enabled: false })} />
         {terminal ? <TerminalPanel service={item} /> : null}
-        <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={labelled?.fixed.includes("access") ? undefined : () => layer.show("access")} />
-        <SharingPanels service={item} open={shows("share")} onClose={layer.close} />
+        <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={labelled?.fixed.includes("access") ? undefined : () => layer.show("access")} onAddRule={() => layer.show("rules")} />
         <RulesPanel service={item} onEdit={() => layer.show("rules")} />
+        <SharingPanels service={item} open={shows("share")} onClose={layer.close} />
         {terminal ? null : <KeysPanel service={item} busy={busy} onRules={(rules) => void save({ access_rules: rules })} />}
-        {redirect || terminal ? null : <MorePanel service={item} onEdit={() => layer.show("more")} />}
         {redirect || item.kind === "vnc" ? null : <UptimePanel serviceID={item.id} />}
         <TrafficPanel serviceID={item.id} />
         <RecentRequests serviceID={item.id} />

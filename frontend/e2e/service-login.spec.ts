@@ -123,6 +123,7 @@ test.describe("signing in for a service", () => {
 
   test("opens every app from the list", async ({ page, context }) => {
     await page.goto("/login");
+    await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
     await api(context, "POST", "/auth/login", { email: VIEWER, password: "InitialPassword!2026" });
     await api(context, "POST", "/me/account-setup", { email: VIEWER, password: ADMIN_PASSWORD });
     await page.goto("/");

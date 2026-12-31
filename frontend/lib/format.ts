@@ -1,3 +1,6 @@
+/** The dashboard speaks English, with the day before the month. */
+export const LOCALE = "en-GB";
+
 export function hasDate(value?: string | null): value is string {
   if (!value) {
     return false;
@@ -11,16 +14,22 @@ export function formatDateTime(value?: string | null, empty = "Never") {
     return empty;
   }
 
-  return new Intl.DateTimeFormat("de-DE", {
+  return new Intl.DateTimeFormat(LOCALE, {
     dateStyle: "medium",
     timeStyle: "short"
   }).format(new Date(value));
 }
 
 export function formatNumber(value: number, digits = 2) {
-  return new Intl.NumberFormat("de-DE", {
+  return new Intl.NumberFormat(LOCALE, {
     maximumFractionDigits: digits
   }).format(value);
+}
+
+/** The API writes its messages in lower case and without a full stop. */
+export function sentence(text: string) {
+  const start = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?]$/.test(start) ? start : `${start}.`;
 }
 
 /** For example "in 12 days" or "2 hours ago". */

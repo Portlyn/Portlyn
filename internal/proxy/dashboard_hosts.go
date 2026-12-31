@@ -7,7 +7,7 @@ import (
 )
 
 // StaticPages adds the security headers of the dashboard to its files.
-func StaticPages(pages http.Handler, scriptHashes []string) http.Handler {
+func StaticPages(pages http.Handler, scriptHashes func(address string) []string) http.Handler {
 	return withStaticSecurityHeaders(pages, scriptHashes)
 }
 

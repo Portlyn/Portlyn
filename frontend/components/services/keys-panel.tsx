@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
 import { RowMenu } from "@/components/ui/menu";
 import { CopyLine, LoadError } from "@/components/ui/notice";
-import { Panel, PanelHead } from "@/components/ui/panel";
+import { Panel, PanelActions, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import { type Column, DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
@@ -69,6 +69,7 @@ export function KeysPanel({ service, onRules, busy }: { service: Service; onRule
   const { data: items, error, reload } = useResource(() => apiFetch<ServiceKey[]>(api), "The keys could not be loaded.", 30_000);
   const form = useLayer<true>();
   const created = useLayer<ServiceKeyCreated>();
+  const opening = useLayer<string>();
   const revocation = useLayer<ServiceKey>();
   const action = useAction();
 
@@ -98,12 +99,14 @@ export function KeysPanel({ service, onRules, busy }: { service: Service; onRule
   return (
     <Panel>
       <PanelHead title="Keys for apps" note={items?.length === 0 ? "none" : undefined}>
-        {app && !letsAppIn(rules, app, service.path) ? (
-          <Button busy={busy} onClick={() => onRules([...rules, ...rulesForApp(app, service.path)])}>
-            Let the mobile app in
-          </Button>
-        ) : null}
-        <Button onClick={() => form.show(true)}>New key</Button>
+        <PanelActions>
+          {app && !letsAppIn(rules, app, service.path) ? (
+            <Button busy={busy} onClick={() => opening.show(app)}>
+              Let the mobile app in
+            </Button>
+          ) : null}
+          <Button onClick={() => form.show(true)}>New key</Button>
+        </PanelActions>
       </PanelHead>
       {error ? <LoadError message={error} onRetry={reload} /> : null}
       {items?.length ? (
@@ -151,6 +154,19 @@ export function KeysPanel({ service, onRules, busy }: { service: Service; onRule
       >
         {created.item ? <CreatedKey service={service} item={created.item} /> : null}
       </Dialog>
+      <ConfirmDialog
+        open={opening.open}
+        onClose={opening.close}
+        onConfirm={() => {
+          if (app) onRules([...rules, ...rulesForApp(app, service.path)]);
+          opening.close();
+        }}
+        title={`Let the ${opening.item} app in?`}
+        confirmLabel="Let in"
+        busy={busy}
+      >
+        <p>What the app calls opens without a sign-in here. {opening.item} still asks for its own.</p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={revocation.open}
         onClose={revocation.close}

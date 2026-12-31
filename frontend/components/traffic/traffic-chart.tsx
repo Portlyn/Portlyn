@@ -3,12 +3,12 @@
 import { useState } from "react";
 
 import { cx } from "@/lib/cx";
-import { formatNumber } from "@/lib/format";
+import { formatNumber, LOCALE } from "@/lib/format";
 import { type Period, type TrafficBar, type TrafficHour, trafficBars } from "@/lib/traffic";
 import styles from "./traffic.module.css";
 
-const clock = new Intl.DateTimeFormat("de-DE", { timeStyle: "short" });
-const day = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit" });
+const clock = new Intl.DateTimeFormat(LOCALE, { timeStyle: "short" });
+const day = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" });
 
 function barLabel({ start }: TrafficBar, period: Period) {
   if (period === "1") return clock.format(start);

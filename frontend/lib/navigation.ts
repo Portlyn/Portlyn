@@ -29,15 +29,15 @@ export const sections: Section[] = [
       { label: "Domains", href: "/domains" },
       { label: "Certificates", href: "/certificates" },
       { label: "DNS providers", href: "/dns-providers" }
-    ],
-    phone: true
+    ]
   },
   {
     label: "Network",
     icon: "network",
     pages: [
       { label: "Nodes", href: "/nodes" },
-      { label: "Devices", href: "/clients" }
+      { label: "Devices", href: "/clients" },
+      { label: "Networks", href: "/networks" }
     ]
   },
   {
@@ -47,9 +47,9 @@ export const sections: Section[] = [
       { label: "Users", href: "/users" },
       { label: "Groups", href: "/groups" },
       { label: "Device certificates", href: "/device-certificates" },
-      { label: "Networks", href: "/networks" },
       { label: "Tester", href: "/access-tester" }
-    ]
+    ],
+    phone: true
   },
   {
     label: "Logs",

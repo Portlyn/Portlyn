@@ -8,6 +8,7 @@ import { authMessage } from "@/components/auth/messages";
 import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { LinkButton } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
+import { ApiError } from "@/lib/api";
 import { homeFor } from "@/lib/navigation";
 import { useT } from "@/lib/language";
 import { type OpenInvitation, openInvitation } from "@/lib/people";
@@ -30,7 +31,7 @@ export default function InvitePage() {
       }
       openInvitation(token)
         .then((person) => setInvitation({ token, person }))
-        .catch(setError);
+        .catch((err) => setError(err instanceof ApiError && err.code === "validation_error" ? "incomplete" : err));
     };
     read();
     window.addEventListener("hashchange", read);

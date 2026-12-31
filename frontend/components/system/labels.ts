@@ -22,10 +22,6 @@ export function onOff(value: boolean | undefined) {
   return value ? "On" : "Off";
 }
 
-export function yesNo(value: boolean | undefined) {
-  return value ? "Yes" : "No";
-}
-
 /** Listen addresses such as ":8080" mean every address of the machine. */
 export function listenLabel(address: string | undefined) {
   if (!address) return "Off";

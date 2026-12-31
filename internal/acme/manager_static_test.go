@@ -102,3 +102,25 @@ func writeSelfSignedCert(certFile, keyFile, commonName string, notAfter time.Tim
 	keyBytes := x509.MarshalPKCS1PrivateKey(key)
 	return os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: keyBytes}), 0o600)
 }
+
+func TestStoredCertificatesCountAsHTTPS(t *testing.T) {
+	cfg := config.Config{DatabaseDriver: "sqlite", DatabasePath: filepath.Join(t.TempDir(), "portlyn.db"), JWTSecret: "12345678901234567890123456789012", ProxyHTTPSAddr: ":443"}
+	db, err := store.NewDatabase(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewManager(cfg, db, store.NewCertificateStore(db), store.NewDomainStore(db), store.NewDNSProviderStore(db), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := manager.Status(context.Background()); manager.HasHTTPS() || status.Reason != "tls_disabled" {
+		t.Fatalf("before the port is open: %+v", status)
+	}
+	manager.SetServing()
+	if status := manager.Status(context.Background()); !manager.HasHTTPS() || status.Level != "ok" {
+		t.Fatalf("while serving: %+v", status)
+	}
+}

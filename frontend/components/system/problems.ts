@@ -1,5 +1,5 @@
 import type { Tone } from "@/components/ui/status";
-import { formatDateTime, formatRelative, hasDate } from "@/lib/format";
+import { formatDateTime, formatRelative, hasDate, LOCALE } from "@/lib/format";
 import type { SystemOverview } from "@/lib/types";
 
 export interface Problem {
@@ -14,9 +14,11 @@ export interface Problem {
 }
 
 const settingsWarnings: Record<string, { title: string; area: string }> = {
-  otp_without_smtp: { title: "Email codes are on, but no email server is set up", area: "email" },
   smtp_incomplete: { title: "The email server is not completely set up", area: "email" }
 };
+
+/** Email codes are on from the start. Without a server they are not offered, services that need them are listed by name. */
+const choices = new Set(["admin_mfa_required", "otp_without_smtp"]);
 
 /** Names of the first three and how many more there are. */
 function listed(names: string[]) {
@@ -81,7 +83,7 @@ function accessMistake({ name, reasons }: SystemOverview["warnings"]["risky_serv
 function sinceText(value: string, now: number) {
   const date = new Date(value);
   return date.toDateString() === new Date(now).toDateString()
-    ? date.toLocaleTimeString("de-DE", { timeStyle: "short" })
+    ? date.toLocaleTimeString(LOCALE, { timeStyle: "short" })
     : formatDateTime(value);
 }
 
@@ -139,7 +141,7 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
       return { key: `cluster-${item.name}`, tone: item.level === "error" ? "bad" : "warn", title: known ?? item.name, text, area: "Server" };
     });
   const settings = warnings.config
-    .filter((item) => item.code !== "admin_mfa_required")
+    .filter((item) => !choices.has(item.code))
     .map((item): Problem => {
       const problem = databaseProblem(item, now) ?? hiddenProblem(item);
       if (problem) return problem;

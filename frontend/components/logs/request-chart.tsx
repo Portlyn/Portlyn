@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, LOCALE } from "@/lib/format";
 import type { AccessLogEntry } from "@/lib/types";
 import styles from "./logs.module.css";
 import { type Bucket, requestHistory, stepLabel } from "./request-buckets";
 
 const BAR = 26;
-const clock = new Intl.DateTimeFormat("de-DE", { timeStyle: "short" });
-const exactClock = new Intl.DateTimeFormat("de-DE", { timeStyle: "medium" });
+const clock = new Intl.DateTimeFormat(LOCALE, { timeStyle: "short" });
+const exactClock = new Intl.DateTimeFormat(LOCALE, { timeStyle: "medium" });
 
 export function RequestChart({ entries, complete }: { entries: AccessLogEntry[]; complete: boolean }) {
   const [hovered, setHovered] = useState<number | null>(null);

@@ -156,3 +156,9 @@
     inset: 4px 4px auto auto;
   }
 }
+
+@media (max-width: 640px) {
+  .home input[type="search"] {
+    width: 100%;
+  }
+}

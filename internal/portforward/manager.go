@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -357,7 +358,7 @@ func (r *runner) listened(protocol string, offset int, err error) {
 }
 
 func listenErrorText(protocol string, port int, err error) string {
-	where := protocol + " port " + strconv.Itoa(port)
+	where := strings.ToUpper(protocol) + " port " + strconv.Itoa(port)
 	switch {
 	case errors.Is(err, syscall.EADDRINUSE):
 		return where + " is already in use on this host"

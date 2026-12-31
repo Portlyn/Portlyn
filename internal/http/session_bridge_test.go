@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"portlyn/internal/audit"
 	"portlyn/internal/domain"
 )
 
@@ -100,5 +101,36 @@ func TestSessionBridgeIsScopedToServiceHost(t *testing.T) {
 	}
 	if _, _, _, err := server.auth.AuthenticateHostSessionToken(ctx, hostToken, "app.example.com"); err == nil {
 		t.Fatal("host token must stop working once its session is revoked")
+	}
+}
+
+func TestSignedInWithoutAccessIsLogged(t *testing.T) {
+	server, cleanup := newIntegrationServer(t)
+	defer cleanup()
+	ctx := context.Background()
+	token := loginAsAdmin(t, server, "max@example.com", "StrongPass123!")
+	sink := &auditSink{}
+	server.audit = audit.NewLogger(sink)
+	zone := &domain.Domain{Name: "example.com", Type: "manual"}
+	if err := server.domains.Create(ctx, zone); err != nil {
+		t.Fatal(err)
+	}
+	photos := &domain.Service{Name: "Photos", DomainID: zone.ID, Subdomain: "photos", Path: "/", TargetURL: "http://127.0.0.1:9000", TLSMode: "auto", AccessMode: domain.AccessModeRestricted, AllowedRoles: domain.JSONStringSlice{"viewer"}, Enabled: true}
+	if err := server.services.Create(ctx, photos); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"photos.example.com", "unknown.example.com"} {
+		if rec := requestSessionBridge(t, server, token, host); rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: got %d", host, rec.Code)
+		}
+	}
+	var refused []audit.AuditEvent
+	for _, event := range sink.events {
+		if event.Action == "proxy_access" {
+			refused = append(refused, event)
+		}
+	}
+	if len(refused) != 1 || refused[0].ResourceID == nil || *refused[0].ResourceID != photos.ID || refused[0].UserID == nil || refused[0].Host != "photos.example.com" {
+		t.Fatalf("got %+v", refused)
 	}
 }

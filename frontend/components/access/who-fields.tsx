@@ -1,8 +1,11 @@
 "use client";
 
+import { useState } from "react";
+
 import { ProviderChoice } from "@/components/access/provider-choice";
 import { usePeople } from "@/components/access/use-people";
 import { Choices, Switch, TextField } from "@/components/ui/field";
+import { More } from "@/components/ui/more";
 import { MultiSelect, Select, TagsField } from "@/components/ui/select";
 import type { TagParseResult } from "@/lib/access-rules";
 import type { AccessDraft, Who } from "@/lib/service-access";
@@ -51,6 +54,7 @@ export function WhoFields({
 }) {
   const offered = accountOnly ? options.filter(({ value }) => value === "account" || value === "members") : options;
   const people = usePeople();
+  const [detailed] = useState(draft.sso || draft.certificate !== "");
   const isPerson = (entry: string) => entry.startsWith("user:");
   const named = draft.members.filter(isPerson);
   const personOptions = [...people].map(([id, name]) => ({ value: `user:${id}`, label: name }));
@@ -89,12 +93,6 @@ export function WhoFields({
           error={errors.members}
         />
       ) : null}
-      {draft.who === "account" || draft.who === "members" ? (
-        <>
-          <Switch label="Only through single sign-on" checked={draft.sso} onChange={(sso) => onChange({ sso })} />
-          {draft.sso ? <ProviderChoice values={draft.providers} onChange={(providers) => onChange({ providers })} /> : null}
-        </>
-      ) : null}
       {draft.who === "email" ? (
         <TagsField
           label="Allowed addresses"
@@ -119,14 +117,22 @@ export function WhoFields({
         <TextField label="Hint for visitors" placeholder="None" value={draft.hint} onChange={(hint) => onChange({ hint })} />
       ) : null}
       {["account", "members", "email", "pin"].includes(draft.who) ? (
-        <Select
-          label="Device certificate"
-          clearLabel="Not asked for"
-          placeholder="Not asked for"
-          options={accountOnly ? certificateOptions.filter(({ value }) => value === "required") : certificateOptions}
-          value={draft.certificate || null}
-          onChange={(value) => onChange({ certificate: (value ?? "") as AccessDraft["certificate"] })}
-        />
+        <More label="Sign-in" open={detailed}>
+          {draft.who === "account" || draft.who === "members" ? (
+            <>
+              <Switch label="Only through single sign-on" checked={draft.sso} onChange={(sso) => onChange({ sso })} />
+              {draft.sso ? <ProviderChoice values={draft.providers} onChange={(providers) => onChange({ providers })} /> : null}
+            </>
+          ) : null}
+          <Select
+            label="Device certificate"
+            clearLabel="Not asked for"
+            placeholder="Not asked for"
+            options={accountOnly ? certificateOptions.filter(({ value }) => value === "required") : certificateOptions}
+            value={draft.certificate || null}
+            onChange={(value) => onChange({ certificate: (value ?? "") as AccessDraft["certificate"] })}
+          />
+        </More>
       ) : null}
     </>
   );

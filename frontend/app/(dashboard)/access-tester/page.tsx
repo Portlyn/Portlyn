@@ -11,6 +11,7 @@ import { asksForCertificate, CERTIFICATES, type DeviceCertificate } from "@/comp
 import { Button } from "@/components/ui/button";
 import { LoadingRows } from "@/components/ui/empty";
 import { FieldRow, Form, TextField } from "@/components/ui/field";
+import { More } from "@/components/ui/more";
 import { LoadError } from "@/components/ui/notice";
 import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
@@ -137,17 +138,19 @@ function AccessTester() {
                   onChange={(value) => update({ address: value })}
                   error={checked && addressError}
                 />
-                <FieldRow>
-                  <TextField label="Path" placeholder="/" value={draft.path} onChange={(path) => update({ path })} />
-                  <Select label="Method" value={draft.method} options={methods} onChange={(method) => update({ method: method ?? "GET" })} />
-                </FieldRow>
-                <TextField
-                  label="Time"
-                  hint={draft.time ? undefined : "Now, if left empty"}
-                  type="datetime-local"
-                  value={draft.time}
-                  onChange={(time) => update({ time })}
-                />
+                <More>
+                  <FieldRow>
+                    <TextField label="Path" placeholder="/" value={draft.path} onChange={(path) => update({ path })} />
+                    <Select label="Method" value={draft.method} options={methods} onChange={(method) => update({ method: method ?? "GET" })} />
+                  </FieldRow>
+                  <TextField
+                    label="Time"
+                    hint={draft.time ? undefined : "Now, if left empty"}
+                    type="datetime-local"
+                    value={draft.time}
+                    onChange={(time) => update({ time })}
+                  />
+                </More>
                 <Button type="submit" variant="primary" busy={busy} disabled={!service}>
                   Check
                 </Button>

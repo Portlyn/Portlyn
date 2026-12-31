@@ -15,15 +15,17 @@ export function RulesPanel({ service, onEdit }: { service: Service; onEdit: () =
   const shared = group?.access_rules ?? [];
   const rules = [...own.map((rule) => ({ rule, from: "" })), ...shared.map((rule) => ({ rule, from: group?.name ?? "" }))];
   const names = usePlaceNames(operatorsIn([...own, ...shared]));
+  if (rules.length === 0) return null;
   return (
     <Panel>
-      <PanelHead title="Rules" note={rules.length === 0 ? "none" : undefined}>
+      <PanelHead title="Rules">
         <Button onClick={onEdit}>{own.length === 0 ? "Add" : "Edit"}</Button>
       </PanelHead>
       {rules.map(({ rule, from }, index) => (
         <div key={index} className={styles.rule}>
-          {ruleSentence(rule, names)}
-          {rule.name || from ? <small>{[rule.name, from && `Set in ${from}`].filter(Boolean).join(", ")}</small> : null}
+          {rule.name || ruleSentence(rule, names)}
+          {rule.name ? <small>{ruleSentence(rule, names)}</small> : null}
+          {from ? <small>Set in {from}</small> : null}
         </div>
       ))}
     </Panel>

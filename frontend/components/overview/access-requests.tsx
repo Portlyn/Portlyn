@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
+import { cx } from "@/lib/cx";
 import { formatRelative } from "@/lib/format";
 import type { AccessRequest } from "@/lib/people";
 import { fileOf, useSetupFile } from "@/lib/setup-file";
@@ -38,7 +39,7 @@ export function AccessRequests({
     const file = fileOf(setup, "services", request.service_id);
     const waits = busy && answering === request.id;
     return (
-      <div key={request.id} className={styles.item}>
+      <div key={request.id} className={cx(styles.item, styles.asked)}>
         <AppIcon hints={[request.service_name, service?.target_url ?? ""]} />
         <div>
           <strong>

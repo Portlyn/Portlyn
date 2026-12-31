@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import type { ContainerService } from "@/lib/containers";
+import { sentence } from "@/lib/format";
 
 export function ContainerNote({ link, onKeepPaused }: { link: ContainerService | null; onKeepPaused: () => void }) {
   if (!link || !(link.by_label || link.problem)) return null;
@@ -10,8 +11,4 @@ export function ContainerNote({ link, onKeepPaused }: { link: ContainerService |
       {link.problem ? ` ${sentence(link.problem)}` : ""}
     </Notice>
   );
-}
-
-function sentence(text: string) {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1).replace(/\.$/, "")}.`;
 }

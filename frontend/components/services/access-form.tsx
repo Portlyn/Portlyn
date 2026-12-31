@@ -11,9 +11,10 @@ import { HoursFields } from "@/components/services/hours-fields";
 import { isTerminal } from "@/components/services/service-state";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Form, Switch, TextArea } from "@/components/ui/field";
+import { More } from "@/components/ui/more";
 import { Select } from "@/components/ui/select";
 import { apiFetch } from "@/lib/api";
-import { limitFields, limitsOf } from "@/lib/limits";
+import { limitFields, limitsOf, sameLimits } from "@/lib/limits";
 import { type PlaceNames, placeName } from "@/lib/places";
 import {
   type AccessDraft,
@@ -76,6 +77,9 @@ export function AccessForm({
     devices_only: service.devices_only ?? false,
     device_sign_in_disabled: service.device_sign_in_disabled ?? false
   });
+  const [limited] = useState(
+    !sameLimits(limits, limitsOf()) || windows.length > 0 || message !== "" || staysOpen || devices.devices_only || devices.device_sign_in_disabled
+  );
   const [checked, setChecked] = useState(false);
   const [warning, setWarning] = useState<ReturnType<typeof wideningOf>>(null);
 
@@ -143,11 +147,13 @@ export function AccessForm({
             options={serviceGroups.map((group) => ({ value: String(group.id), label: group.name }))}
           />
         ) : null}
-        <AccessLimits limits={limits} onChange={(next) => setLimits((current) => ({ ...current, ...next }))} />
-        <DeviceFields value={devices} signIn={signsIn} onChange={setDevices} />
-        <HoursFields windows={windows} onChange={setWindows} />
-        <Switch label="Stays open during a lockdown" checked={staysOpen} onChange={setStaysOpen} />
-        <TextArea label="Message on the sign-in page" placeholder="None" value={message} onChange={setMessage} />
+        <More label="Limits and message" open={limited}>
+          <AccessLimits limits={limits} onChange={(next) => setLimits((current) => ({ ...current, ...next }))} />
+          <DeviceFields value={devices} signIn={signsIn} onChange={setDevices} />
+          <HoursFields windows={windows} onChange={setWindows} />
+          <Switch label="Stays open during a lockdown" checked={staysOpen} onChange={setStaysOpen} />
+          <TextArea label="Message on the sign-in page" placeholder="None" value={message} onChange={setMessage} />
+        </More>
       </Form>
       <ConfirmDialog
         open={warning !== null}

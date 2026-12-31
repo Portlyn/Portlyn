@@ -154,10 +154,7 @@ func main() {
 	}
 	cfg, err := config.LoadForStart()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Portlyn cannot start: the configuration has errors.")
-		fmt.Fprintln(os.Stderr, "")
-		printValidationIssues(os.Stderr, cfg.ValidationIssues(), false)
-		fmt.Fprintln(os.Stderr, "Run './portlyn doctor' to re-check, or './portlyn init' to generate a valid .env.")
+		printStartProblem(os.Stderr, cfg, err)
 		os.Exit(1)
 	}
 	// Compose files up to 1.7 set APP_VERSION=docker, which hides the real one.
@@ -678,7 +675,7 @@ func main() {
 		}
 		if httpsListener != nil {
 			acmeManager.SetServing()
-			if !acmeManager.HasHTTPS() {
+			if !acmeManager.Active() && !acmeManager.HasStaticCertificate() {
 				logger.Info("acme is disabled; https serves stored or self-signed certificates", "addr", cfg.ProxyHTTPSAddr)
 			}
 		}
@@ -757,6 +754,18 @@ func main() {
 		}
 	}
 	closeRequestLog()
+}
+
+func printStartProblem(w io.Writer, cfg config.Config, err error) {
+	// Without an address nothing was read yet, a check would name every setting.
+	if cfg.HTTPAddr == "" {
+		fmt.Fprintln(w, "Portlyn cannot start:", err)
+		return
+	}
+	fmt.Fprintln(w, "Portlyn cannot start: the configuration has errors.")
+	fmt.Fprintln(w, "")
+	printValidationIssues(w, cfg.ValidationIssues(), false)
+	fmt.Fprintln(w, "Run './portlyn doctor' to re-check, or './portlyn init' to generate a valid .env.")
 }
 
 func printUsage() {
