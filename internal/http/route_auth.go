@@ -5,6 +5,7 @@ import (
 	"fmt"
 	stdhttp "net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"portlyn/internal/auth"
@@ -117,7 +118,7 @@ func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User,
 		if method != domain.AccessMethodSession && method != domain.AccessMethodOIDCOnly {
 			continue
 		}
-		if policy.AccessMode != domain.AccessModeAuthenticated && policy.AccessMode != domain.AccessModeRestricted {
+		if policy.AccessMode != domain.AccessModeAuthenticated && policy.AccessMode != domain.AccessModeRestricted && !asksToSignIn(item) {
 			continue
 		}
 		if viewerCanAccessService(user, groupIDs, item) {
@@ -125,6 +126,12 @@ func (s *Server) sessionBridgeHostAllowed(r *stdhttp.Request, user *domain.User,
 		}
 	}
 	return false, nil
+}
+
+func asksToSignIn(item domain.Service) bool {
+	return slices.ContainsFunc(item.AccessRules, func(rule domain.AccessRule) bool {
+		return strings.EqualFold(strings.TrimSpace(rule.Action), domain.AccessRuleAuthenticate)
+	})
 }
 
 func (s *Server) handleRoutePIN(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -212,6 +219,7 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_requested", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email, "expires_at": result.ExpiresAt})
+	s.deliverCode(r, deliver, "route_email_code_request_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email})
 	writeJSON(w, stdhttp.StatusOK, result)
 }
 
@@ -219,7 +227,6 @@ func (s *Server) handleRouteVerifyEmailCode(w stdhttp.ResponseWriter, r *stdhttp
 	var req routeVerifyEmailCodeRequest
 	if !s.decodeAndValidate(w, r, &req) {
 		return
-	s.deliverCode(r, deliver, "route_email_code_request_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email})
 	}
 
 	service, err := s.services.GetByID(r.Context(), req.ServiceID)
