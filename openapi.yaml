@@ -2509,6 +2509,7 @@ paths:
       responses:
         "201":
           description: Created (response includes one-time `secret`)
+        "409": { description: There is a webhook with this name }
 
   /audit-webhooks/{id}:
     parameters:
@@ -2520,6 +2521,7 @@ paths:
       summary: Update webhook
       responses:
         "200": { description: Updated }
+        "409": { description: There is a webhook with this name }
     delete:
       summary: Delete webhook
       responses:

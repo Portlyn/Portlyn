@@ -406,8 +406,9 @@ func buildOTPAuthURL(issuer, email, secret string) string {
 	return "otpauth://totp/" + label + "?" + values.Encode()
 }
 
+// validateTOTP accepts the codes next to the current one, clocks differ.
 func validateTOTP(secret, code string, now time.Time) (uint64, bool) {
-	for _, offset := range []int64{0, -30} {
+	for _, offset := range []int64{0, -30, 30} {
 		t := now.Add(time.Duration(offset) * time.Second)
 		if hmac.Equal([]byte(generateTOTP(secret, t)), []byte(code)) {
 			return uint64(t.Unix() / 30), true

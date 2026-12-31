@@ -98,6 +98,7 @@ API:
 - `PUT` on a service resets everything it does not name, also the new fields for
   targets, network operators and people.
 - Names with control characters or only spaces are refused with 400.
+- Two webhooks cannot have the same name any more, the second one gets 409.
 
 ### Added
 
@@ -201,6 +202,8 @@ Running it:
 - The Compose stack brings the logs into Grafana again.
 - Changes are saved without an error while Redis is away.
 - PINs and shared links open services on hubs without HTTPS.
+- Authenticator codes are accepted when the clock of the phone is half a minute
+  fast.
 - Several tabs no longer sign each other out.
 - Shared links open with every kind of access.
 - The access tester decides the way the proxy does.
