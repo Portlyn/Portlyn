@@ -12,7 +12,8 @@ const VIEWER = "viewer@example.test";
 function startApp() {
   const server = createServer((request, response) => {
     response.setHeader("Content-Type", "text/html");
-    response.end(`<h1>${request.method} ${request.url}</h1><p>${request.headers.authorization ?? "no header"}</p>`);
+    const text = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+    response.end(`<h1>${text(`${request.method} ${request.url}`)}</h1><p>${text(request.headers.authorization ?? "no header")}</p>`);
   });
   return new Promise<Server>((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
