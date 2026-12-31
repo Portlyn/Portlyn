@@ -1556,6 +1556,7 @@ paths:
                 ttl_seconds: { type: integer, minimum: 60, maximum: 2592000 }
                 label: { type: string }
       responses:
+        "400": { description: Not valid, or the service is SSH or VNC and always needs a sign-in }
         "409": { description: Shared links do not work during a lockdown }
         "201":
           description: Magic link
@@ -1598,6 +1599,7 @@ paths:
                   items: { type: string }
                 in_address: { type: boolean, description: Accept the key as the query parameter portlyn_key }
       responses:
+        "400": { description: Not valid, or the service is SSH or VNC and always needs a sign-in }
         "201":
           description: Created. The key is in the response and cannot be shown later.
           content:
@@ -1651,6 +1653,7 @@ paths:
                 expires_at: { type: string, format: date-time, nullable: true, description: Access ends at this time. Without it the link has no end. }
                 max_uses: { type: integer, minimum: 0, maximum: 1000, default: 1, description: Number of people, 0 for no limit }
       responses:
+        "400": { description: Not valid, or the service is SSH or VNC and always needs a sign-in }
         "409": { description: Shared links do not work during a lockdown }
         "201":
           description: The link. Its address is only shown here.

@@ -128,7 +128,8 @@ function stepText({ name, status, message }: ExplainStep, asked: Asked) {
     case "service_key":
       return message.replace(/^Key (.+) is valid\.$/, "$1 is valid").replace(/\.$/, "");
     case "shared_link":
-      return passed ? "Lets the visitor in" : "Does not work during a lockdown";
+      if (passed) return "Lets the visitor in";
+      return message.includes("SSH and VNC") ? "Does not open SSH and VNC" : "Does not work during a lockdown";
     case "access_mode":
       if (passed) return "Not needed, the service is public";
       return message.includes("restricted") ? "Needed, only for certain roles and groups" : "Needed, every user is allowed";

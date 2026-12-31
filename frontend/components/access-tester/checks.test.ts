@@ -32,6 +32,7 @@ describe("checks", () => {
     expect(text("service_key", "fail", "Keys do not work during a lockdown.")).toBe("Keys do not work during a lockdown");
     expect(text("shared_link", "ok", "The visitor came with a shared link.")).toBe("Lets the visitor in");
     expect(text("shared_link", "info", "Shared links do not work during a lockdown.")).toBe("Does not work during a lockdown");
+    expect(text("shared_link", "info", "Shared links do not open SSH and VNC services.")).toBe("Does not open SSH and VNC");
   });
 
   it("keeps the matching rule and unknown checks", () => {
