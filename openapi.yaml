@@ -102,6 +102,8 @@ components:
         allowed_countries: { type: array, items: { type: string }, description: ISO 3166 codes. A new code answers 409 while the country database is not loaded. }
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+        devices_only: { type: boolean, description: Only devices connected through the tunnel may open the service }
+        device_sign_in_disabled: { type: boolean, description: Ask for a sign-in even if the device belongs to a person who may open the service }
     Service:
       type: object
       description: Service response. Includes the nested access_policy (mirroring the request) plus flat fields for backward compatibility and read-only derived fields.
@@ -158,6 +160,8 @@ components:
           type: array
           items: { type: string, minLength: 2, maxLength: 2 }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+        devices_only: { type: boolean, description: Only devices connected through the tunnel may open the service }
+        device_sign_in_disabled: { type: boolean, description: Ask for a sign-in even if the device belongs to a person who may open the service }
         ip_allowlist:
           type: array
           items: { type: string }
@@ -335,6 +339,9 @@ components:
         error: { type: string, description: Why the tunnel is not running although it is enabled }
         configured_peer_count: { type: integer }
         connected_peer_count: { type: integer }
+        dns_enabled: { type: boolean }
+        dns_resolver: { type: string }
+        devices_per_person: { type: integer }
     TunnelBootstrapResponse:
       type: object
       properties:
@@ -439,8 +446,18 @@ components:
         wg_allowed_ips: { type: string, description: Networks in the config of the device }
         allowed_node_ids: { type: string, description: Comma separated node ids }
         networks: { type: string, description: 'Networks the device may reach, empty for all networks of its nodes' }
+        ports: { type: string, description: 'Ports the device may reach behind its nodes, such as 443,8000-8100. Empty for all.' }
+        user_id: { type: integer, nullable: true, description: The person who is signed in by this device }
         outdated: { type: boolean, description: The device needs a new config }
         wg_last_handshake: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    MyDevice:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        outdated: { type: boolean, description: The device needs a new config }
+        last_handshake: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
     ClientConfig:
       type: object
@@ -499,6 +516,8 @@ components:
         allowed_countries: { type: array, items: { type: string } }
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+        devices_only: { type: boolean, description: Only devices connected through the tunnel may open the service }
+        device_sign_in_disabled: { type: boolean, description: Ask for a sign-in even if the device belongs to a person who may open the service }
         enabled: { type: boolean }
         status:
           type: object
@@ -537,6 +556,8 @@ components:
         allowed_countries: { type: array, items: { type: string } }
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+        devices_only: { type: boolean, description: Only devices connected through the tunnel may open the service }
+        device_sign_in_disabled: { type: boolean, description: Ask for a sign-in even if the device belongs to a person who may open the service }
         enabled: { type: boolean, default: true }
     Session:
       type: object
@@ -545,6 +566,7 @@ components:
         user_id: { type: integer }
         ip: { type: string }
         user_agent: { type: string }
+        device: { type: string, description: Name of the connected device the request came from }
         created_at: { type: string, format: date-time }
         last_seen_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
@@ -972,6 +994,70 @@ paths:
         "204": { description: Removed }
         "404": { description: Not found }
 
+  /me/devices:
+    get:
+      summary: List the devices of the current user
+      responses:
+        "200":
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  limit: { type: integer, description: "How many devices the user may add, 0 for none" }
+                  devices: { type: array, items: { $ref: "#/components/schemas/MyDevice" } }
+    post:
+      summary: Add a device
+      description: The device opens the services as this user and reaches no network.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 255 }
+      responses:
+        "201":
+          description: Created. The config contains the private key and is shown only once.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  config_text: { type: string }
+        "403": { description: An admin has not allowed this }
+        "409": { description: The user has as many devices as allowed }
+
+  /me/devices/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    patch:
+      summary: Rename a device of the current user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 255 }
+      responses:
+        "200": { description: Renamed, content: { application/json: { schema: { $ref: "#/components/schemas/MyDevice" } } } }
+        "404": { description: Not found }
+    delete:
+      summary: Remove a device of the current user
+      responses:
+        "204": { description: Removed. The device is cut off at once. }
+        "404": { description: Not found }
+
   /sessions:
     get:
       summary: List the current user's active sessions
@@ -1217,10 +1303,13 @@ paths:
                 cidr: { type: string }
                 server_tunnel_ip: { type: string, description: Defaults to the first address of the network }
                 config_path: { type: string }
+                dns_enabled: { type: boolean, description: Devices use the hub as their DNS server. Turning it on or off marks them as outdated. }
+                dns_resolver: { type: string, description: "Answers all names but those of the services, such as 192.168.1.53. Empty for the resolver of the hub." }
+                devices_per_person: { type: integer, minimum: 0, maximum: 100, description: "How many devices people may add on their own, 0 for none" }
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/TunnelSettings" } } } }
         "400": { description: Invalid request }
-        "409": { description: "The settings cannot work and were not saved. The code starts with tunnel_address_, tunnel_port_ or tunnel_network_." }
+        "409": { description: "The settings cannot work and were not saved. The code starts with tunnel_address_, tunnel_port_, tunnel_network_ or tunnel_dns_." }
 
   /nodes/{id}/wg-bootstrap:
     parameters:
@@ -2023,6 +2112,8 @@ paths:
                   type: array
                   description: Limits the device to some networks of these nodes
                   items: { type: string }
+                ports: { type: string, maxLength: 512, example: "443,8000-8100" }
+                user_id: { type: integer, description: Person who is signed in by this device }
       responses:
         "201":
           description: Created. The private key is in the config text and shown only once.
@@ -2057,6 +2148,8 @@ paths:
                   type: array
                   description: Needs allowed_node_ids. Without it the device reaches all networks of the nodes.
                   items: { type: string }
+                ports: { type: string, maxLength: 512, description: Empty for all ports }
+                user_id: { type: integer, description: 0 for nobody }
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }
         "400": { description: Invalid request or a network that no chosen node announces }

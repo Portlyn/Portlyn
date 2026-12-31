@@ -133,6 +133,9 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 	s.auth.InvalidateUser(user.ID)
+	if originalActive != user.Active {
+		s.applyDevices(r)
+	}
 	if (originalActive && !user.Active) || slices.Contains(fields, "password_hash") {
 		keep := uint(0)
 		if current, ok := auth.SessionFromContext(r.Context()); ok && current.UserID == user.ID {
@@ -236,6 +239,7 @@ func (s *Server) handleDeleteUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 	s.auth.InvalidateUser(user.ID)
+	s.applyDevices(r)
 
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "user", &user.ID, map[string]any{
 		"email": user.Email,

@@ -304,6 +304,10 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/me/passkeys/begin-registration", s.handleBeginPasskeyRegistration)
 				r.Post("/me/passkeys/finish-registration", s.handleFinishPasskeyRegistration)
 				r.Delete("/me/passkeys/{id}", s.handleDeletePasskey)
+				r.Get("/me/devices", s.handleListMyDevices)
+				r.Post("/me/devices", s.handleAddMyDevice)
+				r.Patch("/me/devices/{id}", s.handleRenameMyDevice)
+				r.Delete("/me/devices/{id}", s.handleRemoveMyDevice)
 			})
 
 			r.Get("/services", s.handleListServices)

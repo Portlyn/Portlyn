@@ -21,17 +21,23 @@ type tunnelStatusResponse struct {
 	ServerTunnelIP      string `json:"server_tunnel_ip,omitempty"`
 	ConfigPath          string `json:"config_path,omitempty"`
 	Error               string `json:"error,omitempty"`
+	DNSEnabled          bool   `json:"dns_enabled"`
+	DNSResolver         string `json:"dns_resolver"`
+	DevicesPerPerson    int    `json:"devices_per_person"`
 	ConfiguredPeerCount int    `json:"configured_peer_count"`
 	ConnectedPeerCount  int    `json:"connected_peer_count"`
 }
 
 type updateTunnelSettingsRequest struct {
-	Enabled        *bool   `json:"enabled,omitempty"`
-	ServerEndpoint *string `json:"server_endpoint,omitempty"`
-	ListenPort     *int    `json:"listen_port,omitempty" validate:"omitempty,min=1,max=65535"`
-	CIDR           *string `json:"cidr,omitempty"`
-	ServerTunnelIP *string `json:"server_tunnel_ip,omitempty"`
-	ConfigPath     *string `json:"config_path,omitempty"`
+	Enabled          *bool   `json:"enabled,omitempty"`
+	ServerEndpoint   *string `json:"server_endpoint,omitempty"`
+	ListenPort       *int    `json:"listen_port,omitempty" validate:"omitempty,min=1,max=65535"`
+	CIDR             *string `json:"cidr,omitempty"`
+	ServerTunnelIP   *string `json:"server_tunnel_ip,omitempty"`
+	ConfigPath       *string `json:"config_path,omitempty"`
+	DNSEnabled       *bool   `json:"dns_enabled,omitempty"`
+	DNSResolver      *string `json:"dns_resolver,omitempty" validate:"omitempty,max=255"`
+	DevicesPerPerson *int    `json:"devices_per_person,omitempty" validate:"omitempty,min=0,max=100"`
 }
 
 type bootstrapNodeRequest struct {
@@ -69,15 +75,18 @@ func (s *Server) handleGetTunnelSettings(w stdhttp.ResponseWriter, r *stdhttp.Re
 
 func (s *Server) tunnelStatus(settings *domain.AppSettings) tunnelStatusResponse {
 	resp := tunnelStatusResponse{
-		Enabled:         settings.TunnelEnabled,
-		Configured:      strings.TrimSpace(settings.TunnelServerPublicKey) != "" && strings.TrimSpace(settings.TunnelServerEndpoint) != "",
-		ServerPublicKey: settings.TunnelServerPublicKey,
-		ServerEndpoint:  settings.TunnelServerEndpoint,
-		ListenPort:      settings.TunnelListenPort,
-		PortFixed:       s.tunnelPortFixed(settings),
-		CIDR:            settings.TunnelCIDR,
-		ServerTunnelIP:  settings.TunnelServerTunnelIP,
-		ConfigPath:      settings.TunnelConfigPath,
+		Enabled:          settings.TunnelEnabled,
+		Configured:       strings.TrimSpace(settings.TunnelServerPublicKey) != "" && strings.TrimSpace(settings.TunnelServerEndpoint) != "",
+		ServerPublicKey:  settings.TunnelServerPublicKey,
+		ServerEndpoint:   settings.TunnelServerEndpoint,
+		ListenPort:       settings.TunnelListenPort,
+		PortFixed:        s.tunnelPortFixed(settings),
+		CIDR:             settings.TunnelCIDR,
+		ServerTunnelIP:   settings.TunnelServerTunnelIP,
+		ConfigPath:       settings.TunnelConfigPath,
+		DNSEnabled:       settings.TunnelDNSEnabled,
+		DNSResolver:      settings.TunnelDNSResolver,
+		DevicesPerPerson: settings.DevicesPerPerson,
 	}
 	if s.tunnel != nil {
 		if err := s.tunnel.StartError(); err != nil {
@@ -118,12 +127,15 @@ func (s *Server) handleUpdateTunnelSettings(w stdhttp.ResponseWriter, r *stdhttp
 		}
 	}
 	settings, err := s.tunnel.UpdateSettings(r.Context(), tunnel.SettingsChange{
-		Enabled:        req.Enabled,
-		Endpoint:       req.ServerEndpoint,
-		ListenPort:     req.ListenPort,
-		CIDR:           req.CIDR,
-		ServerTunnelIP: req.ServerTunnelIP,
-		ConfigPath:     req.ConfigPath,
+		Enabled:          req.Enabled,
+		Endpoint:         req.ServerEndpoint,
+		ListenPort:       req.ListenPort,
+		CIDR:             req.CIDR,
+		ServerTunnelIP:   req.ServerTunnelIP,
+		ConfigPath:       req.ConfigPath,
+		DNSEnabled:       req.DNSEnabled,
+		DNSResolver:      req.DNSResolver,
+		DevicesPerPerson: req.DevicesPerPerson,
 	})
 	if err != nil {
 		s.tunnelError(w, err)
@@ -135,10 +147,13 @@ func (s *Server) handleUpdateTunnelSettings(w stdhttp.ResponseWriter, r *stdhttp
 
 func (s *Server) logTunnelSettings(r *stdhttp.Request, settings *domain.AppSettings) {
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "tunnel_settings", nil, map[string]any{
-		"enabled":     settings.TunnelEnabled,
-		"endpoint":    settings.TunnelServerEndpoint,
-		"listen_port": settings.TunnelListenPort,
-		"cidr":        settings.TunnelCIDR,
+		"enabled":            settings.TunnelEnabled,
+		"endpoint":           settings.TunnelServerEndpoint,
+		"listen_port":        settings.TunnelListenPort,
+		"cidr":               settings.TunnelCIDR,
+		"dns_enabled":        settings.TunnelDNSEnabled,
+		"dns_resolver":       settings.TunnelDNSResolver,
+		"devices_per_person": settings.DevicesPerPerson,
 	})
 }
 

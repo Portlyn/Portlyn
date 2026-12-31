@@ -82,6 +82,13 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 	}
 	e.check("service_deployed", "deny_not_deployed", item.LastDeployedAt != nil, deployed, deployed)
 
+	if item.DevicesOnly {
+		connected := false
+		if s.tunnel != nil {
+			_, connected = s.tunnel.DeviceAt(r.Context(), client)
+		}
+		e.check("devices_only", "deny_devices_only", connected, "Client IP belongs to a connected device.", "Only connected devices may open this service.")
+	}
 	s.explainNetwork(e, item, client)
 	rule := explainRules(e, item, client, req.Path)
 	if rule != domain.AccessRuleAllow && rule != domain.AccessRuleDeny {

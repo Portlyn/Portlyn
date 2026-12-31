@@ -376,6 +376,7 @@ func main() {
 	}
 
 	tunnelManager := tunnel.NewManager(nodeStore, clientStore, appSettingsStore)
+	tunnelManager.SetPeople(userStore)
 	tunnelServer := tunnel.NewServer(tunnel.ServerOptions{})
 	tunnelManager.AttachServer(tunnelServer)
 	if err := tunnelManager.Sync(context.Background()); err != nil {
@@ -625,6 +626,13 @@ func main() {
 				os.Exit(1)
 			}
 		}()
+	}
+
+	if err := (deviceServices{
+		cfg: cfg, manager: tunnelManager, server: tunnelServer, acme: acmeManager, settings: appSettingsStore,
+		routes: routingStore, proxy: server.ProxyHandler(), https: httpsListener != nil, logger: logger,
+	}).start(); err != nil {
+		logger.Warn("tunnel: serve devices", "error", err)
 	}
 
 	acmeManager.Start(rootCtx, cfg.ACMELeader)

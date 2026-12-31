@@ -171,6 +171,8 @@ func serviceResponse(item domain.Service, health serviceHealthInfo, cert acme.Ce
 		"access_windows":                 item.AccessWindows,
 		"access_rules":                   item.AccessRules,
 		"login_hosts":                    item.LoginHosts,
+		"devices_only":                   item.DevicesOnly,
+		"device_sign_in_disabled":        item.DeviceSignInDisabled,
 		"node_id":                        item.NodeID,
 		"last_deployed_at":               item.LastDeployedAt,
 		"deployment_revision":            item.DeploymentRevision,

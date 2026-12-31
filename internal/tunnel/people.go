@@ -10,10 +10,7 @@ import (
 	"portlyn/internal/domain"
 )
 
-var (
-	ErrTooManyDevices = errors.New("this person has as many devices as allowed")
-	ErrNotOwnDevice   = errors.New("this device belongs to somebody else")
-)
+var ErrTooManyDevices = errors.New("this person has as many devices as allowed")
 
 type PeopleRepo interface {
 	List(ctx context.Context) ([]domain.User, error)
