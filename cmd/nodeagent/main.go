@@ -187,6 +187,11 @@ func main() {
 	defer fwd.stop()
 	ports := newPortForwards(wgClient, peers)
 	defer ports.stop()
+	if stopWake, err := serveWake(wgClient, peers); err != nil {
+		log.Printf("machines in this network cannot be woken: %v", err)
+	} else {
+		defer stopWake()
+	}
 
 	refreshTargets := func() {
 		result, err := fetchTargets(client, api, state.NodeID, state.HeartbeatToken)
