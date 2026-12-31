@@ -64,6 +64,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - WebAuthn passkeys parallel to TOTP, registration and login
 - Magic link sharing per service for one off access without an account
 - Email code based one time passwords for routes that do not require accounts
+- Pages and emails for visitors in English, German, French, Spanish, Italian, Dutch, Polish and Portuguese
 - Optional mandatory MFA for admins with a bootstrap wizard that cannot be skipped before enrollment
 
 ### Certificates
