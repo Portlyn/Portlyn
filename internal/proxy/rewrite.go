@@ -13,9 +13,11 @@ func cutPathPrefix(prefix, path string) (string, bool) {
 	return stripRoutePrefix(prefix, path), true
 }
 
-// publicPath turns a path of the app into the one that visitors use.
+// publicPath turns a path of the app into the one that visitors use. Browsers
+// read a path with two slashes in front as another host.
 func (d *delivery) publicPath(path string) string {
 	path, _ = cutPathPrefix(d.basePath, path)
+	path = "/" + strings.TrimLeft(path, "/")
 	if d.routePath == "/" {
 		return path
 	}
@@ -41,16 +43,15 @@ func (d *delivery) rewriteLocation(resp *http.Response, from visitor) {
 	if path == "" {
 		path = "/"
 	}
-	if !internal {
-		if d.basePath == "/" && d.routePath == "/" {
-			return
-		}
-		if _, public := cutPathPrefix(d.routePath, path); public || d.ofOtherService(resp.Request, from.host, path) {
-			return
-		}
+	_, public := cutPathPrefix(d.routePath, path)
+	if !internal && (d.basePath == "/" && d.routePath == "/" || public || d.ofOtherService(resp.Request, from.host, path)) {
+		return
+	}
+	if !public {
+		path = d.publicPath(path)
 	}
 	rewritten := (&url.URL{RawQuery: location.RawQuery, ForceQuery: location.ForceQuery, Fragment: location.Fragment, RawFragment: location.RawFragment}).String()
-	rewritten = d.publicPath(path) + rewritten
+	rewritten = path + rewritten
 	if rewritten != from.uri {
 		resp.Header.Set("Location", rewritten)
 	}

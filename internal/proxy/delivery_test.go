@@ -186,6 +186,9 @@ func TestRedirectsOfAnAppStayPublic(t *testing.T) {
 		{"", "/", "http://SELF/login", "/login"},
 		{"", "/", "/login", "/login"},
 		{"", "/", "https://SELF/start", "https://SELF/start"},
+		{"", "/media", "http://SELF/media/login", "/media/login"},
+		{"", "/", "http://SELF//evil.example/", "/evil.example/"},
+		{"/jellyfin", "/", "/jellyfin//evil.example/", "/evil.example/"},
 	} {
 		location = c.location
 		start := c.path + "/start"
