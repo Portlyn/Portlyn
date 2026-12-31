@@ -168,6 +168,7 @@ type AccessRule struct {
 	Action  string          `json:"action"`
 	Sources JSONStringSlice `json:"sources"`
 	Paths   JSONStringSlice `json:"paths"`
+	Methods JSONStringSlice `json:"methods,omitempty"`
 }
 
 type AccessRuleList []AccessRule
@@ -426,6 +427,8 @@ type ServiceGroup struct {
 	CreatedAt           time.Time    `json:"created_at"`
 	UpdatedAt           time.Time    `json:"updated_at"`
 	Services            []Service    `gorm:"many2many:service_group_memberships" json:"services,omitempty"`
+
+	AccessRules AccessRuleList `gorm:"type:text;not null;default:'[]'" json:"access_rules"`
 }
 
 type ServiceGroupMembership struct {
@@ -465,6 +468,7 @@ type Service struct {
 	AccessWindows        AccessWindowList `gorm:"type:text;not null;default:'[]'" json:"access_windows"`
 	AccessRules          AccessRuleList   `gorm:"type:text;not null;default:'[]'" json:"access_rules"`
 	LoginHosts           JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"login_hosts"`
+	StaysOpen            bool             `gorm:"not null;default:false" json:"stays_open"`
 	LastDeployedAt       *time.Time       `json:"last_deployed_at"`
 	DeploymentRevision   uint64           `gorm:"not null;default:0" json:"deployment_revision"`
 	Enabled              bool             `gorm:"not null;default:true" json:"enabled"`

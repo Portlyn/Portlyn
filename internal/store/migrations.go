@@ -229,6 +229,7 @@ var migrations = []Migration{
 			return db.Migrator().DropTable(&domain.UptimeHour{}, &domain.MonitorState{})
 		},
 	},
+	{ID: "0022_access_rules_and_lockdown", Up: accessRulesUp, Down: accessRulesDown},
 }
 
 var countryDatabaseColumns = []struct {
