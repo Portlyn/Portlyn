@@ -245,6 +245,7 @@ func (s *Server) Router() stdhttp.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Post("/auth/login", s.handleLogin)
 		r.Post("/auth/break-glass/login", s.handleBreakGlassLogin)
+		r.Post("/auth/rescue", s.handleRescue)
 		r.Post("/auth/request-otp", s.handleRequestOTP)
 		r.Post("/auth/verify-otp", s.handleVerifyOTP)
 		r.Post("/auth/verify-mfa", s.handleVerifyMFA)

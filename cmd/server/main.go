@@ -57,6 +57,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "rescue":
+			if err := runRescue(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "rescue:", err)
+				os.Exit(1)
+			}
+			return
 		case "init":
 			if err := runInitWizard(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, "init failed:", err)
@@ -714,6 +720,7 @@ Usage:
   portlyn audit compact prune high-volume access rows and re-chain security events (flags: --yes, --no-vacuum)
   portlyn backup [file] write everything into one encrypted file
   portlyn restore <file> bring a backup back, also on another machine or database
+  portlyn rescue        print a one-time link that lets a locked out admin back in (flag: --email)
   portlyn migrate       apply pending schema migrations ('status' to list, 'down <id>' to roll one back)
   portlyn update        download, verify and install the latest release (flags: --check, --version, --no-restart, --unit)
   portlyn verify-release verify a release signature in-process (--checksums, --bundle, --asset, --asset-name, --tag)
