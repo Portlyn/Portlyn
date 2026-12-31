@@ -18,6 +18,7 @@ STATE_DIR="/var/lib/portlyn-nodeagent"
 SERVICE_NAME="portlyn-nodeagent"
 REQUIRE_SIGNATURE="1"
 ALLOW_UNSIGNED="${ALLOW_UNSIGNED:-0}"
+DOCKER="0"
 SAN_REGEXP='^https://github\.com/Portlyn/Portlyn/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 SIGNER_REPO="Portlyn/Portlyn"
 OIDC_ISSUER="https://token.actions.githubusercontent.com"
@@ -41,6 +42,7 @@ while [ $# -gt 0 ]; do
     --download-base=*) DOWNLOAD_BASE="${1#*=}"; shift ;;
     --require-signature) REQUIRE_SIGNATURE="1"; shift ;;
     --allow-unsigned) ALLOW_UNSIGNED="1"; shift ;;
+    --docker) DOCKER="1"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -195,6 +197,15 @@ if command -v systemctl >/dev/null 2>&1; then
   printf '%s' "$TOKEN" | $SUDO tee "$cred_file" >/dev/null
   $SUDO chmod 0600 "$cred_file"
 
+  docker_group=""
+  if [ "$DOCKER" = "1" ]; then
+    if grep -q '^docker:' /etc/group; then
+      docker_group="SupplementaryGroups=docker"
+    else
+      echo "WARNING: there is no group docker, containers will not be found." >&2
+    fi
+  fi
+
   unit="/etc/systemd/system/${SERVICE_NAME}.service"
   echo "Installing systemd service ${SERVICE_NAME} ..."
   $SUDO sh -c "cat > '$unit'" <<EOF
@@ -209,6 +220,7 @@ LoadCredential=enrollment-token:${cred_file}
 Restart=always
 RestartSec=5
 DynamicUser=yes
+${docker_group}
 StateDirectory=portlyn-nodeagent
 NoNewPrivileges=true
 ProtectSystem=strict

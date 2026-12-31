@@ -69,6 +69,13 @@ describe("installCommand", () => {
     expect(installCommand("windows", "https://hub.example", "ABC", "it's home")).toContain("--name 'it''s home'");
   });
 
+  it("hands Docker over only when asked to", () => {
+    expect(installCommand("script", "https://hub.example", "ABC")).not.toContain("--docker");
+    expect(installCommand("docker", "https://hub.example", "ABC")).not.toContain("docker.sock");
+    expect(installCommand("script", "https://hub.example", "ABC", undefined, true)).toContain("--docker");
+    expect(installCommand("docker", "https://hub.example", "ABC", undefined, true)).toContain("-v /var/run/docker.sock:/var/run/docker.sock");
+  });
+
   it("falls back to the hostname", () => {
     expect(installCommand("script", "https://hub.example", "ABC")).not.toContain("--name");
     expect(installCommand("docker", "https://hub.example", "ABC")).toContain('--name "$(hostname)"');
