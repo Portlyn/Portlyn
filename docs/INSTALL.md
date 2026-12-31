@@ -98,7 +98,7 @@ cp .env.docker.example .env.docker
 docker compose --env-file .env.docker up -d
 ```
 
-The default `docker-compose.yml` pulls a pinned `ghcr.io/portlyn/portlyn` tag. Override it with `PORTLYN_IMAGE_TAG=v1.2.3`.
+The default `docker-compose.yml` follows the current major version of `ghcr.io/portlyn/portlyn`. Pin it with `PORTLYN_IMAGE_TAG=v1.2.3`.
 
 If the pull fails with `denied` / `unauthorized`, the GHCR packages are private for that build. Either authenticate (`docker login ghcr.io`) or build the images locally with the dev overlay instead of pulling them:
 

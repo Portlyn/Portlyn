@@ -18,7 +18,7 @@ services:
       start_period: 20s
 
   portlyn:
-    image: ghcr.io/portlyn/portlyn:${PORTLYN_IMAGE_TAG:-v1.7.1}
+    image: ghcr.io/portlyn/portlyn:${PORTLYN_IMAGE_TAG:-1}
     pull_policy: always
     restart: unless-stopped
     init: true
@@ -55,11 +55,10 @@ services:
       FRONTEND_BASE_URL: "${FRONTEND_BASE_URL:-http://localhost}"
       BOOTSTRAP_ADMIN_ENABLED: "${BOOTSTRAP_ADMIN_ENABLED:-true}"
       BOOTSTRAP_ADMIN_ALLOW_REMOTE: "${BOOTSTRAP_ADMIN_ALLOW_REMOTE:-false}"
-      REQUIRE_MFA_FOR_ADMINS: "${REQUIRE_MFA_FOR_ADMINS:-true}"
+      REQUIRE_MFA_FOR_ADMINS: "${REQUIRE_MFA_FOR_ADMINS:-}"
       METRICS_PUBLIC: "${METRICS_PUBLIC:-false}"
       TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:-127.0.0.1/32,::1/128}"
       EXPOSE_AUTH_TOKENS: "${EXPOSE_AUTH_TOKENS:-false}"
-      APP_VERSION: "${APP_VERSION:-docker}"
       ADMIN_EMAIL: "${ADMIN_EMAIL:?set ADMIN_EMAIL in .env.docker}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env.docker}"
       VIEWER_EMAIL: "${VIEWER_EMAIL:-viewer@example.com}"

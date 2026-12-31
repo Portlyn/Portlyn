@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/redis/go-redis/v9"
 
@@ -122,7 +123,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Run './portlyn doctor' to re-check, or './portlyn init' to generate a valid .env.")
 		os.Exit(1)
 	}
-	if cfg.AppVersion == "" || cfg.AppVersion == "dev" {
+	// Compose files up to 1.7 set APP_VERSION=docker, which hides the real one.
+	if cfg.AppVersion == "" || cfg.AppVersion == "dev" || cfg.AppVersion == "docker" {
 		cfg.AppVersion = version
 	}
 
@@ -211,10 +213,14 @@ func main() {
 			logger.Warn("env value differs from stored setting (DB wins; run 'portlyn settings sync' to apply env)",
 				"field", d.Field, "env", d.EnvValue, "db", d.DBValue)
 		}
-		if cfg.RequireMFAForAdmins {
+		if cfg.RequireMFAForAdminsFixed {
 			if settings, sErr := appSettingsStore.Get(context.Background()); sErr == nil && !settings.RequireMFAForAdmins {
-				logger.Error("REQUIRE_MFA_FOR_ADMINS=true but the stored setting has it disabled; refusing to start with silently weakened admin MFA. Run 'portlyn settings sync' to apply env or align the setting in the UI.")
-				os.Exit(1)
+				settings.RequireMFAForAdmins = true
+				if err := appSettingsStore.Upsert(context.Background(), settings); err != nil {
+					logger.Error("the second factor for admins could not be turned on as REQUIRE_MFA_FOR_ADMINS demands", "error", err)
+					os.Exit(1)
+				}
+				logger.Info("turned on the second factor for admins because REQUIRE_MFA_FOR_ADMINS=true")
 			}
 		}
 	}
