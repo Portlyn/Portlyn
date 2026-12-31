@@ -39,15 +39,23 @@ export function serviceHostname(service?: Partial<Service> | null) {
   return service.hostname || buildServiceHostname(service.domain?.name, service.subdomain);
 }
 
+/** Behind a port mapping the hub serves the dashboard and all services on the same port. */
+export function serviceOrigin(host: string) {
+  if (typeof window === "undefined") {
+    return `https://${host}`;
+  }
+  const { protocol, port } = window.location;
+  return `${protocol}//${host}${port ? `:${port}` : ""}`;
+}
+
 export function servicePublicURL(service?: Partial<Service> | null) {
   const host = serviceHostname(service);
   if (!host || isWildcardHost(host)) {
     return "";
   }
-  const protocol = typeof window === "undefined" ? "https:" : window.location.protocol;
   const path = (service?.path || "/").trim();
   if (!path || path === "/") {
-    return `${protocol}//${host}`;
+    return serviceOrigin(host);
   }
-  return `${protocol}//${host}${path.startsWith("/") ? path : `/${path}`}`;
+  return `${serviceOrigin(host)}${path.startsWith("/") ? path : `/${path}`}`;
 }

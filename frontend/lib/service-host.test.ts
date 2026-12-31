@@ -7,22 +7,23 @@ function service(overrides: Partial<Service>): Partial<Service> {
   return { hostname: "app.example.com", path: "/", ...overrides };
 }
 
+// The test page itself is on http://localhost:3000.
 describe("servicePublicURL", () => {
   it("drops the root path", () => {
-    expect(servicePublicURL(service({ path: "/" }))).toBe("http://app.example.com");
+    expect(servicePublicURL(service({ path: "/" }))).toBe("http://app.example.com:3000");
   });
 
   it("keeps a sub path", () => {
-    expect(servicePublicURL(service({ path: "/grafana" }))).toBe("http://app.example.com/grafana");
+    expect(servicePublicURL(service({ path: "/grafana" }))).toBe("http://app.example.com:3000/grafana");
   });
 
   it("adds the missing separator when a path was stored without one", () => {
-    expect(servicePublicURL(service({ path: "grafana" }))).toBe("http://app.example.com/grafana");
+    expect(servicePublicURL(service({ path: "grafana" }))).toBe("http://app.example.com:3000/grafana");
   });
 
   it("falls back to the domain when no subdomain is set", () => {
     expect(servicePublicURL({ domain: { name: "example.com" } as Service["domain"], path: "/" })).toBe(
-      "http://example.com"
+      "http://example.com:3000"
     );
   });
 
