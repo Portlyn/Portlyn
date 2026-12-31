@@ -161,6 +161,15 @@ func UseHTTP2(transport *http.Transport, scheme string) {
 	transport.Protocols = protocols
 }
 
+const silentTarget = 15 * time.Second
+
+// noticeSilence lets go of an HTTP/2 connection when the target is gone without
+// closing it. All requests share one connection, so they would all wait until
+// the system gives up on it.
+func noticeSilence(transport *http.Transport, after time.Duration) {
+	transport.HTTP2 = &http.HTTP2Config{SendPingTimeout: after, PingTimeout: after}
+}
+
 // upgradeTransport sends websockets over HTTP/1.1, HTTP/2 cannot carry them.
 type upgradeTransport struct {
 	http.RoundTripper

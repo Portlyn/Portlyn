@@ -12,6 +12,7 @@ import (
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/portforward"
 )
 
 func portForwardCall(t *testing.T, server *Server, token, method, path, body string, out any) int {
@@ -164,5 +165,16 @@ func TestPortForwardLifecycleWithNode(t *testing.T) {
 	}
 	if status := portForwardCall(t, server, token, http.MethodGet, path, "", nil); status != http.StatusNotFound {
 		t.Fatalf("get after delete: %d", status)
+	}
+}
+
+func TestOldAgentIsNamedAfterAFailedVisit(t *testing.T) {
+	failed := portforward.Status{State: portforward.StateError, Error: "target is not reachable", Total: 3}
+	got := nodePoll{}.explain(failed, 20001)
+	if got.Error != "node agent is too old, update it" || got.Total != 3 {
+		t.Fatalf("old agent: %+v", got)
+	}
+	if got := (nodePoll{supports: true}).explain(failed, 20001); got.Error != failed.Error {
+		t.Fatalf("current agent: %+v", got)
 	}
 }

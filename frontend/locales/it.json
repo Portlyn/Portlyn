@@ -340,6 +340,7 @@
 
   "sso.accountExists": "Esiste già un account con questa email. Accedi e collega il servizio in {page}.",
   "sso.awaitingApproval": "Il tuo account è pronto. Un amministratore deve approvarlo prima che tu possa usarlo.",
+  "sso.awaitingTitle": "In attesa di approvazione",
   "sso.back": "Torna all'accesso",
   "sso.domainRefused": "Gli account con questa email non sono ammessi qui.",
   "sso.emailUnverified": "Il servizio di accesso non ha ancora confermato la tua email.",

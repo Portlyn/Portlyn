@@ -105,6 +105,7 @@ type Config struct {
 	AllowInsecureDevMode            bool
 	RequireMFAForAdmins             bool
 	RequireMFAForAdminsFixed        bool
+	RequireMFAForAdminsDefault      bool
 	CSRFTokenTTL                    time.Duration
 	RequestBodyLimitBytes           int64
 	GeoIPFailOpen                   bool
@@ -279,6 +280,7 @@ func load(createKeys bool) (Config, error) {
 		AllowInsecureDevMode:            allowInsecureDevMode,
 		RequireMFAForAdmins:             getEnvBool("REQUIRE_MFA_FOR_ADMINS", true),
 		RequireMFAForAdminsFixed:        getEnvBool("REQUIRE_MFA_FOR_ADMINS", false),
+		RequireMFAForAdminsDefault:      strings.TrimSpace(os.Getenv("REQUIRE_MFA_FOR_ADMINS")) == "",
 		CSRFTokenTTL:                    getEnvDuration("CSRF_TOKEN_TTL", 12*time.Hour),
 		RequestBodyLimitBytes:           getEnvInt64("REQUEST_BODY_LIMIT_BYTES", 1<<20),
 		GeoIPFailOpen:                   getEnvBool("GEOIP_FAIL_OPEN", false),

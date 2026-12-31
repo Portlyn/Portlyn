@@ -71,7 +71,7 @@ func (s *AppSettingsStore) DetectEnvDrift(ctx context.Context, cfg config.Config
 		return nil, err
 	}
 	var drifts []EnvDrift
-	if current.RequireMFAForAdmins != cfg.RequireMFAForAdmins {
+	if !cfg.RequireMFAForAdminsDefault && current.RequireMFAForAdmins != cfg.RequireMFAForAdmins {
 		drifts = append(drifts, EnvDrift{
 			Field:    "REQUIRE_MFA_FOR_ADMINS",
 			EnvValue: boolToString(cfg.RequireMFAForAdmins),
@@ -100,7 +100,9 @@ func (s *AppSettingsStore) SyncFromEnv(ctx context.Context, cfg config.Config) (
 	if err != nil {
 		return nil, err
 	}
-	current.RequireMFAForAdmins = cfg.RequireMFAForAdmins
+	if !cfg.RequireMFAForAdminsDefault {
+		current.RequireMFAForAdmins = cfg.RequireMFAForAdmins
+	}
 	if !cfg.FrontendBaseURLDefault && strings.TrimSpace(cfg.FrontendBaseURL) != "" {
 		current.FrontendBaseURL = cfg.FrontendBaseURL
 	}

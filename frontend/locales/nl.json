@@ -340,6 +340,7 @@
 
   "sso.accountExists": "Er bestaat al een account met dit e-mailadres. Log daar in en koppel de inlogdienst onder {page}.",
   "sso.awaitingApproval": "Je account is klaar. Een beheerder moet het nog goedkeuren voordat je het kunt gebruiken.",
+  "sso.awaitingTitle": "Wacht op goedkeuring",
   "sso.back": "Terug naar inloggen",
   "sso.domainRefused": "Accounts met dit e-mailadres hebben hier geen toegang.",
   "sso.emailUnverified": "De inlogdienst heeft je e-mailadres nog niet bevestigd.",

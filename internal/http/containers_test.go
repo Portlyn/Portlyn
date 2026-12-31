@@ -434,3 +434,18 @@ func TestAnUnreadableSocketDoesNotPauseAnything(t *testing.T) {
 		t.Fatalf("got %+v", h.list().Servers)
 	}
 }
+
+func TestRestartedHubTakesOverContainersAtOnce(t *testing.T) {
+	server, cleanup := newIntegrationServer(t)
+	defer cleanup()
+	ctx := context.Background()
+	server.monitoring = store.NewMonitorStore(server.db)
+	if leads, err := server.leadsContainers(ctx); err != nil || !leads {
+		t.Fatal(leads, err)
+	}
+	server.StopContainers(ctx)
+	server.containers = newContainerBook(server.containers.store)
+	if leads, err := server.leadsContainers(ctx); err != nil || !leads {
+		t.Fatal(leads, err)
+	}
+}

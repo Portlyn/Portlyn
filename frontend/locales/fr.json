@@ -340,6 +340,7 @@
 
   "sso.accountExists": "Un compte avec cette adresse e-mail existe déjà. Connectez-vous à ce compte, puis associez le service sous {page}.",
   "sso.awaitingApproval": "Votre compte est prêt. Un administrateur doit l'approuver avant que vous puissiez l'utiliser.",
+  "sso.awaitingTitle": "En attente d'approbation",
   "sso.back": "Retour à la connexion",
   "sso.domainRefused": "Les comptes avec cette adresse e-mail ne sont pas admis ici.",
   "sso.emailUnverified": "Le service de connexion n'a pas encore confirmé votre adresse e-mail.",

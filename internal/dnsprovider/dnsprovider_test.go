@@ -142,6 +142,7 @@ func TestAnswersAreReadable(t *testing.T) {
 		`unexpected status code 401: {"detail":"Invalid token."}`:                                                          "Invalid token.",
 		`Unauthorized (401)`: "Unauthorized (401)",
 		`map{broken`:         "map{broken",
+		`got error status: HTTP 403: [{Code:9109 Message:Invalid access token ErrorChain:[]}]`: "Invalid access token",
 	} {
 		if got := spoken(text); got != want {
 			t.Errorf("got %q, want %q", got, want)

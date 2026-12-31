@@ -77,6 +77,17 @@ func (s *Server) leadsContainers(ctx context.Context) (bool, error) {
 	return s.monitoring.Lead(ctx, containerLeaseName, s.containers.owner, containerLease)
 }
 
+// StopContainers hands over the containers of this machine. A hub that restarts
+// is a new one, and containers that were replaced with it have new addresses.
+func (s *Server) StopContainers(ctx context.Context) {
+	if s.monitoring == nil {
+		return
+	}
+	if err := s.monitoring.Resign(ctx, containerLeaseName, s.containers.owner); err != nil {
+		s.logger.Warn("containers could not be handed over", "error", err)
+	}
+}
+
 func (s *Server) takeContainers(ctx context.Context, nodeID uint, report domain.ContainerReport, apply bool) error {
 	server, _ := s.containers.get(nodeID)
 	server.reportedAt, server.failure = time.Now().UTC(), report.Error

@@ -340,6 +340,7 @@
 
   "sso.accountExists": "Konto z tym adresem e-mail już istnieje. Zaloguj się na nie i połącz usługę w sekcji {page}.",
   "sso.awaitingApproval": "Twoje konto jest gotowe. Zanim zaczniesz z niego korzystać, musi je zatwierdzić administrator.",
+  "sso.awaitingTitle": "Czeka na zatwierdzenie",
   "sso.back": "Wróć do logowania",
   "sso.domainRefused": "Konta z tym adresem e-mail nie mają tu dostępu.",
   "sso.emailUnverified": "Usługa logowania nie potwierdziła jeszcze twojego adresu e-mail.",

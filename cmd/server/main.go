@@ -726,6 +726,7 @@ func main() {
 	defer cancel()
 	acmeManager.Stop()
 	terminals.Shutdown()
+	server.StopContainers(shutdownCtx)
 	auditSink.Close()
 	saveTraffic(trafficCounter, logger)
 	if redisClient != nil {

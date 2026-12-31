@@ -67,7 +67,7 @@ function CallbackContent() {
   }
   if (failure) {
     return (
-      <AuthFrame {...look} title={t("sso.failed")}>
+      <AuthFrame {...look} title={t(failure.code === "awaiting_approval" ? "sso.awaitingTitle" : "sso.failed")}>
         <Notice>{ssoMessage(failure)}</Notice>
         <LinkButton href="/login" variant="primary" wide>
           {t("sso.back")}

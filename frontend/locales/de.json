@@ -340,6 +340,7 @@
 
   "sso.accountExists": "Es gibt schon ein Konto mit dieser E-Mail-Adresse. Melde dich dort an und verbinde den Anmeldedienst unter {page}.",
   "sso.awaitingApproval": "Dein Konto ist angelegt. Ein Admin muss es noch freigeben, bevor du es nutzen kannst.",
+  "sso.awaitingTitle": "Wartet auf Freigabe",
   "sso.back": "Zurück zur Anmeldung",
   "sso.domainRefused": "Konten mit dieser E-Mail-Adresse haben hier keinen Zutritt.",
   "sso.emailUnverified": "Der Anmeldedienst hat deine E-Mail-Adresse noch nicht bestätigt.",

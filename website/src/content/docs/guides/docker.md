@@ -92,7 +92,7 @@ Whoever can start containers could publish them this way. An admin therefore all
 | `portlyn.hide` | `true` leaves the container out of the list. |
 
 - Address and first target of such a service are read-only. Name and access are too when a label sets them. Everything else, also a PIN, further targets or staying open during a [lockdown](/guides/networks-and-rules/#lockdown), is set in the dashboard.
-- The service pauses when its container has been gone for ten minutes and comes back with it. It pauses at once when another container gets the address, when `portlyn.enable` is removed or when a label is wrong. The dashboard shows the reason. A service that you pause yourself stays paused.
+- The service pauses when its container has been gone for ten minutes and comes back with it. It pauses within seconds when another container gets the address, when `portlyn.enable` is removed or when a label is wrong. The dashboard shows the reason. A service that you pause yourself stays paused.
 - A host that a service already uses is refused.
 
 ## Turn it off
