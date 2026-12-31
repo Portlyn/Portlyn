@@ -673,7 +673,7 @@ func main() {
 		}
 		if httpsListener != nil {
 			acmeManager.SetServing()
-			if !acmeManager.HasHTTPS() {
+			if !acmeManager.Active() && !acmeManager.HasStaticCertificate() {
 				logger.Info("acme is disabled; https serves stored or self-signed certificates", "addr", cfg.ProxyHTTPSAddr)
 			}
 		}
