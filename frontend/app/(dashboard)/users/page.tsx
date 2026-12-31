@@ -11,6 +11,7 @@ import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { Status } from "@/components/ui/status";
 import { type Column, DataTable } from "@/components/ui/table";
+import { useInvitations } from "@/components/users/use-invitations";
 import { useUserActions } from "@/components/users/use-user-actions";
 import { displayName, roleLabel, signInLabel } from "@/components/users/users";
 import { apiFetch } from "@/lib/api";
@@ -48,6 +49,7 @@ export default function UsersPage() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<string | null>(null);
   const actions = useUserActions({ reload });
+  const invitations = useInvitations();
 
   const wanted = query.trim().toLowerCase();
   const found = users?.filter(
@@ -70,8 +72,9 @@ export default function UsersPage() {
             onChange={setFilter}
             options={Object.entries(filters).map(([value, { label }]) => ({ value, label }))}
           />
-          <Button variant="primary" onClick={() => actions.openForm(null)}>
-            New user
+          <Button onClick={() => actions.openForm(null)}>New user</Button>
+          <Button variant="primary" onClick={invitations.invite}>
+            Invite
           </Button>
         </PanelHead>
         {found ? (
@@ -96,7 +99,9 @@ export default function UsersPage() {
           <LoadingRows />
         )}
       </Panel>
+      {invitations.panel}
       {actions.layers}
+      {invitations.layers}
     </PageStack>
   );
 }

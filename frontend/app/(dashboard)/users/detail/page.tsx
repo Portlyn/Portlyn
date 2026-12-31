@@ -12,6 +12,7 @@ import { Columns, Facts, Panel, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import { useUserActions } from "@/components/users/use-user-actions";
 import { UserGroups } from "@/components/users/user-groups";
+import { UserServices } from "@/components/users/user-services";
 import { UserSessions } from "@/components/users/user-sessions";
 import { displayName, roleLabel, signInLabel } from "@/components/users/users";
 import { apiFetch } from "@/lib/api";
@@ -80,6 +81,7 @@ function UserDetail({ id }: { id: number }) {
             <RowMenu label={`Actions for ${name}`} entries={actions.entries(user).slice(1)} />
           </PanelHead>
         </Panel>
+        <UserServices user={user} />
         <UserSessions userID={user.id} own={actions.own(user)} sessions={sessions} reload={reload} />
         <UserGroups userID={user.id} />
       </Columns>
