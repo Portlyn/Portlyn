@@ -20,6 +20,7 @@ test.describe("limits", () => {
     const service = await lab.service("Radio", await lab.app("On air"), "public");
     await admin.goto(`/services/detail?id=${service.id}`);
     await admin.locator("section").filter({ has: admin.getByRole("heading", { name: "Access", exact: true }) }).getByRole("button", { name: "Edit" }).click();
+    await admin.getByText("Limits and message", { exact: true }).click();
     await admin.getByRole("combobox", { name: "Allowed countries" }).click();
     await admin.keyboard.type("Germ");
     await admin.getByRole("option", { name: "Germany" }).click();
