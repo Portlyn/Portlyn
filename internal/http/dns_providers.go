@@ -205,7 +205,7 @@ func (s *Server) checkDNSProvider(ctx context.Context, item *domain.DNSProvider)
 	for _, base := range domains {
 		known = append(known, base.Name)
 	}
-	result := dnsprovider.Result{Status: domain.DNSTestFailed}
+	result := dnsprovider.Result{Status: domain.DNSTestFailed, Zones: []string{}}
 	if client, err := s.dnsClientFor(item); err != nil {
 		result.Error = capitalized(err.Error())
 	} else {

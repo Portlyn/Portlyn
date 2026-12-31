@@ -571,11 +571,11 @@ func main() {
 
 	acmeManager.Start(rootCtx, cfg.ACMELeader)
 	go func() {
-		if err := acmeManager.EnsureAll(rootCtx); err != nil && rootCtx.Err() == nil {
-			logger.Warn("requesting missing certificates failed", "error", err)
-		}
 		if cfg.ACMELeader {
 			server.CheckNewDNSProviders(rootCtx)
+		}
+		if err := acmeManager.EnsureAll(rootCtx); err != nil && rootCtx.Err() == nil {
+			logger.Warn("requesting missing certificates failed", "error", err)
 		}
 	}()
 	if cfg.AuditRetentionDays > 0 {

@@ -15,6 +15,7 @@ func TestPublicHost(t *testing.T) {
 		"nas.local":                false,
 		"nas.lan":                  false,
 		"nas.home.arpa":            false,
+		"nas.fritz.box":            false,
 		"nas.internal":             false,
 		"nas.test":                 false,
 		"nas.example":              false,

@@ -62,7 +62,10 @@ func (m *Manager) email(ctx context.Context) string {
 	return settings.Email
 }
 
-const redirectMaxAge = 10 * time.Second
+const (
+	redirectMaxAge        = 10 * time.Second
+	redirectLookupTimeout = 2 * time.Second
+)
 
 type redirectState struct {
 	mu    sync.Mutex
@@ -83,14 +86,26 @@ func (m *Manager) redirects(ctx context.Context) bool {
 		return false
 	}
 	m.redirect.mu.Lock()
-	defer m.redirect.mu.Unlock()
-	if now := time.Now(); now.After(m.redirect.until) {
-		if settings, err := m.HTTPSSettings(ctx); err == nil {
-			m.redirect.on = settings.Redirect && m.worthRedirecting(ctx)
-		}
-		m.redirect.until = now.Add(redirectMaxAge)
+	on, stale := m.redirect.on, time.Now().After(m.redirect.until)
+	if stale {
+		m.redirect.until = time.Now().Add(redirectMaxAge)
 	}
-	return m.redirect.on
+	m.redirect.mu.Unlock()
+	if !stale {
+		return on
+	}
+	// Outside of the lock, a slow database must not hold up every visitor.
+	ctx, cancel := context.WithTimeout(ctx, redirectLookupTimeout)
+	defer cancel()
+	settings, err := m.HTTPSSettings(ctx)
+	if err != nil {
+		return on
+	}
+	on = settings.Redirect && m.worthRedirecting(ctx)
+	m.redirect.mu.Lock()
+	defer m.redirect.mu.Unlock()
+	m.redirect.on = on
+	return on
 }
 
 // Without any certificate the redirect would only lead to a browser warning.

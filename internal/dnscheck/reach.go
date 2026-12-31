@@ -80,7 +80,8 @@ func (r Reach) try(ctx context.Context, name string, address netip.Addr, port st
 	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(request *http.Request, via []*http.Request) error {
-		if len(via) > 3 || !strings.EqualFold(request.URL.Hostname(), name) {
+		usual := request.URL.Port() == "" || request.URL.Port() == "80" || request.URL.Port() == "443"
+		if len(via) > 3 || !usual || !strings.EqualFold(request.URL.Hostname(), name) {
 			return errors.New("the redirect leads away")
 		}
 		return nil

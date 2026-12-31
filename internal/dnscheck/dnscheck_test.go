@@ -245,6 +245,16 @@ func TestTheEnteredAddressWins(t *testing.T) {
 	}
 }
 
+func TestAServerWithAPublicAddressDoesNotAskItsName(t *testing.T) {
+	checker, _ := testChecker(Hints{Hosts: []string{"https://example.com"}}, "10.0.0.4", "198.51.100.20")
+	if public, _ := checker.Public(context.Background()); len(public) != 1 || public[0].String() != "198.51.100.20" {
+		t.Fatalf("got %v", public)
+	}
+	if got := checker.Check(context.Background(), "example.com"); got.State != StateElsewhere {
+		t.Fatalf("the name still leads to the old server, but is %s", got.State)
+	}
+}
+
 func TestAddressesForNewRecords(t *testing.T) {
 	parse := func(values ...string) (out []netip.Addr) {
 		for _, value := range values {

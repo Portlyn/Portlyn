@@ -79,7 +79,9 @@ func (s *Server) handleCreateCertificate(w stdhttp.ResponseWriter, r *stdhttp.Re
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "certificate", &item.ID, item)
 	s.startCertificate(r.Context(), item.ID)
 	if parseBoolQuery(r, "sync") && s.acme != nil {
-		s.acme.Wait(r.Context(), item.ID)
+		waitCtx, cancel := context.WithTimeout(r.Context(), providerTimeout)
+		defer cancel()
+		s.acme.Wait(waitCtx, item.ID)
 	}
 	s.answerCertificate(w, r, stdhttp.StatusCreated, item.ID)
 }

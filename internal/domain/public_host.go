@@ -9,7 +9,7 @@ import (
 // authority issues certificates for them.
 var privateSuffixes = []string{
 	"localhost", "local", "lan", "internal", "intranet", "private", "corp", "home",
-	"home.arpa", "localdomain", "test", "example", "invalid", "onion", "arpa",
+	"home.arpa", "fritz.box", "speedport.ip", "localdomain", "test", "example", "invalid", "onion", "arpa",
 }
 
 // PublicHost tells whether a host name can get a certificate from a public authority.

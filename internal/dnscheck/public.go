@@ -13,8 +13,9 @@ import (
 type Hints struct {
 	// Fixed was entered by an admin and wins over everything else.
 	Fixed []string
-	// Hosts are names or addresses that are known to lead to the hub: the
-	// endpoint of the tunnel and the address of the dashboard.
+	// Hosts are names or addresses that should lead to the hub: the endpoint of
+	// the tunnel and the address of the dashboard. A server that has a public
+	// address itself knows better, after a move they still lead to the old one.
 	Hosts []string
 }
 
@@ -46,6 +47,9 @@ func (r *Resolver) PublicAddresses(ctx context.Context, hints Hints, own []netip
 		return found
 	}
 	add(own...)
+	if slices.ContainsFunc(found, netip.Addr.Is4) {
+		return found
+	}
 	for _, host := range hints.Hosts {
 		host = hostOf(host)
 		if address, err := netip.ParseAddr(host); err == nil {
