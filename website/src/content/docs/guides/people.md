@@ -11,6 +11,8 @@ sidebar:
 
 The person sets a password or a passkey and lands on the page with their services. If you entered an email, the account gets exactly that address.
 
+Without an email the person chooses one, and nobody checks it. Single sign-on therefore does not take over such an account until an admin sets another address for it.
+
 - A link works once and ends after 7 days, or after the time you choose.
 - **Send again** makes a new link, the old one stops working. **Withdraw** ends the invitation.
 - The hub only stores a hash of the link. It cannot show the link a second time.
