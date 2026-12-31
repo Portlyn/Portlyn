@@ -1,39 +1,47 @@
-# Release Process
+# Release process
 
-## Scope
+A release is a tag. Pushing `v1.2.3` starts `.github/workflows/release.yml`, which does everything else.
 
-This repository does not yet have an automated publish pipeline. Until that exists, use the
-following release checklist for tagged versions.
+## Before the tag
 
-## Pre-release checklist
+1. Add a section `## [1.2.3] - YYYY-MM-DD` to `CHANGELOG.md`, with **Upgrade notes** first. Without it the workflow stops.
+2. Merge everything to `main` and wait until its workflows are green.
+3. Start the new version once with a copy of a real database of the last release.
 
-- Confirm CI is green on the release commit.
-- Review the latest security workflow results.
-- Run `go run ./cmd/configcheck`.
-- Run `go test ./...`.
-- Run the frontend build from `frontend/`.
-- Confirm `docker compose --env-file .env.docker.example config` still succeeds.
-- Update `CHANGELOG.md`.
-- Add upgrade notes for any config, auth, routing, or storage changes.
+The version comes from the tag. No file names it.
 
-## Tagging
+## Tag
 
-- Use semantic versions: `vMAJOR.MINOR.PATCH`.
-- Tag only commits already merged to `main`.
-- Keep the tag message short and reference the changelog section.
+```bash
+git switch main && git pull
+git tag v1.2.3
+git push origin v1.2.3
+```
 
-## Release notes
+Only use `vMAJOR.MINOR.PATCH`. A tag such as `v1.2.3-rc.1` is published too, and its images become `latest`.
 
-Each release should call out:
+## What the workflow does
 
-- operator-visible changes
-- security-impacting changes
-- config or environment variable changes
-- migration or rollback notes
-- known limitations that still apply
+1. Runs `ci.yml`, `security.yml`, `codeql.yml` and `container-security.yml` on the tagged commit. Nothing is published before all of them pass.
+2. Builds the dashboard and puts it into the hub.
+3. Builds hub and node agent for Linux, macOS and Windows, each for amd64 and arm64.
+4. Writes `checksums.txt` and the SBOM and signs the checksums with Cosign through GitHub's identity. No key is stored.
+5. Creates the release on GitHub with these files, the section of the changelog and the list of pull requests.
+6. Pushes `ghcr.io/portlyn/portlyn` and `ghcr.io/portlyn/portlyn-nodeagent` for amd64 and arm64 with the tags `v1.2.3`, `1.2.3`, `1.2`, `1`, `latest` and the commit.
 
-## Post-release checks
+It takes about 20 minutes. Containers that follow the tag `1` get the version with their next pull, and hubs show it within 12 hours.
 
-- Verify the tag points at the intended commit.
-- Verify the Dockerfiles still build from the tagged source.
-- Open follow-up issues for deferred fixes instead of carrying undocumented release debt.
+## Afterwards
+
+- `portlyn update --check` on a hub of the last release finds the version.
+- `docker run --rm ghcr.io/portlyn/portlyn:1.2.3 version` prints it.
+
+## When something goes wrong
+
+When a check fails before step 5, nothing was published. Fix it on `main`, then delete the tag and set it again:
+
+```bash
+git push --delete origin v1.2.3 && git tag -d v1.2.3
+```
+
+After step 5 never move a tag. Release the next patch version instead.
