@@ -16,11 +16,14 @@ const (
 	MaxGuestsPerLink = 100
 	// People behind one address, a flat share for example.
 	maxGuestsPerAddress = 8
+	maxNewGuests        = 30
+	newGuestsWindow     = 10 * time.Minute
 )
 
 var (
 	ErrJoinLinkFull = errors.New("too many people joined by this link")
 	ErrGuestRemoved = errors.New("the owner removed this guest")
+	ErrJoinLinkBusy = errors.New("too many people joined by this link just now")
 )
 
 type JoinStore struct {
@@ -111,17 +114,27 @@ func setJoinPorts(tx *gorm.DB, link uint, ports []uint) error {
 
 func (s *JoinStore) Delete(ctx context.Context, id uint) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := lockJoinLink(tx, id); err != nil {
+			return err
+		}
 		for _, child := range []any{&domain.JoinGuest{}, &domain.JoinLinkPort{}} {
 			if err := tx.Where("join_link_id = ?", id).Delete(child).Error; err != nil {
 				return err
 			}
 		}
-		result := tx.Delete(&domain.JoinLink{}, id)
-		if result.Error == nil && result.RowsAffected == 0 {
-			return ErrNotFound
-		}
-		return result.Error
+		return tx.Delete(&domain.JoinLink{}, id).Error
 	})
+}
+
+// lockJoinLink comes before every other change of a link and its guests, so
+// that they wait for each other. SQLite has a single connection anyway.
+func lockJoinLink(tx *gorm.DB, id uint) (domain.JoinLink, error) {
+	var link domain.JoinLink
+	err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).First(&link, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = ErrNotFound
+	}
+	return link, err
 }
 
 // Join adds a guest or moves a known one to a new address. The key hash names
@@ -130,25 +143,26 @@ func (s *JoinStore) Delete(ctx context.Context, id uint) error {
 func (s *JoinStore) Join(ctx context.Context, link uint, keyHash, name string, addr netip.Addr) (*domain.JoinGuest, error) {
 	var guest domain.JoinGuest
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// The lock keeps guests who join at the same time within the limits.
-		var current domain.JoinLink
-		err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).First(&current, link).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && !current.Active(time.Now())) {
-			return ErrNotFound
-		}
+		current, err := lockJoinLink(tx, link)
 		if err != nil {
 			return err
+		}
+		if !current.Active(time.Now()) {
+			return ErrNotFound
 		}
 		var guests []domain.JoinGuest
 		if err := tx.Where("join_link_id = ?", link).Order("id asc").Find(&guests).Error; err != nil {
 			return err
 		}
-		sameAddress := 0
+		sameAddress, fresh := 0, 0
 		for _, item := range guests {
 			if item.KeyHash == keyHash {
 				guest = item
 			} else if item.Has(addr) {
 				sameAddress++
+			}
+			if time.Since(item.CreatedAt) < newGuestsWindow {
+				fresh++
 			}
 			if item.Removed && (item.KeyHash == keyHash || item.Has(addr)) {
 				return ErrGuestRemoved
@@ -156,6 +170,9 @@ func (s *JoinStore) Join(ctx context.Context, link uint, keyHash, name string, a
 		}
 		if guest.ID == 0 && (len(guests) >= MaxGuestsPerLink || sameAddress >= maxGuestsPerAddress) {
 			return ErrJoinLinkFull
+		}
+		if guest.ID == 0 && fresh >= maxNewGuests {
+			return ErrJoinLinkBusy
 		}
 		guest.JoinLinkID, guest.KeyHash = link, keyHash
 		if name != "" {

@@ -148,6 +148,9 @@ func TestJoinLinkIsLimited(t *testing.T) {
 		if err := join(i, addr); err != nil {
 			t.Fatal(err)
 		}
+		if err := ports.db.Exec("UPDATE join_guests SET created_at = ?", time.Now().Add(-newGuestsWindow)).Error; err != nil {
+			t.Fatal(err)
+		}
 		addr = addr.Next()
 	}
 	if err := join(501, addr); !errors.Is(err, ErrJoinLinkFull) {

@@ -24,8 +24,6 @@ import (
 
 const (
 	joinRequestsPerMinute = 60
-	newGuestsPerLink      = 30
-	newGuestsWindow       = 10 * time.Minute
 	joinTicketAge         = time.Minute
 	guestSeenStep         = 10 * time.Minute
 	maxGuestName          = 40
@@ -128,9 +126,6 @@ func (s *Server) joinAs(w stdhttp.ResponseWriter, r *stdhttp.Request, link domai
 		if name == "" {
 			return nil, "", true
 		}
-		if !s.withinRate(w, r, "join_link", "join_link:"+strconv.FormatUint(uint64(link.ID), 10), newGuestsPerLink, newGuestsWindow) {
-			return nil, "", false
-		}
 		key, err := randomJoinToken()
 		if err != nil {
 			s.internalError(w, err)
@@ -147,6 +142,8 @@ func (s *Server) joinAs(w stdhttp.ResponseWriter, r *stdhttp.Request, link domai
 		linkEnded(w, r)
 	case errors.Is(err, store.ErrGuestRemoved):
 		writeErrorRequest(w, r, stdhttp.StatusForbidden, "guest_removed", "you were removed from this link")
+	case errors.Is(err, store.ErrJoinLinkBusy):
+		writeErrorRequest(w, r, stdhttp.StatusTooManyRequests, "rate_limited", "too many requests")
 	case errors.Is(err, store.ErrJoinLinkFull):
 		writeErrorRequest(w, r, stdhttp.StatusConflict, "link_full", "too many people joined by this link")
 	case err != nil:

@@ -243,8 +243,20 @@ func TestJoinIsLimited(t *testing.T) {
 	if last != http.StatusTooManyRequests {
 		t.Fatalf("one network may guess on: %d", last)
 	}
-	for i := range newGuestsPerLink + 1 {
-		last = hub.call(http.MethodPost, "/join", fmt.Sprintf("192.0.2.%d", i+1), map[string]any{"token": token, "name": "Bot"}, nil)
+	crowd := func(addr string) int {
+		return hub.call(http.MethodPost, "/join", addr, map[string]any{"token": token, "name": "Bot"}, nil)
+	}
+	for range 40 {
+		last = crowd("198.51.100.1")
+	}
+	if last != http.StatusConflict {
+		t.Fatalf("one address fills the link: %d", last)
+	}
+	if status := crowd("192.0.2.1"); status != http.StatusOK {
+		t.Fatalf("one address keeps the others out: %d", status)
+	}
+	for i := range 30 {
+		last = crowd(fmt.Sprintf("192.0.2.%d", i+2))
 	}
 	if last != http.StatusTooManyRequests {
 		t.Fatalf("a link takes everybody at once: %d", last)
