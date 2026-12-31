@@ -114,6 +114,12 @@ func (s *Server) monitorChecks(ctx context.Context) ([]monitor.Check, error) {
 			checks = append(checks, monitor.Check{Kind: domain.MonitorKindUpdate, ID: 1, Name: status.LatestVersion, Detail: status.LatestVersion})
 		}
 	}
+	if s.backups != nil && s.backups.Enabled() {
+		failure := s.backups.Failure()
+		if copies, err := s.backups.List(); failure != "" || (err == nil && len(copies) > 0) {
+			checks = append(checks, monitor.Check{Kind: domain.MonitorKindBackup, ID: 1, Name: "backup", OK: failure == "", Reason: "failed", Detail: failure})
+		}
+	}
 	return checks, nil
 }
 
@@ -174,6 +180,11 @@ func alert(event monitor.Event, behindNode int) (action, message string) {
 		default:
 			return "certificate_failed", "The certificate for " + event.Name + " could not be issued."
 		}
+	case domain.MonitorKindBackup:
+		if event.OK {
+			return "backup_recovered", "The nightly backup works again."
+		}
+		return "backup_failed", "The nightly backup could not be written: " + event.Detail
 	default:
 		return "update_available", "Portlyn " + strings.TrimPrefix(event.Name, "v") + " is available."
 	}

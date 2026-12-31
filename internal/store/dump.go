@@ -47,6 +47,8 @@ func models() []any {
 		&domain.AuditWebhook{},
 		&domain.UserCredential{},
 		&domain.ServiceExposureReport{},
+		&domain.MonitorState{},
+		&domain.UptimeHour{},
 	}
 }
 

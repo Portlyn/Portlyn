@@ -10,6 +10,8 @@ export const eventLabels: Record<string, string> = {
   certificate_failed: "Certificate not renewed",
   certificate_recovered: "Certificate valid again",
   update_available: "New version of Portlyn",
+  backup_failed: "Backup failed",
+  backup_recovered: "Backup works again",
   login_succeeded: "Sign-in",
   login_failed: "Failed sign-in",
   break_glass_login_succeeded: "Emergency sign-in",
@@ -35,7 +37,7 @@ export const formatLabels: Record<AuditWebhook["format"], string> = {
   ntfy: "ntfy"
 };
 
-const outages = Object.keys(eventLabels).slice(0, 7);
+const outages = Object.keys(eventLabels).slice(0, 9);
 
 export type Topic = "outages" | "usual" | "all" | "own";
 

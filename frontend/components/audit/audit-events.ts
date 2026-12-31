@@ -88,6 +88,8 @@ const events: Record<string, string> = {
   node_down: "Node went offline",
   node_up: "Node is back",
   update_available: "New version available",
+  backup_failed: "Backup failed",
+  backup_recovered: "Backup works again",
   import_pem: "Imported certificate"
 };
 

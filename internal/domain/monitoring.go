@@ -7,6 +7,7 @@ const (
 	MonitorKindNode        = "node"
 	MonitorKindCertificate = "certificate"
 	MonitorKindUpdate      = "update"
+	MonitorKindBackup      = "backup"
 )
 
 // MonitorState is what the last check of a service, node or certificate found.

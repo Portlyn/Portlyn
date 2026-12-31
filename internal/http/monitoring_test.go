@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"portlyn/internal/backup"
 	"portlyn/internal/domain"
 	"portlyn/internal/monitor"
 	"portlyn/internal/store"
@@ -145,5 +146,19 @@ func TestChecksCoverServicesNodesAndCertificates(t *testing.T) {
 	}
 	if list := strings.Join(got, ", "); len(got) != 4 || !strings.HasPrefix(list, "fresh settling, nas failed") || !strings.Contains(list, "soon.example.com failed") || !strings.Contains(list, "fine.example.com ok") {
 		t.Fatal(list)
+	}
+}
+
+func TestAFailedBackupIsReported(t *testing.T) {
+	server, cleanup := newIntegrationServer(t)
+	defer cleanup()
+	action, message := alert(monitor.Event{Kind: domain.MonitorKindBackup, Detail: "no space left on device"}, 0)
+	if action != "backup_failed" || message != "The nightly backup could not be written: no space left on device" {
+		t.Fatalf("%s %q", action, message)
+	}
+	server.SetBackups(backup.NewKeeper(backup.KeeperOptions{DB: server.db, Dir: t.TempDir(), Keep: 7}))
+	checks, err := server.monitorChecks(t.Context())
+	if err != nil || len(checks) != 0 {
+		t.Fatalf("reported before the first copy: %+v %v", checks, err)
 	}
 }
