@@ -121,6 +121,28 @@ func sanitizeAccessMethodConfig(method string, value domain.JSONObject) domain.J
 	return out
 }
 
+// auditedService is a service for the audit log. The hash of a short PIN is as
+// good as the PIN, and webhooks pass the log on.
+func auditedService(item domain.Service) domain.Service {
+	item.AccessMethodConfig = sanitizeAccessMethodConfig(item.AccessMethod, item.AccessMethodConfig)
+	groups := make([]domain.ServiceGroup, 0, len(item.ServiceGroups))
+	for _, group := range item.ServiceGroups {
+		groups = append(groups, auditedServiceGroup(group))
+	}
+	item.ServiceGroups = groups
+	return item
+}
+
+func auditedServiceGroup(item domain.ServiceGroup) domain.ServiceGroup {
+	item.AccessMethodConfig = sanitizeAccessMethodConfig(item.AccessMethod, item.AccessMethodConfig)
+	services := make([]domain.Service, 0, len(item.Services))
+	for _, service := range item.Services {
+		services = append(services, auditedService(service))
+	}
+	item.Services = services
+	return item
+}
+
 func providerChoice(ids []uint) domain.JSONObject {
 	if len(ids) == 0 {
 		return domain.JSONObject{}

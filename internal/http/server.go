@@ -608,7 +608,7 @@ func (s *Server) handleMe(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	dismissed := false
 	var providerID *uint
 	if session, ok := auth.SessionFromContext(r.Context()); ok && session != nil {
-		dismissed = session.BootstrapDismissed
+		dismissed = s.auth.BootstrapDismissed(r.Context(), user, session)
 		providerID = session.ProviderID
 	}
 	response := struct {
@@ -638,7 +638,7 @@ func (s *Server) handleDismissBootstrap(w stdhttp.ResponseWriter, r *stdhttp.Req
 		writeErrorRequest(w, r, stdhttp.StatusUnauthorized, "unauthorized", "missing auth context")
 		return
 	}
-	if !user.MustChangePassword && s.auth.MFARequiredForUser(r.Context(), user) && !user.MFAEnabled && !s.auth.UserHasPasskey(r.Context(), user.ID) {
+	if !s.auth.BootstrapDismissAllowed(r.Context(), user) {
 		writeErrorRequest(w, r, stdhttp.StatusForbidden, "mfa_required", "mfa enrollment is required and cannot be dismissed")
 		return
 	}

@@ -249,7 +249,7 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "service", &deployed.ID, deployed)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "service", &deployed.ID, auditedService(*deployed))
 	s.requestServiceCertificate(r, *deployed)
 
 	status := stdhttp.StatusOK

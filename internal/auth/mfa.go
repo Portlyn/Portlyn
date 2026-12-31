@@ -241,6 +241,7 @@ func (s *Service) beginMFAChallenge(ctx context.Context, user *domain.User, meta
 	}, nil
 }
 
+// CompleteMFA also names the user when the code is wrong.
 func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta RequestMetadata) (*LoginResult, error) {
 	now := time.Now().UTC()
 	if s.isRateLimited(ctx, "mfa-ip:"+rateLimitRemoteAddr(meta.RemoteAddr), now) {
@@ -284,7 +285,7 @@ func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta R
 			_ = s.loginTokens.MarkUsed(ctx, item.ID, now)
 		}
 		s.observeAuth("mfa", "invalid_code")
-		return nil, ErrMFACodeInvalid
+		return &LoginResult{User: user}, ErrMFACodeInvalid
 	}
 	if err := s.loginTokens.MarkUsed(ctx, item.ID, now); err != nil {
 		return nil, err
@@ -295,7 +296,7 @@ func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta R
 		if err := s.users.UpdateFieldsIf(ctx, user, guard, "mfa_recovery_codes", "mfa_last_totp_counter"); err != nil {
 			if errors.Is(err, store.ErrStale) {
 				s.observeAuth("mfa", "invalid_code")
-				return nil, ErrMFACodeInvalid
+				return &LoginResult{User: user}, ErrMFACodeInvalid
 			}
 			return nil, err
 		}
@@ -355,10 +356,12 @@ func (s *Service) BootstrapAccessAllowed(ctx context.Context, user *domain.User,
 	if !s.BootstrapRequired(ctx, user) {
 		return true
 	}
-	if session != nil && session.BootstrapDismissed && s.bootstrapDismissAllowed(ctx, user) {
-		return true
-	}
-	return false
+	return s.BootstrapDismissed(ctx, user, session)
+}
+
+// BootstrapDismissed is false again once a second factor is required.
+func (s *Service) BootstrapDismissed(ctx context.Context, user *domain.User, session *domain.Session) bool {
+	return session != nil && session.BootstrapDismissed && s.BootstrapDismissAllowed(ctx, user)
 }
 
 func (s *Service) MFARequiredForUser(ctx context.Context, user *domain.User) bool {
@@ -372,14 +375,11 @@ func (s *Service) MFARequiredForUser(ctx context.Context, user *domain.User) boo
 	return settings.RequireMFAForAdmins
 }
 
-func (s *Service) bootstrapDismissAllowed(ctx context.Context, user *domain.User) bool {
+func (s *Service) BootstrapDismissAllowed(ctx context.Context, user *domain.User) bool {
 	if user == nil {
 		return false
 	}
-	if user.MustChangePassword {
-		return true
-	}
-	return !s.MFARequiredForUser(ctx, user)
+	return user.MFAEnabled || !s.MFARequiredForUser(ctx, user) || s.userHasPasskey(ctx, user.ID)
 }
 
 func (s *Service) generateRecoveryCodes() ([]string, []string, error) {

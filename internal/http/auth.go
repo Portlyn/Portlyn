@@ -112,7 +112,13 @@ func (s *Server) handleVerifyMFA(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	result, err := s.auth.CompleteMFA(r.Context(), req.MFAToken, req.Code, s.requestMeta(r))
+	details := map[string]any{"method": "second_factor"}
+	var userID *uint
+	if result != nil && result.User != nil {
+		userID, details["email"] = &result.User.ID, result.User.Email
+	}
 	if err != nil {
+		_ = s.audit.LogRequest(r.Context(), r, userID, "login_failed", "auth", nil, details)
 		switch {
 		case errors.Is(err, auth.ErrInvalidToken):
 			writeError(w, stdhttp.StatusUnauthorized, "invalid_mfa_token", "mfa challenge is invalid or expired")
@@ -127,6 +133,7 @@ func (s *Server) handleVerifyMFA(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		}
 		return
 	}
+	_ = s.audit.LogRequest(r.Context(), r, userID, "login_succeeded", "auth", nil, details)
 	s.writeLoginResult(w, r, result)
 }
 

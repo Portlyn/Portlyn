@@ -140,6 +140,8 @@ Services are recognised by their address, ports by their number and hostname and
 
 Set `PORTLYN_SETUP_FILE` to a file or folder. The hub applies it when it starts and when it changes. What comes from it is marked in the dashboard and can only be changed in the file. **Block this address** is refused while a domain or port comes from the file, add the address to `ip_blocklist` there. What leaves the file stays and can be edited again. Services and groups from the file cannot be part of an invitation, and a request for such a service is allowed by adding the person to `allowed_users`.
 
+Whoever can change the file is an admin of the hub. It can add admins, and it reads variables and files of the machine that the hub can read.
+
 If the file turns passwords off and nobody gets in, take `local_login_disabled` out of it before you use `portlyn rescue`.
 
 If the file has a mistake, the hub keeps its setup and shows the reason under **Needs attention**. Several hubs with one database need the same file.

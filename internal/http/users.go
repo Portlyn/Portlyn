@@ -104,6 +104,7 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 
 	originalRole := user.Role
 	originalActive := user.Active
+	originalEmail := user.Email
 	var fields []string
 
 	if req.Email != nil {
@@ -183,6 +184,17 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "role_change", "user", &user.ID, map[string]any{
 			"from": originalRole,
 			"to":   user.Role,
+		})
+	}
+	if originalEmail != user.Email {
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "user", &user.ID, map[string]any{
+			"from": originalEmail,
+			"to":   user.Email,
+		})
+	}
+	if slices.Contains(fields, "password_hash") {
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "password_changed", "user", &user.ID, map[string]any{
+			"email": user.Email,
 		})
 	}
 	if originalActive && !user.Active {

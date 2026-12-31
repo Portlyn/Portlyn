@@ -17,6 +17,8 @@ type Flow struct {
 	// fragments of a packet, which carry no ports.
 	HasPorts         bool
 	SrcPort, DstPort uint16
+	// Opens is true for a packet that asks for a new TCP connection, or could.
+	Opens bool
 }
 
 func flowOf(packet []byte) (Flow, bool) {
@@ -27,12 +29,25 @@ func flowOf(packet []byte) (Flow, bool) {
 	flow := Flow{Src: netip.AddrFrom4(ip.SourceAddress().As4()), Dst: netip.AddrFrom4(ip.DestinationAddress().As4())}
 	start := int(ip.HeaderLength())
 	proto := ip.TransportProtocol()
+	flow.Opens = proto == header.TCPProtocolNumber && opensTCP(packet, start, int(ip.FragmentOffset()))
 	if (proto != header.TCPProtocolNumber && proto != header.UDPProtocolNumber) || ip.FragmentOffset() != 0 || start < header.IPv4MinimumSize || len(packet) < start+4 {
 		return flow, true
 	}
 	ports := header.UDP(packet[start:])
 	flow.HasPorts, flow.SrcPort, flow.DstPort = true, ports.SourcePort(), ports.DestinationPort()
 	return flow, true
+}
+
+// opensTCP also holds for fragments that hide the flags or could replace them.
+func opensTCP(packet []byte, start, offset int) bool {
+	if offset != 0 {
+		return offset < header.TCPMinimumSize
+	}
+	if start < header.IPv4MinimumSize || len(packet) < start+header.TCPMinimumSize {
+		return true
+	}
+	flags := header.TCP(packet[start:]).Flags()
+	return flags.Contains(header.TCPFlagSyn) && !flags.Contains(header.TCPFlagAck)
 }
 
 type PortRange struct{ First, Last uint16 }
@@ -74,7 +89,8 @@ func formatPorts(ranges []PortRange) string {
 }
 
 // ForwardRule lets packets pass between peers. Ports limit the side that is
-// asked, which is the source when Reply is set.
+// asked, which is the source when Reply is set. A reply opens no connection, so
+// that a node cannot reach into the devices that use it.
 type ForwardRule struct {
 	Sources      []netip.Prefix
 	Destinations []netip.Prefix
@@ -84,6 +100,9 @@ type ForwardRule struct {
 
 func (rule ForwardRule) allows(flow Flow) bool {
 	if !prefixesContain(rule.Sources, flow.Src) || !prefixesContain(rule.Destinations, flow.Dst) {
+		return false
+	}
+	if rule.Reply && flow.Opens {
 		return false
 	}
 	if len(rule.Ports) == 0 {

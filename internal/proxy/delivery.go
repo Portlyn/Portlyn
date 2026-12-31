@@ -110,6 +110,7 @@ func keepListedHeaders(headers http.Header) {
 }
 
 func (d *delivery) changeResponse(resp *http.Response) {
+	dropPortlynCookies(resp.Header)
 	if resp.StatusCode == http.StatusSwitchingProtocols {
 		return
 	}
