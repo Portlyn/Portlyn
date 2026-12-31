@@ -50,11 +50,12 @@ type Config struct {
 	ViewerPassword                  string
 	TLSCertFile                     string
 	TLSKeyFile                      string
-	RedirectHTTPToHTTPS             bool
+	RedirectHTTPToHTTPS             *bool
 	CertificateStorageDir           string
 	ACMEEmail                       string
 	ACMECAURL                       string
 	ACMEEnabled                     bool
+	ACMERequired                    bool
 	ACMELeader                      bool
 	ACMEDNSProvider                 string
 	ACMEDNSConfig                   map[string]string
@@ -185,12 +186,11 @@ func Load() (Config, error) {
 		ViewerPassword:                  os.Getenv("VIEWER_PASSWORD"),
 		TLSCertFile:                     strings.TrimSpace(os.Getenv("TLS_CERT_FILE")),
 		TLSKeyFile:                      strings.TrimSpace(os.Getenv("TLS_KEY_FILE")),
-		RedirectHTTPToHTTPS:             getEnvBool("REDIRECT_HTTP_TO_HTTPS", false),
+		RedirectHTTPToHTTPS:             getEnvOptionalBool("REDIRECT_HTTP_TO_HTTPS"),
 		CertificateStorageDir:           getEnv("CERTIFICATE_STORAGE_DIR", "certificates"),
 		ACMEEmail:                       strings.TrimSpace(os.Getenv("ACME_EMAIL")),
 		ACMECAURL:                       strings.TrimSpace(os.Getenv("ACME_CA_URL")),
-		ACMEEnabled:                     getEnvBool("ACME_ENABLED", false),
-		ACMELeader:                      getEnvBool("ACME_LEADER", false),
+		ACMELeader:                      getEnvBool("ACME_LEADER", true),
 		ACMEDNSProvider:                 strings.ToLower(strings.TrimSpace(os.Getenv("ACME_DNS_PROVIDER"))),
 		ACMEDNSConfig:                   dnsProviderConfigFromEnv(strings.ToLower(strings.TrimSpace(os.Getenv("ACME_DNS_PROVIDER")))),
 		ACMEPollInterval:                getEnvDuration("ACME_POLL_INTERVAL", 1*time.Minute),
@@ -266,6 +266,11 @@ func Load() (Config, error) {
 		AuditHMACSecret:                 getSecretEnv("AUDIT_HMAC_SECRET", secrets, allowInsecureDevMode),
 		AllowPrivateUpstreams:           getEnvBool("PROXY_ALLOW_PRIVATE_UPSTREAMS", true),
 	}
+
+	// An explicit "true" also means that the hub must not start without HTTPS.
+	acme := getEnvOptionalBool("ACME_ENABLED")
+	cfg.ACMERequired = acme != nil && *acme
+	cfg.ACMEEnabled = cfg.ACMERequired || (acme == nil && cfg.ProxyHTTPSAddr != "" && !allowInsecureDevMode)
 
 	return cfg, cfg.Validate()
 }
@@ -434,7 +439,7 @@ func (cfg *Config) ValidationIssues() []ValidationIssue {
 	} else if frontendHost := hostFromURL(cfg.FrontendBaseURL); frontendHost != "" && !isLoopbackHost(frontendHost) {
 		add("error", "ALLOW_INSECURE_DEV_MODE", "insecure_dev_mode_in_production", "ALLOW_INSECURE_DEV_MODE=true is only valid when FRONTEND_BASE_URL points at localhost; refusing to start in production with weakened defenses")
 	}
-	if cfg.RedirectHTTPToHTTPS && cfg.ProxyHTTPSAddr == "" {
+	if cfg.RedirectHTTPToHTTPS != nil && *cfg.RedirectHTTPToHTTPS && cfg.ProxyHTTPSAddr == "" {
 		add("error", "PROXY_HTTPS_ADDR", "missing_https_listener", "PROXY_HTTPS_ADDR must be configured when REDIRECT_HTTP_TO_HTTPS=true")
 	}
 	if cfg.AlertLoginFailSpikeThreshold <= 0 {
@@ -607,15 +612,23 @@ func getEnvList(key string, fallback []string) []string {
 }
 
 func getEnvBool(key string, fallback bool) bool {
-	value := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
-	switch value {
-	case "1", "true", "yes", "on":
-		return true
-	case "0", "false", "no", "off":
-		return false
-	default:
-		return fallback
+	if value := getEnvOptionalBool(key); value != nil {
+		return *value
 	}
+	return fallback
+}
+
+// getEnvOptionalBool returns nil when the variable is missing, empty or not a boolean.
+func getEnvOptionalBool(key string) *bool {
+	value := false
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		value = true
+	case "0", "false", "no", "off":
+	default:
+		return nil
+	}
+	return &value
 }
 
 func getEnvInt(key string, fallback int) int {
@@ -704,7 +717,7 @@ func dnsProviderRequiredKeys(providerType string) ([]string, bool) {
 	case "cloudflare":
 		return []string{"api_token"}, true
 	case "hetzner":
-		return []string{"dns_api_token"}, true
+		return []string{"api_token"}, true
 	case "digitalocean":
 		return []string{"api_token"}, true
 	case "route53":
@@ -738,7 +751,7 @@ func dnsProviderConfigFromEnv(providerType string) map[string]string {
 	case "cloudflare":
 		set("api_token", "ACME_DNS_CLOUDFLARE_API_TOKEN")
 	case "hetzner":
-		set("dns_api_token", "ACME_DNS_HETZNER_API_TOKEN")
+		set("api_token", "ACME_DNS_HETZNER_API_TOKEN")
 	case "digitalocean":
 		set("api_token", "ACME_DNS_DIGITALOCEAN_API_TOKEN")
 	case "route53":

@@ -78,6 +78,7 @@ type Server struct {
 	portForwards     *store.PortForwardStore
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
+	openDNSProvider  func(name string, config map[string]string) (dnsClient, error)
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, lookup *geoip.Lookup, crowdsec *security.CrowdSec) {
@@ -169,6 +170,7 @@ func NewServer(
 		tunnel:           tunnelManager,
 		webauthn:         webAuthnService,
 		nodeRateLimiter:  rate.NewLocalLimiter(),
+		openDNSProvider:  openDNSProvider,
 		bootWarnings:     append([]StatusCondition(nil), bootWarnings...),
 		breakGlass: breakGlassState{
 			enabled:   cfg.BreakGlassEnabled,
@@ -285,10 +287,13 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/nodes", s.handleListNodes)
 				r.Get("/nodes/{id}", s.handleGetNode)
 				r.Get("/domains", s.handleListDomains)
+				r.Get("/domains/dns", s.handleListDomainDNS)
+				r.Get("/domains/lookup", s.handleLookupName)
 				r.Get("/domains/{id}", s.handleGetDomain)
 				r.Get("/certificates", s.handleListCertificates)
 				r.Get("/certificates/{id}", s.handleGetCertificate)
 				r.Get("/dns-providers", s.handleListDNSProviders)
+				r.Get("/dns-providers/types", s.handleListDNSProviderTypes)
 				r.Get("/dns-providers/{id}", s.handleGetDNSProvider)
 				r.Get("/services/{id}", s.handleGetService)
 				r.Get("/services/{id}/last-denials", s.handleListServiceDenials)
@@ -301,6 +306,8 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/settings/auth/test-email", s.handleSendTestEmail)
 				r.Get("/settings/network", s.handleGetNetworkSettings)
 				r.Patch("/settings/network", s.handleUpdateNetworkSettings)
+				r.Get("/settings/https", s.handleGetHTTPSSettings)
+				r.Patch("/settings/https", s.handleUpdateHTTPSSettings)
 				r.Get("/system/overview", s.handleSystemOverview)
 				r.Get("/system/update", s.handleUpdateStatus)
 				r.Get("/system/security-alerts", s.handleSecurityAlerts)
@@ -340,8 +347,10 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Put("/domains", s.handleUpsertDomain)
 				r.Patch("/domains/{id}", s.handleUpdateDomain)
 				r.Delete("/domains/{id}", s.handleDeleteDomain)
+				r.Post("/domains/{id}/dns", s.handleCreateDomainRecords)
 
 				r.Post("/certificates", s.handleCreateCertificate)
+				r.Post("/certificates/import", s.handleImportCertificate)
 				r.Patch("/certificates/{id}", s.handleUpdateCertificate)
 				r.Delete("/certificates/{id}", s.handleDeleteCertificate)
 				r.Post("/certificates/{id}/retry", s.handleRetryCertificate)
@@ -539,6 +548,15 @@ func (s *Server) handleStoreError(w stdhttp.ResponseWriter, err error) {
 		return
 	}
 	s.internalError(w, err)
+}
+
+// handleWriteError answers a name that is already taken with the given sentence.
+func (s *Server) handleWriteError(w stdhttp.ResponseWriter, err error, taken string) {
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, stdhttp.StatusConflict, "already_exists", taken)
+		return
+	}
+	s.handleStoreError(w, err)
 }
 
 func (s *Server) internalError(w stdhttp.ResponseWriter, err error) {

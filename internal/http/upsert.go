@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	stdhttp "net/http"
-	"strconv"
 	"strings"
 
 	"portlyn/internal/domain"
@@ -38,6 +37,9 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 	if !s.decodeAndValidate(w, r, &req) {
 		return
 	}
+	if !s.dnsProviderExists(w, r, req.DNSProviderID) {
+		return
+	}
 	name := normalizeHostname(req.Name)
 	existing, err := s.domains.GetByName(r.Context(), name)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -56,6 +58,9 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		existing.Notes = req.Notes
 		existing.IPAllowlist = normalizeStringList(req.IPAllowlist)
 		existing.IPBlocklist = normalizeStringList(req.IPBlocklist)
+		if req.DNSProviderID != nil {
+			existing.DNSProviderID = req.DNSProviderID
+		}
 		if err := s.domains.Update(r.Context(), existing); err != nil {
 			s.internalError(w, err)
 			return
@@ -70,26 +75,21 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 	}
 
 	item := &domain.Domain{
-		Name:        name,
-		Type:        req.Type,
-		Provider:    req.Provider,
-		Notes:       req.Notes,
-		IPAllowlist: normalizeStringList(req.IPAllowlist),
-		IPBlocklist: normalizeStringList(req.IPBlocklist),
+		Name:          name,
+		Type:          req.Type,
+		Provider:      req.Provider,
+		Notes:         req.Notes,
+		IPAllowlist:   normalizeStringList(req.IPAllowlist),
+		IPBlocklist:   normalizeStringList(req.IPBlocklist),
+		DNSProviderID: req.DNSProviderID,
 	}
 	if err := s.domains.Create(r.Context(), item); err != nil {
-		s.internalError(w, err)
+		s.handleWriteError(w, err, domainTaken)
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "domain", &item.ID, item)
-	autoCert := req.AutoCertificate == nil || *req.AutoCertificate
-	if cert := s.autoIssueCertificateForDomain(r.Context(), item, req.DNSProviderID, autoCert); cert != nil {
-		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "auto_create", "certificate", &cert.ID, map[string]any{
-			"certificate_id": cert.ID,
-			"domain":         item.Name,
-			"trigger":        "domain_upsert",
-		})
-		w.Header().Set("X-Portlyn-Auto-Certificate-Id", strconv.FormatUint(uint64(cert.ID), 10))
+	if req.AutoCertificate == nil || *req.AutoCertificate {
+		s.requestDomainCertificates(w, r, *item, "domain_upsert")
 	}
 	writeJSON(w, stdhttp.StatusCreated, item)
 }
@@ -146,9 +146,15 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 	item.LoginHosts = loginHosts
 
-	created := existing == nil
 	if existing != nil {
 		item.ID = existing.ID
+	}
+	if !s.routeIsFree(w, r, *item) {
+		return
+	}
+
+	created := existing == nil
+	if existing != nil {
 		item.CreatedAt = existing.CreatedAt
 		item.DeploymentRevision = existing.DeploymentRevision
 		item.LastDeployedAt = existing.LastDeployedAt
@@ -174,6 +180,7 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "service", &deployed.ID, deployed)
+	s.requestServiceCertificate(r, *deployed)
 
 	status := stdhttp.StatusOK
 	if created {

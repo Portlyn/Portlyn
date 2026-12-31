@@ -120,6 +120,11 @@ func closeTestDB(t *testing.T, db *gorm.DB) {
 
 func mustSelfSignedCertPEM(t *testing.T, dnsNames []string) ([]byte, []byte) {
 	t.Helper()
+	return selfSignedPEM(t, dnsNames, time.Now().Add(24*time.Hour))
+}
+
+func selfSignedPEM(t *testing.T, dnsNames []string, notAfter time.Time) ([]byte, []byte) {
+	t.Helper()
 	if len(dnsNames) == 0 {
 		t.Fatal("dnsNames must not be empty")
 	}
@@ -131,7 +136,7 @@ func mustSelfSignedCertPEM(t *testing.T, dnsNames []string) ([]byte, []byte) {
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
 		Subject:      pkix.Name{CommonName: dnsNames[0]},
 		NotBefore:    time.Now().UTC().Add(-time.Hour),
-		NotAfter:     time.Now().UTC().Add(24 * time.Hour),
+		NotAfter:     notAfter.UTC(),
 		DNSNames:     dnsNames,
 		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},

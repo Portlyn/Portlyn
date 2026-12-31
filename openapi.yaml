@@ -170,6 +170,7 @@ components:
         notes: { type: string }
         ip_allowlist: { type: array, items: { type: string } }
         ip_blocklist: { type: array, items: { type: string } }
+        dns_provider_id: { type: integer, nullable: true, description: DNS provider chosen for this domain. Null while the hub picks it by the domains each provider manages. }
     DomainCreate:
       type: object
       required: [name, type]
@@ -183,10 +184,54 @@ components:
         auto_certificate:
           type: boolean
           default: true
-          description: When true (default) and a single active DNS provider exists, a dns-01 Let's Encrypt certificate is requested automatically. The created certificate id is returned in the X-Portlyn-Auto-Certificate-Id response header.
+          description: When true (default), missing certificates are requested. With a DNS provider that is one for the domain and its wildcard, and its id is returned in the X-Portlyn-Auto-Certificate-Id response header. Without one the domain itself only gets a certificate when it points to this hub.
         dns_provider_id:
           type: integer
-          description: Explicit DNS provider to use for auto-issuance instead of auto-selecting.
+          description: DNS provider that manages this domain. Chosen by the hub when missing.
+    DomainDNS:
+      type: object
+      properties:
+        domain_id: { type: integer }
+        domain: { type: string }
+        state: { $ref: "#/components/schemas/NameState" }
+        addresses: { type: array, items: { type: string } }
+        names:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              state: { $ref: "#/components/schemas/NameState" }
+              addresses: { type: array, items: { type: string } }
+              reached: { type: boolean, description: A request to the name arrived at this hub. }
+              needed: { type: boolean, description: A service uses the name. }
+        records:
+          type: array
+          description: Records that lead to this hub. Empty while its public address is unknown.
+          items: { $ref: "#/components/schemas/DNSRecord" }
+        dns_provider_id: { type: integer, nullable: true }
+        creates_records: { type: boolean, description: The hub can create the records through the DNS provider. }
+        suggested_provider_type: { type: string, description: Provider recognized by the name servers, or empty. }
+        name_servers: { type: array, items: { type: string } }
+    DNSRecord:
+      type: object
+      properties:
+        type: { type: string, enum: [A, AAAA] }
+        name: { type: string }
+        value: { type: string }
+    NameState:
+      type: string
+      enum: [here, missing, elsewhere, cloudflare, private, unknown]
+    HTTPSSettings:
+      type: object
+      properties:
+        redirect_http_to_https: { type: boolean }
+        redirect_http_to_https_fixed: { type: boolean, description: Set by REDIRECT_HTTP_TO_HTTPS and not changeable here. }
+        acme_email: { type: string }
+        acme_email_fixed: { type: boolean, description: Set by ACME_EMAIL and not changeable here. }
+        acme_enabled: { type: boolean }
+        public_addresses: { type: array, items: { type: string }, description: Entered by an admin. Empty while the hub finds its address by itself. }
+        detected_addresses: { type: array, items: { type: string } }
     Certificate:
       type: object
       properties:
@@ -196,6 +241,12 @@ components:
         type: { type: string, enum: [single, wildcard, multi_san] }
         status: { type: string, enum: [pending, issued, failed, expiring_soon, renewing] }
         last_error: { type: string }
+        failure_code:
+          type: string
+          description: Why the last attempt failed, empty when it did not.
+          enum: ["", no_record, points_elsewhere, private_address, address_unknown, not_reachable, provider_missing, provider_refused, provider_unreachable, not_propagated, rate_limited, caa, name_refused, email_refused, issuer_unreachable, acme_off, other]
+        step: { type: string, enum: ["", name, reach, order], description: What the hub is doing right now. }
+        imported: { type: boolean, description: Brought along as a file. Never renewed by the hub. }
         challenge_type: { type: string, enum: [http-01, dns-01] }
         issuer: { type: string, enum: [letsencrypt_prod, letsencrypt_staging] }
         issued_at: { type: string, format: date-time, nullable: true }
@@ -203,43 +254,46 @@ components:
         next_renewal_at: { type: string, format: date-time, nullable: true }
         is_auto_renew: { type: boolean }
         failure_count: { type: integer, description: Consecutive failed syncs. Reset by a successful sync, retry, renew or edit. }
-        next_attempt_at: { type: string, format: date-time, nullable: true, description: Earliest automatic sync. Failed syncs back off from 5 minutes up to 24 hours. }
+        next_attempt_at: { type: string, format: date-time, nullable: true, description: Earliest automatic sync. Refusals of the authority back off from 5 minutes up to 24 hours, mistakes the hub finds by itself are checked again within 10 minutes. }
         dns_provider_id: { type: integer, nullable: true }
     CertificateCreate:
       type: object
-      required: [domain_id, type, challenge_type, issuer]
+      description: The names are enough, everything else is chosen by the hub when it is missing.
       properties:
+        names: { type: array, items: { type: string }, description: Replaces primary_domain and sans. }
         domain_id: { type: integer }
         type: { type: string, enum: [single, wildcard, multi_san] }
         challenge_type: { type: string, enum: [http-01, dns-01] }
         issuer: { type: string, enum: [letsencrypt_prod, letsencrypt_staging] }
         primary_domain: { type: string }
         sans: { type: array, items: { type: string } }
-        is_auto_renew: { type: boolean }
-        renewal_window_days: { type: integer, minimum: 7, maximum: 90 }
+        is_auto_renew: { type: boolean, default: true }
+        renewal_window_days: { type: integer, minimum: 7, maximum: 90, deprecated: true, description: Has no effect. ACME_RENEW_WITHIN applies to every certificate. }
         dns_provider_id: { type: integer }
     DNSProvider:
       type: object
       properties:
         id: { type: integer }
         name: { type: string }
-        type: { type: string, enum: [cloudflare, hetzner, route53, digitalocean] }
+        type: { type: string, description: One of the types from /dns-providers/types. }
         is_active: { type: boolean }
-        config_hint: { type: string }
         has_stored_secret: { type: boolean }
-        last_test_status: { type: string }
+        last_tested_at: { type: string, format: date-time, nullable: true }
+        last_test_status: { type: string, enum: ["", ok, failed, unreachable, unverified] }
+        last_test_error: { type: string }
+        zones: { type: array, items: { type: string }, description: Domains the credentials may manage. }
         supported_challenges: { type: array, items: { type: string } }
     DNSProviderCreate:
       type: object
       required: [name, type]
       properties:
         name: { type: string }
-        type: { type: string, enum: [cloudflare, hetzner, route53, digitalocean] }
+        type: { type: string, description: One of the types from /dns-providers/types. }
         is_active: { type: boolean }
         config:
           type: object
           additionalProperties: { type: string }
-          description: Provider credentials (e.g. api_token). Stored encrypted, never returned.
+          description: Provider credentials with the field names from /dns-providers/types (e.g. api_token). Stored encrypted, never returned.
     Node:
       type: object
       properties:
@@ -1091,12 +1145,13 @@ paths:
         "200": { description: List, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Domain" } } } } }
     post:
       summary: Create domain (admin only)
-      description: When auto_certificate is true (default) and a single active DNS provider exists, a dns-01 certificate is requested automatically; its id is returned in the X-Portlyn-Auto-Certificate-Id header.
+      description: Missing certificates are requested in the background, see auto_certificate.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/DomainCreate" } } }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Domain" } } } }
+        "409": { description: The name already exists }
     put:
       summary: Upsert domain by FQDN (admin only)
       description: Idempotent apply keyed on the domain name. Creates when absent, updates in place when present.
@@ -1126,6 +1181,86 @@ paths:
       responses:
         "204": { description: Deleted }
 
+  /domains/dns:
+    get:
+      summary: Where the public domains point to
+      responses:
+        "200": { description: List, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DomainDNS" } } } } }
+
+  /domains/lookup:
+    get:
+      summary: Look up a name before it is added as a domain
+      parameters:
+        - in: query
+          name: name
+          required: true
+          schema: { type: string }
+        - in: query
+          name: fresh
+          schema: { type: boolean }
+          description: Ask the name servers again instead of using an answer that is a few seconds old.
+      responses:
+        "200":
+          description: Result. Only name and public are present for names that do not exist on the internet.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  public: { type: boolean }
+                  state: { $ref: "#/components/schemas/NameState" }
+                  addresses: { type: array, items: { type: string } }
+                  records: { type: array, items: { $ref: "#/components/schemas/DNSRecord" } }
+                  dns_provider_id: { type: integer, nullable: true }
+                  creates_records: { type: boolean }
+                  suggested_provider_type: { type: string }
+                  name_servers: { type: array, items: { type: string } }
+                  public_addresses: { type: array, items: { type: string } }
+        "400": { description: Not a host name }
+
+  /domains/{id}/dns:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Point names of the domain to this hub through its DNS provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [names]
+              properties:
+                names: { type: array, items: { type: string } }
+                replace: { type: boolean, default: false, description: Replace address records and aliases that lead somewhere else. }
+      responses:
+        "204": { description: Created }
+        "409": { description: "record_exists, dns_provider_missing, dns_provider_read_only, dns_provider_failed or public_address_unknown" }
+        "502": { description: The DNS provider refused or did not answer }
+
+  /certificates/import:
+    post:
+      summary: Add a certificate from a file
+      description: Names and expiry are read from the certificate. One with the same first name is replaced. It is never renewed by the hub.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [certificate_pem, private_key_pem]
+              properties:
+                certificate_pem: { type: string, description: The certificate with its chain. }
+                private_key_pem: { type: string }
+      responses:
+        "200": { description: Replaced, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "400": { description: "invalid_certificate or domain_missing" }
+
   /certificates:
     get:
       summary: List certificates (admin only)
@@ -1137,7 +1272,7 @@ paths:
         - in: query
           name: sync
           schema: { type: boolean }
-          description: When true, issue synchronously and return the terminal status instead of leaving it pending for the background worker.
+          description: When true, wait for the result as long as the request may take. The work goes on in the background afterwards.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CertificateCreate" } } }
@@ -1170,9 +1305,10 @@ paths:
         required: true
         schema: { type: integer }
     post:
-      summary: Retry issuance for a failed certificate (synchronous)
+      summary: Try again in the background
       responses:
-        "200": { description: Certificate, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "409": { description: The certificate is imported }
 
   /certificates/{id}/renew:
     parameters:
@@ -1181,9 +1317,10 @@ paths:
         required: true
         schema: { type: integer }
     post:
-      summary: Force renewal (synchronous)
+      summary: Replace the certificate in the background, also when it is still valid
       responses:
-        "200": { description: Certificate, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "409": { description: The certificate is imported }
 
   /certificates/{id}/sync-status:
     parameters:
@@ -1192,9 +1329,10 @@ paths:
         required: true
         schema: { type: integer }
     post:
-      summary: Reconcile and return current certificate status
+      summary: Check the certificate in the background and renew it when it is due
       responses:
-        "200": { description: Certificate, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/Certificate" } } } }
+        "409": { description: The certificate is imported }
 
   /dns-providers:
     get:
@@ -1203,11 +1341,41 @@ paths:
         "200": { description: List, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DNSProvider" } } } } }
     post:
       summary: Create DNS provider (admin only)
+      description: Signs in at the provider. The result is in last_test_status, last_test_error and zones, the provider is saved either way.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/DNSProviderCreate" } } }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/DNSProvider" } } } }
+
+  /dns-providers/types:
+    get:
+      summary: Supported DNS providers and the fields each one needs
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type: { type: string }
+                    label: { type: string }
+                    key_url: { type: string, format: uri, description: Page of the provider where the credentials are created. }
+                    creates_records: { type: boolean }
+                    fields:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          key: { type: string }
+                          label: { type: string }
+                          required: { type: boolean }
+                          secret: { type: boolean }
+                          hint: { type: string }
+                          options: { type: array, items: { type: object, properties: { value: { type: string }, label: { type: string } } } }
 
   /dns-providers/{id}:
     parameters:
@@ -1235,9 +1403,20 @@ paths:
         required: true
         schema: { type: integer }
     post:
-      summary: Test DNS provider credentials
+      summary: Sign in at the DNS provider, list its domains and try to write a record
       responses:
-        "200": { description: Test result }
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  status: { type: string, enum: [ok, failed, unreachable, unverified] }
+                  error: { type: string }
+                  zones: { type: array, items: { type: string } }
+                  tested_at: { type: string, format: date-time }
 
   /users:
     get:
@@ -2054,6 +2233,27 @@ paths:
         "200": { description: Updated }
         "400": { description: Rejected, for example disabling the last remaining login method }
 
+  /settings/https:
+    get:
+      summary: Redirect, Let's Encrypt email and public address
+      responses:
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/HTTPSSettings" } } } }
+    patch:
+      summary: Change them, they apply at once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                redirect_http_to_https: { type: boolean }
+                acme_email: { type: string, maxLength: 255 }
+                public_addresses: { type: array, items: { type: string } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/HTTPSSettings" } } } }
+        "409": { description: The value is fixed by an environment variable }
+
   /settings/auth/test-email:
     post:
       summary: Send a test email with the configured SMTP settings
@@ -2205,8 +2405,8 @@ paths:
 
   /certificates/{id}/import-pem:
     post:
-      summary: Import an externally issued certificate
-      description: For certificates Portlyn did not obtain itself. The key is stored encrypted.
+      summary: Put a certificate from a file into the place of this one
+      description: Names and expiry are read from the certificate. The key is stored encrypted. Nothing renews it afterwards.
       parameters:
         - in: path
           name: id

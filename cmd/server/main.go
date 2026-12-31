@@ -275,8 +275,6 @@ func main() {
 			"stored_tls_private_keys", migrationSummary.StoredTLSPrivateKeys,
 		)
 	}
-	bootstrapAdminCertificate(context.Background(), cfg, domainStore, certificateStore, dnsProviderStore, logger)
-	ensureServiceCertificates(context.Background(), cfg, serviceStore, certificateStore, dnsProviderStore, logger)
 	auditSink := audit.NewAsyncSink(auditStore, cfg.AuditBufferSize, cfg.AuditBatchSize, cfg.AuditFlushInterval, cfg.AuditDropPolicy, logger)
 	auditLogger := audit.NewLogger(auditSink)
 	auditWebhookStore := store.NewAuditWebhookStore(db)
@@ -502,21 +500,7 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	proxyHTTPHandler := acmeManager.HTTPChallengeHandler(server.ProxyHandler())
-	if cfg.RedirectHTTPToHTTPS && acmeManager.HasHTTPS() {
-		proxyHTTPHandler = acmeManager.HTTPChallengeHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			targetHost := r.Host
-			if host, _, err := net.SplitHostPort(r.Host); err == nil {
-				targetHost = host
-			}
-			target := "https://" + targetHost
-			if httpsPort := portFromAddr(cfg.ProxyHTTPSAddr); httpsPort != "" && httpsPort != "443" {
-				target += ":" + httpsPort
-			}
-			target += r.URL.RequestURI()
-			http.Redirect(w, r, target, http.StatusMovedPermanently)
-		}))
-	}
+	proxyHTTPHandler := acmeManager.ChallengeHandler(acmeManager.RedirectHandler(server.ProxyHandler()))
 
 	proxyServer := &http.Server{
 		Addr:              cfg.ProxyHTTPAddr,
@@ -551,14 +535,18 @@ func main() {
 		switch {
 		case err == nil:
 			httpsListener = listener
-		case acmeManager.HasHTTPS():
+		case cfg.ACMERequired || acmeManager.HasStaticCertificate():
 			logger.Error("failed to listen on https proxy addr", "error", err)
 			os.Exit(1)
 		default:
-			logger.Warn("https proxy listener not started", "addr", cfg.ProxyHTTPSAddr, "error", err)
+			logger.Warn("https proxy listener not started, certificates are not requested", "addr", cfg.ProxyHTTPSAddr, "error", err)
+			acmeManager.Suspend()
 		}
-		if httpsListener != nil && !acmeManager.HasHTTPS() {
-			logger.Info("acme is disabled; https serves stored or self-signed certificates", "addr", cfg.ProxyHTTPSAddr)
+		if httpsListener != nil {
+			acmeManager.SetServing()
+			if !acmeManager.HasHTTPS() {
+				logger.Info("acme is disabled; https serves stored or self-signed certificates", "addr", cfg.ProxyHTTPSAddr)
+			}
 		}
 	}
 
@@ -566,7 +554,7 @@ func main() {
 		proxyTLSListener = tls.NewListener(httpsListener, acmeManager.TLSConfig())
 		proxyHTTPSServer = &http.Server{
 			Addr:              cfg.ProxyHTTPSAddr,
-			Handler:           server.ProxyHandler(),
+			Handler:           acmeManager.ChallengeHandler(server.ProxyHandler()),
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    64 << 10,
@@ -581,9 +569,15 @@ func main() {
 		}()
 	}
 
-	if cfg.ACMELeader {
-		acmeManager.StartWorker(rootCtx)
-	}
+	acmeManager.Start(rootCtx, cfg.ACMELeader)
+	go func() {
+		if err := acmeManager.EnsureAll(rootCtx); err != nil && rootCtx.Err() == nil {
+			logger.Warn("requesting missing certificates failed", "error", err)
+		}
+		if cfg.ACMELeader {
+			server.CheckNewDNSProviders(rootCtx)
+		}
+	}()
 	if cfg.AuditRetentionDays > 0 {
 		go runAuditRetention(rootCtx, auditStore, cfg.AuditRetentionDays, logger)
 	}
@@ -591,7 +585,7 @@ func main() {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	acmeManager.StopWorker()
+	acmeManager.Stop()
 	auditSink.Close()
 	accessLog.Close()
 	if redisClient != nil {
@@ -612,20 +606,6 @@ func main() {
 			os.Exit(1)
 		}
 	}
-}
-
-func portFromAddr(addr string) string {
-	if addr == "" {
-		return ""
-	}
-	if strings.HasPrefix(addr, ":") {
-		return strings.TrimPrefix(addr, ":")
-	}
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return ""
-	}
-	return port
 }
 
 func printUsage() {
