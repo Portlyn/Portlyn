@@ -43,6 +43,22 @@ describe("problemsOf", () => {
     expect(problems.map((item) => item.title)).toEqual(["garage-pi has not connected yet"]);
   });
 
+  it("names services that nobody can open without the country database", () => {
+    const problems = problemsOf(
+      overview({
+        config: [
+          { code: "country_database_outdated", message: "", built_at: "2026-11-01T12:00:00Z" },
+          { code: "country_database_missing", message: "", names: ["Photos", "Notes", "Minecraft", "Wiki"] }
+        ]
+      }),
+      now
+    );
+    expect(problems.map(({ tone, title, text, href }) => [tone, title, text, href])).toEqual([
+      ["bad", "Nobody can open Photos, Notes, Minecraft and 1 more", "The country database is not loaded", "/settings?area=network"],
+      ["warn", "The country database is out of date", "Last update 59 days ago", "/settings?area=network"]
+    ]);
+  });
+
   it("does not complain about services that are public on purpose", () => {
     const service = { domain_name: "", path: "/", access_mode: "public", access_method: "session", risk_score: "high", use_group_policy: false } as const;
     const problems = problemsOf(
