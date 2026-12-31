@@ -1,0 +1,112 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control);
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--hover);
+}
+
+.button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.button:disabled,
+.button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.primary {
+  background: var(--accent);
+  box-shadow: inset 0 1px rgb(255 255 255 / 16%), 0 1px 2px rgb(0 0 0 / 30%);
+  color: var(--on-accent);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.danger {
+  color: var(--bad-text);
+}
+
+.quiet {
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+}
+
+.quiet:hover {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.link {
+  height: auto;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  background: none;
+  color: var(--text);
+}
+
+.icon {
+  width: var(--control);
+  padding: 0;
+}
+
+.wide {
+  width: 100%;
+  height: 40px;
+}
+
+.busy {
+  position: relative;
+  color: transparent;
+}
+
+.busy::after {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--text-2);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 700ms linear infinite;
+}
+
+.busy.primary::after {
+  border-color: var(--on-accent);
+  border-top-color: transparent;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

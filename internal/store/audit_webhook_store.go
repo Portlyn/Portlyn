@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -158,4 +159,11 @@ func (s *AuditWebhookStore) Delete(ctx context.Context, id uint) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// RecordDelivery leaves the settings alone, they may have changed since the
+// delivery began.
+func (s *AuditWebhookStore) RecordDelivery(ctx context.Context, id uint, at time.Time, status int, message string) error {
+	return s.db.WithContext(ctx).Model(&domain.AuditWebhook{}).Where("id = ?", id).
+		Updates(map[string]any{"last_fired_at": at, "last_status": status, "last_error": message}).Error
 }

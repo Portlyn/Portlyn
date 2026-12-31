@@ -171,23 +171,11 @@ func (s *Server) handleSecurityAlerts(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	windowStart := now.Add(-s.cfg.AlertWindow)
 
-	loginFails, err := s.auditStore.CountByActionLikeSince(r.Context(), "%login_failed%", windowStart)
+	totalLoginFails, err := s.auditStore.CountByActionLikeSince(r.Context(), "%login_failed%", windowStart)
 	if err != nil {
 		s.internalError(w, err)
 		return
 	}
-	otpFails, err := s.auditStore.CountByActionLikeSince(r.Context(), "%otp_login_failed%", windowStart)
-	if err != nil {
-		s.internalError(w, err)
-		return
-	}
-	ssoFails, err := s.auditStore.CountByActionLikeSince(r.Context(), "%sso_login_failed%", windowStart)
-	if err != nil {
-		s.internalError(w, err)
-		return
-	}
-	totalLoginFails := loginFails + otpFails + ssoFails
-
 	nodeHeartbeatFails, err := s.auditStore.CountByActionLikeSince(r.Context(), "node_heartbeat_rejected", windowStart)
 	if err != nil {
 		s.internalError(w, err)

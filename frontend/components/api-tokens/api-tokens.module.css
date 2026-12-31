@@ -1,0 +1,8 @@
+.created {
+  display: grid;
+  gap: 10px;
+}
+
+.noMenu {
+  width: var(--control);
+}

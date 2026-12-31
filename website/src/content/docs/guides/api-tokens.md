@@ -7,7 +7,7 @@ sidebar:
 
 People log in with a session cookie, CSRF, and MFA. Scripts shouldn't have to. An API token is a long-lived bearer token you create once, hand to CI, and revoke when you're done.
 
-Create one under Access → API Tokens (admin only). The token is shown once. It carries a role (`viewer` is read-only, `admin` can change anything) and an optional expiry. Send it as a bearer header:
+Create one under **Settings**, tab **API tokens** (admin only). The token is shown once. It carries a role (`viewer` is read-only, `admin` can change anything) and an optional expiry. Send it as a bearer header:
 
 ```bash
 curl -H "Authorization: Bearer plyn_..." https://portlyn.example.com/api/v1/services

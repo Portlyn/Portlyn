@@ -1,179 +1,142 @@
 "use client";
 
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Group,
-  Loader,
-  Paper,
-  Select,
-  Stack,
-  Text,
-  TextInput,
-} from "@mantine/core";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useRef, useState } from "react";
 
-import { AdminOnly } from "@/components/admin-only";
-import { ErrorState } from "@/components/error-state";
-import { apiFetch, ApiError } from "@/lib/api";
-import type { Service } from "@/lib/types";
+import type { ExplainResponse } from "@/components/access-tester/checks";
+import { type Outcome, Result } from "@/components/access-tester/result";
+import styles from "@/components/access-tester/tester.module.css";
+import { Button } from "@/components/ui/button";
+import { LoadingRows } from "@/components/ui/empty";
+import { Form, TextField } from "@/components/ui/field";
+import { LoadError } from "@/components/ui/notice";
+import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
+import { Select } from "@/components/ui/select";
+import { displayName } from "@/components/users/users";
+import { parseSource } from "@/lib/access-rules";
+import { apiFetch } from "@/lib/api";
+import type { Service, User } from "@/lib/types";
+import { useAction } from "@/lib/use-action";
+import { useResource } from "@/lib/use-resource";
 
-interface ExplainStep {
-  name: string;
-  status: "ok" | "fail" | "info" | string;
-  message: string;
-}
+const empty = { email: "", address: "", path: "", time: "" };
 
-interface ExplainResponse {
-  service_id: number;
-  allowed: boolean;
-  decision: string;
-  steps: ExplainStep[];
-}
-
-function statusColor(status: string): string {
-  if (status === "ok") return "success";
-  if (status === "fail") return "danger";
-  return "gray";
-}
-
-function stepLabel(name: string): string {
-  return name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+function isAddress(value: string) {
+  const result = parseSource(value);
+  return "value" in result && !/[!/]/.test(result.value);
 }
 
 export default function AccessTesterPage() {
-  const [services, setServices] = useState<Service[]>([]);
-  const [serviceId, setServiceId] = useState<string | null>(null);
-  const [userEmail, setUserEmail] = useState("");
-  const [clientIP, setClientIP] = useState("");
-  const [whenISO, setWhenISO] = useState("");
-  const [result, setResult] = useState<ExplainResponse | null>(null);
-  const [loadingServices, setLoadingServices] = useState(true);
-  const [running, setRunning] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [runError, setRunError] = useState<string | null>(null);
+  return (
+    <Suspense>
+      <AccessTester />
+    </Suspense>
+  );
+}
 
-  const loadServices = async () => {
-    setLoadingServices(true);
-    setLoadError(null);
-    try {
-      const items = await apiFetch<Service[]>("/api/v1/services");
-      setServices(items);
-      if (items.length > 0 && !serviceId) {
-        setServiceId(String(items[0].id));
-      }
-    } catch (err) {
-      setLoadError(err instanceof ApiError ? err.message : "Unable to load services.");
-    } finally {
-      setLoadingServices(false);
+function AccessTester() {
+  const { data, error, reload } = useResource(
+    () => Promise.all([apiFetch<Service[]>("/api/v1/services"), apiFetch<User[]>("/api/v1/users")]),
+    "Services could not be loaded."
+  );
+  const [serviceID, setServiceID] = useState(useSearchParams().get("service"));
+  const [draft, setDraft] = useState(empty);
+  const [checked, setChecked] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const { busy, run } = useAction();
+  const update = (next: Partial<typeof empty>) => setDraft((current) => ({ ...current, ...next }));
+
+  const [services, users] = data ?? [[], []];
+  const service = services.find((item) => String(item.id) === serviceID) ?? services[0];
+  const address = draft.address.trim();
+  const addressError = address && !isAddress(address) ? "A single IP address" : null;
+
+  const check = async () => {
+    if (addressError || !service) {
+      setChecked(true);
+      return;
     }
-  };
-
-  useEffect(() => {
-    void loadServices();
-  }, []);
-
-  const runCheck = async () => {
-    if (!serviceId) return;
-    setRunning(true);
-    setRunError(null);
-    try {
-      const response = await apiFetch<ExplainResponse>(`/api/v1/services/${serviceId}/explain`, {
+    const email = draft.email.trim();
+    const done = await run(async () => {
+      const response = await apiFetch<ExplainResponse>(`/api/v1/services/${service.id}/explain`, {
         method: "POST",
         body: JSON.stringify({
-          user_email: userEmail.trim() || undefined,
-          client_ip: clientIP.trim() || undefined,
-          time: whenISO.trim() || undefined,
-        }),
+          user_email: email || undefined,
+          client_ip: address || undefined,
+          path: draft.path.trim() || undefined,
+          time: draft.time ? new Date(draft.time).toISOString() : undefined
+        })
       });
-      setResult(response);
-    } catch (err) {
-      setRunError(err instanceof ApiError ? err.message : "Unable to evaluate.");
-      setResult(null);
-    } finally {
-      setRunning(false);
+      setOutcome({ service, asked: { email, address }, response });
+    }, "The access could not be checked.");
+    if (done) {
+      requestAnimationFrame(() => resultRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
     }
   };
 
   return (
-    <AdminOnly>
-      <Stack gap="lg">
-        {loadError ? <ErrorState title="Failed to load services" message={loadError} onRetry={() => void loadServices()} /> : null}
-
-        <Paper withBorder radius="md" p="lg">
-          <Stack gap="md">
-            {loadingServices ? (
-              <Stack align="center" py="md"><Loader size="sm" color="brand" /></Stack>
-            ) : (
-              <Select
-                label="Service"
-                description="Pick the route you want to evaluate."
-                data={services.map((service) => ({
-                  value: String(service.id),
-                  label: `${service.name} (${service.path})`,
-                }))}
-                value={serviceId}
-                onChange={(value) => setServiceId(value)}
-                searchable
-              />
-            )}
-
-            <Group grow>
-              <TextInput
-                label="User email"
-                placeholder="someone@example.com"
-                description="Leave empty for anonymous request."
-                value={userEmail}
-                onChange={(event) => setUserEmail(event.currentTarget.value)}
-              />
-              <TextInput
-                label="Client IP"
-                placeholder="203.0.113.5"
-                description="Required to evaluate IP allow/blocklists."
-                value={clientIP}
-                onChange={(event) => setClientIP(event.currentTarget.value)}
-              />
-              <TextInput
-                label="Time (ISO 8601)"
-                placeholder="2026-05-27T14:30:00Z"
-                description="Defaults to now."
-                value={whenISO}
-                onChange={(event) => setWhenISO(event.currentTarget.value)}
-              />
-            </Group>
-
-            <Group justify="flex-end">
-              <Button onClick={() => void runCheck()} loading={running} disabled={!serviceId}>
-                Evaluate
-              </Button>
-            </Group>
-
-            {runError ? <Alert color="danger" variant="light">{runError}</Alert> : null}
-
-            {result ? (
-              <Card withBorder padding="md" radius="md">
-                <Group justify="space-between" mb="sm">
-                  <Text fw={700}>{result.allowed ? "Request would be allowed" : "Request would be denied"}</Text>
-                  <Badge color={result.allowed ? "success" : "danger"} variant="filled">{result.decision}</Badge>
-                </Group>
-                <Stack gap="xs">
-                  {result.steps.map((step, idx) => (
-                    <Group key={`${step.name}-${idx}`} justify="space-between" wrap="nowrap" align="flex-start">
-                      <Stack gap={2} style={{ flex: 1 }}>
-                        <Text size="sm" fw={600}>{stepLabel(step.name)}</Text>
-                        <Text size="sm" c="dimmed">{step.message}</Text>
-                      </Stack>
-                      <Badge color={statusColor(step.status)}>{step.status}</Badge>
-                    </Group>
+    <PageStack>
+      {error ? <LoadError message={error} onRetry={reload} /> : null}
+      <div className={styles.layout}>
+        <Panel>
+          <PanelHead title="Test access" />
+          {data ? (
+            <div className={styles.form}>
+              <Form onSubmit={() => void check()}>
+                <Select
+                  label="Service"
+                  value={service ? String(service.id) : null}
+                  options={services.map((item) => ({ value: String(item.id), label: item.name }))}
+                  placeholder="No services yet"
+                  disabled={services.length === 0}
+                  onChange={setServiceID}
+                />
+                <TextField
+                  label="User"
+                  type="email"
+                  list="tester-users"
+                  autoComplete="off"
+                  placeholder="Not signed in"
+                  value={draft.email}
+                  onChange={(email) => update({ email })}
+                />
+                <datalist id="tester-users">
+                  {users.map((user) => (
+                    <option key={user.id} value={user.email}>
+                      {displayName(user)}
+                    </option>
                   ))}
-                </Stack>
-              </Card>
-            ) : null}
-          </Stack>
-        </Paper>
-      </Stack>
-    </AdminOnly>
+                </datalist>
+                <TextField
+                  label="IP address"
+                  hint="Needed for network limits and access rules"
+                  placeholder="203.0.113.5"
+                  value={draft.address}
+                  onChange={(value) => update({ address: value })}
+                  error={checked && addressError}
+                />
+                <TextField label="Path" placeholder="/" value={draft.path} onChange={(path) => update({ path })} />
+                <TextField
+                  label="Time"
+                  hint={draft.time ? undefined : "Now, if left empty"}
+                  type="datetime-local"
+                  value={draft.time}
+                  onChange={(time) => update({ time })}
+                />
+                <Button type="submit" variant="primary" busy={busy} disabled={!service}>
+                  Check
+                </Button>
+              </Form>
+            </div>
+          ) : error ? null : (
+            <LoadingRows />
+          )}
+        </Panel>
+        <div ref={resultRef}>
+          <Result outcome={outcome} />
+        </div>
+      </div>
+    </PageStack>
   );
 }

@@ -1,0 +1,41 @@
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 11px 14px;
+  border-radius: var(--radius);
+  background: var(--selected);
+}
+
+.notice > div {
+  flex: 1;
+  min-width: 200px;
+  overflow-wrap: anywhere;
+}
+
+.bad {
+  background: var(--bad-fill);
+}
+
+.warn {
+  background: var(--warn-fill);
+}
+
+.secret {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.secret code {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: var(--radius-s);
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

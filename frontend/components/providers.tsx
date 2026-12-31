@@ -1,7 +1,5 @@
 "use client";
 
-import { Avatar, Center, Loader, MantineProvider, Stack, Text, type CSSVariablesResolver } from "@mantine/core";
-import { Notifications, notifications } from "@mantine/notifications";
 import {
   createContext,
   useCallback,
@@ -13,8 +11,9 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
-import { BootstrapWizard } from "@/components/bootstrap/wizard";
-import theme from "@/theme";
+import { Setup } from "@/components/setup/setup";
+import { LoadingPage } from "@/components/ui/empty";
+import { ToastProvider } from "@/components/ui/toast";
 import {
   getCurrentUser,
   login as loginRequest,
@@ -36,21 +35,11 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const cssVariablesResolver: CSSVariablesResolver = () => ({
-  variables: {},
-  light: {},
-  dark: {
-    "--mantine-color-dimmed": "var(--portlyn-text-dimmed)",
-    "--mantine-color-text": "var(--portlyn-text)"
-  }
-});
-
 export function Providers({ children }: { children: ReactNode }) {
   return (
-    <MantineProvider theme={theme} defaultColorScheme="dark" cssVariablesResolver={cssVariablesResolver}>
-      <Notifications position="top-right" />
+    <ToastProvider>
       <AuthProvider>{children}</AuthProvider>
-    </MantineProvider>
+    </ToastProvider>
   );
 }
 
@@ -88,11 +77,6 @@ function AuthProvider({ children }: { children: ReactNode }) {
         bootstrap_required:
           response.user.bootstrap_required ?? response.bootstrap_required ?? false
       });
-      notifications.show({
-        title: "Signed in",
-        message: `Role: ${response.user.role}`,
-        color: "success"
-      });
     },
     []
   );
@@ -110,7 +94,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => {
         clearSession();
         if (!isPublicAuthRoute) {
-          router.replace("/login");
+          router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
         }
       })
       .finally(() => {
@@ -142,11 +126,11 @@ function AuthProvider({ children }: { children: ReactNode }) {
     [completeAuth, handleLogout, isLoading, login, token, user]
   );
 
-  const showWizard = Boolean(
+  const showSetup = Boolean(
     user && (user.bootstrap_required || user.must_change_password) && !user.bootstrap_dismissed
   );
 
-  const handleWizardComplete = useCallback(
+  const handleSetupComplete = useCallback(
     async (updates?: { user?: User; dismissed?: boolean }) => {
       if (updates?.user) {
         setUser((current) => (current ? { ...current, ...updates.user } : updates.user!));
@@ -165,16 +149,12 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={value}>
-      {showWizard && user ? <BootstrapWizard user={user} onComplete={handleWizardComplete} /> : null}
-      {isPublicAuthRoute || (!isLoading && Boolean(user)) ? (
+      {showSetup && user ? (
+        <Setup user={user} onComplete={handleSetupComplete} />
+      ) : isPublicAuthRoute || (!isLoading && Boolean(user)) ? (
         children
       ) : (
-        <Center mih="100vh">
-          <Stack gap="sm" align="center">
-            <Loader color="brand" />
-            <Text c="dimmed">Loading workspace</Text>
-          </Stack>
-        </Center>
+        <LoadingPage />
       )}
     </AuthContext.Provider>
   );
@@ -186,11 +166,4 @@ export function useAuth() {
     throw new Error("useAuth must be used within Providers");
   }
   return context;
-}
-
-export function UserAvatar() {
-  const { user } = useAuth();
-  const seed = user?.display_name || user?.username || user?.email || "PL";
-  const initials = seed.slice(0, 2).toUpperCase();
-  return <Avatar radius="xl" size="sm" color="brand.4">{initials}</Avatar>;
 }

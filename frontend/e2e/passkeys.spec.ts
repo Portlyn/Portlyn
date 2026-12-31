@@ -27,8 +27,8 @@ test.describe("passkeys", () => {
   test("shows the passkey section on the security page", async ({ page }) => {
     await signInExpectingSuccess(page);
     await page.goto("/security");
-    await expect(page.getByText("Add a passkey")).toBeVisible();
-    await expect(page.getByRole("button", { name: /register passkey/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Passkeys" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add passkey" })).toBeVisible();
   });
 
   test("registers a passkey and uses it to sign in", async ({ page }) => {
@@ -38,15 +38,22 @@ test.describe("passkeys", () => {
       await signInExpectingSuccess(page);
       await page.goto("/security");
 
-      await page.getByLabel("Label").fill("e2e-virtual-key");
-      await page.getByRole("button", { name: /register passkey/i }).click();
-      await expect(page.getByText("e2e-virtual-key")).toBeVisible({ timeout: 20_000 });
+      await page.getByRole("button", { name: "Add passkey" }).click();
+      await page.getByLabel("Name").fill("e2e-virtual-key");
+      await page.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(page.getByRole("row", { name: /e2e-virtual-key/ })).toBeVisible({ timeout: 20_000 });
 
       await page.context().clearCookies();
       await page.goto("/login");
       await page.getByLabel("Email", { exact: true }).fill(ADMIN_EMAIL);
-      await page.getByRole("button", { name: /sign in with passkey/i }).click();
-      await expect(page).toHaveURL(/\/services/, { timeout: 20_000 });
+      await page.getByRole("button", { name: "Use a passkey" }).click();
+      await expect(page).toHaveURL(/\/overview/, { timeout: 20_000 });
+
+      await page.goto("/security");
+      await page.getByRole("button", { name: "Actions for e2e-virtual-key" }).click();
+      await page.getByRole("menuitem", { name: "Remove" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+      await expect(page.getByRole("row", { name: /e2e-virtual-key/ })).toHaveCount(0, { timeout: 15_000 });
     } finally {
       await client.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId }).catch(() => undefined);
     }

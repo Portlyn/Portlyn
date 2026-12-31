@@ -14,10 +14,10 @@ Pangolin and Portlyn solve the same problem in a similar way: a hub on a VPS, an
 | Organization | The whole instance. Portlyn isn't multi-tenant; every admin sees everything. |
 | Site (Newt connector) | [Node](/guides/expose-a-service/#steps) running `portlyn-nodeagent` |
 | Resource | Service (a host, a target URL, an access policy) |
-| Resource domain / subdomain | Service **Root domain** + **Subdomain** |
-| Resource target | Service **Target URL**, with **Route via tunnel node** set to the node |
-| Password / PIN on a resource | **Authentication flow** → Route-PIN |
-| Email whitelist | Allowed email addresses or domain on the service |
+| Resource domain / subdomain | Service **Subdomain** and **Domain** |
+| Resource target | Service **Host** and **Port**, with **Runs on** set to the node |
+| Password / PIN on a resource | **Who gets in**: people who know a PIN |
+| Email whitelist | **Who gets in**: people with a code by email, limited to addresses or a domain |
 | SSO / IdP | [OIDC](/reference/configuration/) plus Portlyn users |
 | Gerbil + Traefik internals | Built in. Nothing to move. |
 
@@ -33,9 +33,9 @@ Two things stay behind, and they're the reason a one-click button wouldn't help 
 You can do this one resource at a time, with both systems live, and only cut DNS over when you're happy.
 
 1. Stand up the Portlyn hub. Follow [Install](/start/install/), or the full [expose-a-service walkthrough](/guides/expose-a-service/) if you want the whole path in one page.
-2. For each Pangolin **site**, enroll the same machine as a Portlyn **node**: Nodes → Install node, then run the one-liner on the box. New keys, outbound only, same as Newt.
-3. For each Pangolin **resource**, create a Portlyn **service** with the same domain, the same internal target as the **Target URL**, and **Route via tunnel node** pointing at the node from step 2.
-4. Set the access policy to match what the resource used: a Route-PIN, an emailed code, an email allowlist, or OIDC.
+2. For each Pangolin **site**, enroll the same machine as a Portlyn **node**: open **Network**, click **Add node** and run the one-liner on the box. New keys, outbound only, same as Newt.
+3. For each Pangolin **resource**, create a Portlyn **service** with the same domain, the same internal **Host** and **Port**, and **Runs on** set to the node from step 2.
+4. Set the access policy to match what the resource used: a PIN, a code by email, a group, or single sign-on.
 5. When a service checks out, repoint that subdomain's DNS from the Pangolin VPS to the Portlyn hub. Per-subdomain records let you migrate gradually instead of all at once.
 6. Use the access tester to confirm the rules do what you expect, then retire the Pangolin resource.
 

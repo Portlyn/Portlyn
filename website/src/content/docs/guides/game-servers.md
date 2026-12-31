@@ -9,7 +9,7 @@ Services in Portlyn speak HTTP. Everything else, like game servers, SSH or a dat
 
 ## Set up a port
 
-1. Open **Ports** and click **New Port**.
+1. Open **Services**, switch to **Ports** and click **New port**.
 2. Pick a template or enter the protocol and the public port. A range such as `2456-2457` covers up to 100 ports.
 3. Choose the node that can reach the server. Without a node the hub connects itself.
 4. Enter the target host as the node sees it. The target port defaults to the public one.
@@ -17,7 +17,7 @@ Services in Portlyn speak HTTP. Everything else, like game servers, SSH or a dat
 
 Players connect to any hostname that points at the hub, for example `play.example.com:25565`. If the DNS record is on Cloudflare, set it to **DNS only**. Cloudflare's proxy does not pass these ports.
 
-Nodes pick up changes within a minute. Until then the status is `pending`. Update the node agent if the status asks for it.
+Nodes pick up changes within a minute. Until then the status is **Waiting for node**. Update the node agent if the status asks for it.
 
 ## Docker
 

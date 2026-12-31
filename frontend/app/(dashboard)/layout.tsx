@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { DashboardGuard } from "@/components/shell/guard";
 
-export default function ProtectedLayout({ children }: { children: ReactNode }) {
-  return <DashboardShell>{children}</DashboardShell>;
+export default function DashboardLayout({ children }: { children: ReactNode }) {
+  return <DashboardGuard>{children}</DashboardGuard>;
 }

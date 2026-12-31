@@ -1,13 +1,6 @@
 import { chromium, expect, type FullConfig } from "@playwright/test";
 
-import {
-  ADMIN_EMAIL,
-  ADMIN_PASSWORD,
-  dismissSetupWizard,
-  fillLoginForm,
-  INITIAL_PASSWORD,
-  setupWizardTitle
-} from "./helpers";
+import { ADMIN_EMAIL, ADMIN_PASSWORD, fillLoginForm, INITIAL_PASSWORD, setupHeading, skipSetup } from "./helpers";
 
 async function globalSetup(config: FullConfig) {
   if (!process.env.PORTLYN_E2E_LIVE) {
@@ -22,32 +15,30 @@ async function globalSetup(config: FullConfig) {
     await page.goto("/login");
     await fillLoginForm(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     const alreadySetUp = await page
-      .waitForURL(/\/services/, { timeout: 8_000 })
+      .waitForURL(/\/overview/, { timeout: 8_000 })
       .then(() => true)
       .catch(() => false);
 
     if (alreadySetUp) {
-      await dismissSetupWizard(page);
+      await skipSetup(page);
       return;
     }
 
     await page.goto("/login");
     await fillLoginForm(page, ADMIN_EMAIL, INITIAL_PASSWORD);
-    await page.waitForURL(/\/services/, { timeout: 15_000 });
+    await page.waitForURL(/\/overview/, { timeout: 15_000 });
 
-    const wizard = setupWizardTitle(page);
-    await expect(wizard).toBeVisible({ timeout: 15_000 });
+    await expect(setupHeading(page)).toBeVisible({ timeout: 15_000 });
 
     const newPassword = page.getByLabel("New password");
-    if (await newPassword.isVisible().catch(() => false)) {
+    if (await newPassword.isVisible()) {
       await newPassword.fill(ADMIN_PASSWORD);
-      await page.getByLabel("Confirm password").fill(ADMIN_PASSWORD);
-      await page.getByRole("button", { name: "Save and continue" }).click();
+      await page.getByLabel("Repeat password").fill(ADMIN_PASSWORD);
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
       await expect(newPassword).toBeHidden({ timeout: 15_000 });
     }
 
-    await dismissSetupWizard(page);
-    await expect(wizard).toBeHidden({ timeout: 15_000 });
+    await skipSetup(page);
   } finally {
     await browser.close();
   }

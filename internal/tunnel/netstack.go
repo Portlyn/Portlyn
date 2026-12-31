@@ -44,6 +44,7 @@ type NetStack struct {
 	mtu            int
 	listenAddr     tcpip.Address
 	inboundFilter  atomic.Pointer[PacketFilter]
+	forwarding     atomic.Bool
 }
 
 type SubnetProxy struct {
@@ -162,6 +163,10 @@ func (n *NetStack) Write(buf [][]byte, offset int) (int, error) {
 		if !n.allowInbound(packet) {
 			continue
 		}
+		if n.forwarding.Load() && len(packet) >= header.IPv4MinimumSize && header.IPv4(packet).DestinationAddress() != n.listenAddr {
+			n.forward(packet)
+			continue
+		}
 		pkb := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(packet)})
 		n.ep.InjectInbound(header.IPv4ProtocolNumber, pkb)
 	}
@@ -243,11 +248,29 @@ func (n *NetStack) ListenUDP(port int) (net.PacketConn, error) {
 	return gonet.DialUDP(n.stack, &full, nil, ipv4.ProtocolNumber)
 }
 
-func (n *NetStack) EnableForwarding() error {
-	if err := n.stack.SetForwardingDefaultAndAllNICs(ipv4.ProtocolNumber, true); err != nil {
-		return fmt.Errorf("enable ipv4 forwarding: %v", err)
+// EnableForwarding passes packets for other peers on.
+func (n *NetStack) EnableForwarding() {
+	n.forwarding.Store(true)
+}
+
+// forward sends a packet back into the tunnel, where the device picks the peer
+// by its address. The forwarding of gVisor reads from packets it has already
+// released, so it stays off.
+func (n *NetStack) forward(packet []byte) {
+	view := buffer.NewViewWithData(packet)
+	ip := header.IPv4(view.AsSlice())
+	if !ip.IsValid(len(packet)) || ip.TTL() <= 1 {
+		view.Release()
+		return
 	}
-	return nil
+	ip.SetTTL(ip.TTL() - 1)
+	ip.SetChecksum(0)
+	ip.SetChecksum(^ip.CalculateChecksum())
+	select {
+	case n.incomingPacket <- view:
+	case <-n.closed:
+		view.Release()
+	}
 }
 
 func (proxy *SubnetProxy) permits(id stack.TransportEndpointID) bool {

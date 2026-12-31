@@ -330,7 +330,9 @@ func (s *Service) SessionTokenFromRequest(r *http.Request) string {
 	return strings.TrimSpace(bearerTokenFromHeader(r.Header.Get("Authorization")))
 }
 
-func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, email string, meta RequestMetadata, includeCode bool) (*RouteEmailCodeResult, error) {
+// RequestRouteEmailCode behaves the same for addresses without access, only no
+// email goes out. The answer must not tell who is allowed in.
+func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, email string, allowed bool, meta RequestMetadata, includeCode bool) (*RouteEmailCodeResult, error) {
 	otpCfg := s.currentOTPConfig(ctx)
 	if !otpCfg.Enabled {
 		return nil, ErrOTPDisabled
@@ -363,10 +365,13 @@ func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, ema
 	if err := s.loginTokens.Create(ctx, item); err != nil {
 		return nil, err
 	}
+	result := &RouteEmailCodeResult{ExpiresAt: item.ExpiresAt}
+	if !allowed {
+		return result, nil
+	}
 	if err := s.sendOTPEmail(ctx, email, code, item.ExpiresAt, true); err != nil {
 		return nil, err
 	}
-	result := &RouteEmailCodeResult{ExpiresAt: item.ExpiresAt}
 	if includeCode {
 		result.Code = code
 	}

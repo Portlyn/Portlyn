@@ -1,7 +1,7 @@
 import { apiFetch, buildApiUrl, getApiBaseUrl, setApiToken } from "@/lib/api";
 import type { AuthConfigResponse, LoginResponse, MFASetup, MFAStatus, RouteAuthService, User } from "@/lib/types";
 
-export function completeLogin(response: LoginResponse) {
+function completeLogin(response: LoginResponse) {
   setApiToken(response.token || null);
 }
 
@@ -12,7 +12,7 @@ export async function login(email: string, password: string) {
       method: "POST",
       body: JSON.stringify({ email, password })
     },
-    { auth: false }
+    { auth: false, handleUnauthorized: false }
   );
 
   completeLogin(response);
@@ -26,7 +26,7 @@ export async function requestOTP(email: string) {
       method: "POST",
       body: JSON.stringify({ email })
     },
-    { auth: false }
+    { auth: false, handleUnauthorized: false }
   );
 }
 
@@ -37,7 +37,7 @@ export async function verifyOTP(email: string, token: string) {
       method: "POST",
       body: JSON.stringify({ email, token })
     },
-    { auth: false }
+    { auth: false, handleUnauthorized: false }
   );
   completeLogin(response);
   return response;
@@ -124,7 +124,7 @@ export async function verifyMFA(mfaToken: string, code: string) {
       method: "POST",
       body: JSON.stringify({ mfa_token: mfaToken, code })
     },
-    { auth: false }
+    { auth: false, handleUnauthorized: false }
   );
   completeLogin(response);
   return response;
@@ -139,24 +139,36 @@ export async function beginMFASetup() {
 }
 
 export async function enableMFA(code: string) {
-  return apiFetch<MFAStatus>("/api/v1/me/mfa/enable", {
-    method: "POST",
-    body: JSON.stringify({ code })
-  });
+  return apiFetch<MFAStatus>(
+    "/api/v1/me/mfa/enable",
+    {
+      method: "POST",
+      body: JSON.stringify({ code })
+    },
+    { handleUnauthorized: false }
+  );
 }
 
 export async function disableMFA(code: string) {
-  return apiFetch<MFAStatus>("/api/v1/me/mfa/disable", {
-    method: "POST",
-    body: JSON.stringify({ code })
-  });
+  return apiFetch<MFAStatus>(
+    "/api/v1/me/mfa/disable",
+    {
+      method: "POST",
+      body: JSON.stringify({ code })
+    },
+    { handleUnauthorized: false }
+  );
 }
 
 export async function regenerateRecoveryCodes(code: string) {
-  return apiFetch<{ recovery_codes: string[] }>("/api/v1/me/mfa/recovery-codes", {
-    method: "POST",
-    body: JSON.stringify({ code })
-  });
+  return apiFetch<{ recovery_codes: string[] }>(
+    "/api/v1/me/mfa/recovery-codes",
+    {
+      method: "POST",
+      body: JSON.stringify({ code })
+    },
+    { handleUnauthorized: false }
+  );
 }
 
 export async function getRouteAuthService(serviceId: string | number) {
@@ -215,7 +227,7 @@ export async function beginPasskeyLogin(email: string) {
       method: "POST",
       body: JSON.stringify({ email })
     },
-    { auth: false }
+    { auth: false, handleUnauthorized: false }
   );
 }
 
@@ -226,7 +238,7 @@ export async function finishPasskeyLogin(sessionId: string, assertion: unknown) 
       method: "POST",
       body: JSON.stringify(assertion)
     },
-    { auth: false }
+    { auth: false, handleUnauthorized: false }
   );
   completeLogin(response);
   return response;

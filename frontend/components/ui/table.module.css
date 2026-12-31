@@ -1,0 +1,145 @@
+.head,
+.row {
+  display: grid;
+  grid-template-columns: var(--columns);
+  align-items: center;
+  gap: 0 14px;
+  padding: 0 16px;
+}
+
+.head {
+  height: 36px;
+  border-block: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.row {
+  position: relative;
+  min-height: var(--row);
+  padding-block: 7px;
+  border-bottom: 1px solid var(--line);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.linked:hover {
+  background: var(--hover);
+}
+
+.head > *,
+.cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.end {
+  justify-self: end;
+}
+
+.main {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  overflow: visible;
+}
+
+.main > span:last-child {
+  overflow: hidden;
+}
+
+.title,
+.sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  color: inherit;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+button.title {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The whole row reacts to a click on its title link. */
+.title:is(a, button)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.title:is(a, button):focus-visible {
+  outline: 0;
+}
+
+.title:is(a, button):focus-visible::after {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.sub {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 17px;
+}
+
+.actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+@media (max-width: 1080px) {
+  .head,
+  .row {
+    grid-template-columns: var(--columns-tablet);
+  }
+
+  .wide {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .head,
+  .wide,
+  .medium {
+    display: none;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 60px;
+  }
+
+  .row:has(.actions) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .row:has(.actions):not(:has(.phone)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

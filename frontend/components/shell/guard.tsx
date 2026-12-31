@@ -1,0 +1,37 @@
+"use client";
+
+import { usePathname, useRouter } from "next/navigation";
+import { type ReactNode, useEffect } from "react";
+
+import { useAuth } from "@/components/providers";
+import { Shell } from "@/components/shell/shell";
+import { LoadingPage } from "@/components/ui/empty";
+import { normalizePath } from "@/lib/navigation";
+
+const VIEWER_PATHS = ["/services", "/security"];
+
+/** Sends visitors to the login and keeps viewers out of the admin pages. */
+export function DashboardGuard({ children }: { children: ReactNode }) {
+  const { isAuthenticated, isLoading, user, logout } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+  const allowed = user?.role === "admin" || VIEWER_PATHS.includes(normalizePath(pathname));
+
+  useEffect(() => {
+    if (isLoading) return;
+    if (!isAuthenticated) {
+      router.replace(`/login?next=${encodeURIComponent(`${pathname}${window.location.search}`)}`);
+    } else if (!allowed) {
+      router.replace("/services");
+    }
+  }, [allowed, isAuthenticated, isLoading, pathname, router]);
+
+  if (isLoading || !user || !allowed) {
+    return <LoadingPage />;
+  }
+  return (
+    <Shell user={user} logout={logout}>
+      {children}
+    </Shell>
+  );
+}

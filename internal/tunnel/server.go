@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,6 +37,7 @@ type Server struct {
 	tunnelIP   netip.Addr
 	settings   *domain.AppSettings
 	forwarding atomic.Pointer[[]ForwardRule]
+	peers      map[string]PeerSpec
 }
 
 type ForwardRule struct {
@@ -107,10 +110,7 @@ func (s *Server) Start(ctx context.Context, settings *domain.AppSettings) error 
 	netStack.SetInboundFilter(func(src, dst netip.Addr) bool {
 		return dst == tunnelIP || s.forwardAllowed(src, dst)
 	})
-	if err := netStack.EnableForwarding(); err != nil {
-		dev.Close()
-		return fmt.Errorf("tunnel: enable forwarding: %w", err)
-	}
+	netStack.EnableForwarding()
 
 	s.device = dev
 	s.net = netStack
@@ -118,6 +118,7 @@ func (s *Server) Start(ctx context.Context, settings *domain.AppSettings) error 
 	s.cidr = cidr
 	s.tunnelIP = tunnelIP
 	s.settings = settings
+	s.peers = map[string]PeerSpec{}
 	s.started = true
 
 	go func() {
@@ -159,42 +160,66 @@ func (s *Server) ApplyPeers(peers []domain.Node) error {
 	return s.ApplyPeerSpecs(specs)
 }
 
+// ApplyPeerSpecs only touches peers that changed. Configuring a peer anew would
+// end its session and cut every connection through it.
 func (s *Server) ApplyPeerSpecs(specs []PeerSpec) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.started || s.device == nil {
 		return nil
 	}
-	var b strings.Builder
-	b.WriteString("replace_peers=true\n")
+	wanted := make(map[string]PeerSpec, len(specs))
 	for _, spec := range specs {
-		pub := strings.TrimSpace(spec.PublicKey)
-		if pub == "" || len(spec.AllowedIPs) == 0 {
+		if strings.TrimSpace(spec.PublicKey) == "" || len(spec.AllowedIPs) == 0 {
 			continue
 		}
-		hexKey, err := keyToHex(pub)
+		hexKey, err := keyToHex(strings.TrimSpace(spec.PublicKey))
 		if err != nil {
 			return err
 		}
+		wanted[hexKey] = spec
+	}
+
+	var b strings.Builder
+	for hexKey := range s.peers {
+		if _, keep := wanted[hexKey]; !keep {
+			fmt.Fprintf(&b, "public_key=%s\nremove=true\n", hexKey)
+		}
+	}
+	for hexKey, spec := range wanted {
+		current, known := s.peers[hexKey]
+		if known && current.PresharedKey == spec.PresharedKey && slices.Equal(current.AllowedIPs, spec.AllowedIPs) {
+			continue
+		}
 		fmt.Fprintf(&b, "public_key=%s\n", hexKey)
-		if psk := strings.TrimSpace(spec.PresharedKey); psk != "" {
-			pskHex, err := keyToHex(psk)
-			if err != nil {
-				return err
+		psk := strings.TrimSpace(spec.PresharedKey)
+		if psk != "" || known {
+			pskHex := strings.Repeat("0", 64)
+			if psk != "" {
+				var err error
+				if pskHex, err = keyToHex(psk); err != nil {
+					return err
+				}
 			}
 			fmt.Fprintf(&b, "preshared_key=%s\n", pskHex)
 		}
-		fmt.Fprintf(&b, "replace_allowed_ips=true\n")
+		b.WriteString("replace_allowed_ips=true\n")
 		for _, cidr := range spec.AllowedIPs {
-			cidr = strings.TrimSpace(cidr)
-			if cidr == "" {
-				continue
+			if cidr = strings.TrimSpace(cidr); cidr != "" {
+				fmt.Fprintf(&b, "allowed_ip=%s\n", cidr)
 			}
-			fmt.Fprintf(&b, "allowed_ip=%s\n", cidr)
 		}
-		fmt.Fprintf(&b, "persistent_keepalive_interval=25\n")
+		b.WriteString("persistent_keepalive_interval=25\n")
 	}
-	return s.device.IpcSet(b.String())
+	if b.Len() == 0 {
+		return nil
+	}
+	if err := s.device.IpcSet(b.String()); err != nil {
+		s.peers = map[string]PeerSpec{}
+		return errors.Join(err, s.device.IpcSet("replace_peers=true\n"))
+	}
+	s.peers = wanted
+	return nil
 }
 
 func (s *Server) SetForwardRules(rules []ForwardRule) {

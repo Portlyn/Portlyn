@@ -11,7 +11,7 @@ So the onboarding path is:
 
 1. Install and start.
 2. Open `https://your-domain`, accept the certificate warning, log in with the admin account from `init`.
-3. Add a DNS-01 provider under **Certificates → DNS providers**, or [seed one from the environment](/guides/dns-providers/).
+3. Add a DNS-01 provider under **Domains**, tab **DNS providers**, or [seed one from the environment](/guides/dns-providers/).
 4. Request a certificate. Once it's issued the hub serves it automatically and the warning goes away.
 
 ## Reaching it by IP, before you have DNS

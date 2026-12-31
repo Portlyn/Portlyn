@@ -33,6 +33,14 @@ func (s *Server) handleListClients(w stdhttp.ResponseWriter, r *stdhttp.Request)
 		s.internalError(w, err)
 		return
 	}
+	if s.tunnel != nil {
+		handshakes := s.tunnel.PeerHandshakes()
+		for i := range items {
+			if at, ok := handshakes[items[i].WGPublicKey]; ok {
+				items[i].WGLastHandshake = &at
+			}
+		}
+	}
 	writeJSON(w, stdhttp.StatusOK, items)
 }
 

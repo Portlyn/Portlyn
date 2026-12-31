@@ -46,6 +46,18 @@ func freePort(t *testing.T) int {
 	return listener.Addr().(*net.TCPAddr).Port
 }
 
+// waitForStatus gives the counters time, they follow the traffic.
+func waitForStatus(t *testing.T, m *Manager, reached func(Status) bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for !reached(m.Status(1)) {
+		if time.Now().After(deadline) {
+			t.Fatalf("status %+v", m.Status(1))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func lineEcho(t *testing.T) int {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -103,9 +115,9 @@ func TestManagerForwardsAndFollowsChanges(t *testing.T) {
 	if err != nil || got != "hello" {
 		t.Fatalf("got %q, %v", got, err)
 	}
-	if status := m.Status(1); status.State != StateListening || status.Active != 1 || status.RxBytes != 6 {
-		t.Fatalf("status %+v", status)
-	}
+	waitForStatus(t, m, func(status Status) bool {
+		return status.State == StateListening && status.Active == 1 && status.RxBytes == 6
+	})
 
 	item.Name, item.IPAllowlist = "renamed", domain.JSONStringSlice{"127.0.0.0/8"}
 	source.set(item)
@@ -126,10 +138,9 @@ func TestManagerForwardsAndFollowsChanges(t *testing.T) {
 	if _, got, err := say(item.ListenPort, "hello"); err == nil {
 		t.Fatalf("blocked client got %q", got)
 	}
-	status := m.Status(1)
-	if status.Denied != 1 || status.LastDenied == nil || status.LastDenied.IP != "127.0.0.1" {
-		t.Fatalf("status %+v", status)
-	}
+	waitForStatus(t, m, func(status Status) bool {
+		return status.Denied == 1 && status.LastDenied != nil && status.LastDenied.IP == "127.0.0.1"
+	})
 
 	item.Enabled = false
 	source.set(item)

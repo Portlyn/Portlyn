@@ -1,0 +1,18 @@
+.facts {
+  margin: 20px -16px -16px;
+}
+
+.facts > [role="alert"] {
+  margin: 4px 16px 16px;
+}
+
+.result {
+  display: grid;
+  gap: 10px;
+}
+
+@media (max-width: 1080px) {
+  .when {
+    display: none;
+  }
+}

@@ -12,7 +12,7 @@ Everything the dashboard does goes through a JSON API under `/api/v1`. The full 
 Two ways in, both as `Authorization: Bearer <token>`:
 
 - A **session JWT** from `/auth/login` or the OTP flow. This is what the browser uses. It's short-lived and paired with a CSRF token and, for admins, MFA.
-- An **API token** you create under Access → API Tokens. Long-lived, revocable, and exempt from CSRF and MFA, since none of that makes sense for a script. See [API tokens](/guides/api-tokens/).
+- An **API token** you create under **Settings**, tab **API tokens**. Long-lived, revocable, and exempt from CSRF and MFA, since none of that makes sense for a script. See [API tokens](/guides/api-tokens/).
 
 For anything automated, use an API token:
 

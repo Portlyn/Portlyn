@@ -1,0 +1,275 @@
+/* The panel must not clip as a scroll container, or the detail column stops sticking. */
+section.sheet {
+  overflow: clip;
+}
+
+.search {
+  display: flex;
+  gap: 8px;
+}
+
+.split.open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.lines {
+  padding-bottom: 4px;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: var(--tracks);
+  align-items: center;
+  gap: 0 12px;
+  width: 100%;
+  min-height: 31px;
+  padding: 0 16px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font: 12.5px / 20px var(--mono);
+  text-align: start;
+  cursor: pointer;
+}
+
+.line:hover {
+  background: var(--hover);
+}
+
+.line[aria-expanded="true"] {
+  background: var(--raised);
+}
+
+.line:focus-visible {
+  outline-offset: -2px;
+}
+
+.line > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line > .end {
+  text-align: end;
+}
+
+.line > .quiet,
+.quiet {
+  color: var(--text-2);
+}
+
+.line > .warn {
+  color: var(--warn-text);
+}
+
+.line > .bad {
+  color: var(--bad-text);
+}
+
+/* Host and path share the room, so both stay readable when it gets narrow. */
+.address {
+  display: flex;
+}
+
+.address > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lead {
+  flex: none;
+  max-width: 100%;
+  margin-inline-end: 1ch;
+}
+
+.chain {
+  display: grid;
+  gap: 10px;
+}
+
+.pager {
+  display: flex;
+  gap: 8px;
+}
+
+.day {
+  padding: 10px 16px 6px;
+  border-top: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.side {
+  border-inline-start: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+}
+
+.sticky {
+  position: sticky;
+  top: 0;
+  max-height: 100dvh;
+  overflow-y: auto;
+}
+
+.sideHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 8px 10px 16px;
+}
+
+.sideHead h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.below {
+  display: none;
+  background: var(--hover);
+}
+
+.stacked .below {
+  display: block;
+}
+
+.raw {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font: 12px / 18px var(--mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.filters {
+  display: grid;
+  gap: 14px;
+  width: min(300px, calc(100vw - 24px));
+  padding: 14px;
+}
+
+.filters footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.popup {
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  outline: 0;
+}
+
+.layer {
+  z-index: 30;
+}
+
+.chart {
+  min-width: min(100%, 320px);
+  padding: 4px 16px 14px;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 52px;
+}
+
+.bar {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 100%;
+}
+
+.bar > span {
+  flex: none;
+  background: var(--off);
+  opacity: 0.65;
+}
+
+.bar > span:first-child {
+  border-radius: 2px 2px 0 0;
+}
+
+.bar > .failed {
+  background: var(--bad);
+  opacity: 1;
+}
+
+.bar:hover > span {
+  opacity: 1;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 7px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.legend::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline: 8px 5px;
+  border-radius: 2px;
+  background: var(--bad);
+}
+
+@media (max-width: 1080px) {
+  .split.open {
+    display: block;
+  }
+
+  .side {
+    display: none;
+  }
+
+  .below {
+    display: block;
+  }
+}
+
+@media (max-width: 640px) {
+  .search {
+    order: 5;
+    width: 100%;
+  }
+
+  .search > :last-child {
+    order: 6;
+  }
+
+  .line {
+    grid-template-columns: var(--tracks-phone);
+    gap: 0 8px;
+  }
+
+  .line > .roomy {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .line {
+    min-height: 40px;
+  }
+}

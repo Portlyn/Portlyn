@@ -1,0 +1,11 @@
+.facts {
+  margin: -17px -16px -16px;
+}
+
+.facts h3 {
+  margin: 0;
+  padding: 24px 16px 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+}

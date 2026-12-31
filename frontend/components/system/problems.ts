@@ -1,0 +1,120 @@
+import type { Tone } from "@/components/ui/status";
+import { formatRelative, hasDate } from "@/lib/format";
+import type { SystemOverview } from "@/lib/types";
+
+export interface Problem {
+  key: string;
+  tone: Extract<Tone, "bad" | "warn">;
+  title: string;
+  text?: string;
+  area: string;
+  href?: string;
+  /** ID or name of the service it is about. */
+  service?: number | string;
+}
+
+const settingsWarnings: Record<string, { title: string; area: string }> = {
+  otp_without_smtp: { title: "Email codes are on, but no email server is set up", area: "email" },
+  smtp_incomplete: { title: "The email server is not completely set up", area: "email" },
+  oidc_incomplete: { title: "Single sign-on is on, but not completely set up", area: "sso" }
+};
+
+const clusterTitles: Record<string, string> = {
+  tls_disabled: "HTTPS is turned off",
+  acme_last_error: "The last certificate request failed",
+  redis_fallback: "Redis cannot be reached, limits only count on this server"
+};
+
+const serviceReasons: Record<string, string> = {
+  target_probe_failed: "The target did not respond",
+  not_deployed: "Not deployed yet",
+  invalid_target_url: "The target address is not valid"
+};
+
+/** Being public or behind a PIN is a choice. Only what is likely a mistake counts. */
+function accessMistake({ name, reasons }: SystemOverview["warnings"]["risky_services"][number]) {
+  if (reasons.includes("oidc_only without active oidc")) {
+    return { title: `Nobody can open ${name}`, text: "It needs single sign-on, which is turned off" };
+  }
+  if (reasons.includes("email code without smtp/otp")) {
+    return { title: `Nobody can open ${name}`, text: "It needs codes by email, which cannot be sent" };
+  }
+  if (reasons.includes("public access") && reasons.includes("admin-like target")) {
+    return { title: `${name} is open to everyone`, text: "It looks like an admin page" };
+  }
+  return null;
+}
+
+function certificateProblems({ warnings }: SystemOverview, now: number): Problem[] {
+  const items = new Map([...warnings.expiring_certificates, ...warnings.failed_certificates].map((item) => [item.id, item]));
+  return [...items.values()].map((item): Problem => {
+    const name = item.primary_domain || item.domain?.name || `#${item.id}`;
+    const base = { key: `certificate-${item.id}`, area: "Certificate", href: "/certificates" };
+    const when = formatRelative(item.expires_at, "", now);
+    if (hasDate(item.expires_at) && Date.parse(item.expires_at) < now) {
+      return { ...base, tone: "bad", title: `Certificate for ${name} has expired`, text: item.last_error || `Expired ${when}` };
+    }
+    if (item.status === "failed" || item.last_error) {
+      return { ...base, tone: "bad", title: `Certificate for ${name} could not be issued`, text: item.last_error };
+    }
+    const text = item.is_auto_renew ? "Not renewed yet" : "Automatic renewal is off";
+    return { ...base, tone: "warn", title: `Certificate for ${name} expires ${when}`, text };
+  });
+}
+
+/** Everything that is wrong or risky right now, errors first. */
+export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[] {
+  const { warnings, health } = overview;
+  const dependencies = health.readyz
+    .filter((item) => item.level !== "ok")
+    .map((item): Problem => ({ key: `ready-${item.name}`, tone: "bad", title: `The ${item.name} does not answer`, text: item.summary, area: "Server" }));
+  const nodes = warnings.offline_nodes.map(
+    (node): Problem => ({
+      key: `node-${node.id}`,
+      tone: "bad",
+      title: hasDate(node.last_heartbeat_at) ? `${node.name} is offline` : `${node.name} has not connected yet`,
+      text: node.last_heartbeat_error || (hasDate(node.last_heartbeat_at) ? `Last seen ${formatRelative(node.last_heartbeat_at, "", now)}` : undefined),
+      area: "Node",
+      href: "/nodes"
+    })
+  );
+  const services = health.services
+    .filter((item) => item.level !== "ok")
+    .map(
+      (item): Problem => ({
+        key: `service-${item.name}`,
+        tone: item.level === "error" ? "bad" : "warn",
+        title: item.reason === "not_deployed" ? `${item.name} is not deployed` : `${item.name} does not answer`,
+        text: serviceReasons[item.reason ?? ""] ?? item.summary,
+        area: "Service",
+        href: "/services",
+        service: item.name
+      })
+    );
+  const cluster = health.cluster
+    .filter((item) => item.level !== "ok" && item.reason !== "offline_nodes")
+    .map((item): Problem => {
+      const known = clusterTitles[item.reason ?? ""];
+      const text = item.reason === "acme_last_error" || !known ? item.summary : undefined;
+      return { key: `cluster-${item.name}`, tone: item.level === "error" ? "bad" : "warn", title: known ?? item.name, text, area: "Server" };
+    });
+  const settings = warnings.config
+    .filter((item) => item.code !== "admin_mfa_required")
+    .map((item): Problem => {
+      const known = settingsWarnings[item.code];
+      return {
+        key: `config-${item.code}`,
+        tone: "warn",
+        title: known?.title ?? item.message,
+        area: "Settings",
+        href: known ? `/settings?area=${known.area}` : "/settings"
+      };
+    });
+  const mistakes = warnings.risky_services.flatMap((service): Problem[] => {
+    const mistake = accessMistake(service);
+    if (!mistake) return [];
+    return [{ ...mistake, key: `access-${service.id}`, tone: "warn", area: "Service", href: `/services/detail?id=${service.id}`, service: service.id }];
+  });
+  const all = [...dependencies, ...certificateProblems(overview, now), ...nodes, ...services, ...cluster, ...settings, ...mistakes];
+  return [...all.filter((item) => item.tone === "bad"), ...all.filter((item) => item.tone === "warn")];
+}

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { setApiToken } from "@/lib/api";
+import { setApiToken, setUnauthorizedHandler } from "@/lib/api";
 import {
   disableMFA,
   enableMFA,
@@ -139,6 +139,35 @@ describe("one time codes and passkeys", () => {
     expect(url).toBe("/api/v1/auth/passkey/finish-login?session_id=session%20id%2Fwith%3Fchars");
     expect(init.method).toBe("POST");
     expect(bodyAt(0)).toEqual({ id: "credential" });
+  });
+});
+
+describe("refused passwords and codes", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setUnauthorizedHandler(null);
+  });
+
+  it("do not end the session or leave the page", async () => {
+    const signOut = vi.fn();
+    setUnauthorizedHandler(signOut);
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async () => jsonResponse({ error: { message: "refused", code: "invalid_mfa_code" } }, 401));
+
+    const attempts = [
+      login("admin@example.test", "wrong"),
+      verifyMFA("mfa-token", "000000"),
+      verifyOTP("admin@example.test", "AAAAAAAA"),
+      finishPasskeyLogin("session", {}),
+      enableMFA("000000"),
+      disableMFA("000000"),
+      regenerateRecoveryCodes("000000")
+    ];
+    for (const attempt of attempts) {
+      await expect(attempt).rejects.toThrow("refused");
+    }
+    expect(signOut).not.toHaveBeenCalled();
   });
 });
 
