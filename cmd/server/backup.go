@@ -31,10 +31,12 @@ func enterDataDirectory() error {
 	if _, err := os.Stat(".env"); err == nil || os.Getenv("JWT_SECRET") != "" {
 		return nil
 	}
-	if _, err := os.Stat(filepath.Join(installed, ".env")); err != nil {
-		return nil
+	for _, name := range []string{".env", "keys.env"} {
+		if _, err := os.Stat(filepath.Join(installed, name)); err == nil {
+			return os.Chdir(installed)
+		}
 	}
-	return os.Chdir(installed)
+	return nil
 }
 
 func runBackup(args []string) error {
