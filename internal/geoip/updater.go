@@ -145,6 +145,10 @@ func (u *Updater) update(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	u.mu.Lock()
+	if !u.config.automatic() {
+		u.mu.Unlock()
+		return
+	}
 	forced := u.forced
 	u.forced, u.running, u.cancel = false, true, cancel
 	u.mu.Unlock()
@@ -192,7 +196,8 @@ func (u *Updater) updateKind(ctx context.Context, kind Kind, forced bool) error 
 	if problem := (*Problem)(nil); errors.As(err, &problem) && problem.Code == ProblemInvalid {
 		problem.Host = hostOf(u.opts.sources.primary[kind])
 	}
-	if err == nil || current != nil && now.Sub(current.builtAt) < outdatedAfter {
+	// The first source may answer and still have nothing but outdated data.
+	if current = u.lookup.get(kind); current != nil && now.Sub(current.builtAt) < outdatedAfter {
 		return err
 	}
 	if fallbackErr := u.fetchFallback(ctx, kind, now); fallbackErr != nil {
@@ -208,7 +213,7 @@ func (u *Updater) fetchPrimary(ctx context.Context, kind Kind, current *file) er
 	if err != nil {
 		return err
 	}
-	if u.skipped[kind] == sum {
+	if current.automatic() && u.skipped[kind] == sum {
 		return nil
 	}
 	if current != nil && current.sha256 == sum {

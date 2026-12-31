@@ -23,10 +23,11 @@ func NewCountryDatabaseStore(db *gorm.DB) *CountryDatabaseStore {
 	return &CountryDatabaseStore{db: db}
 }
 
-// Hashes returns the hash of each uploaded file by kind.
+// Hashes returns the hash of each uploaded file by kind. Two uploads at the same
+// time can leave two files of a kind, then the later one counts.
 func (s *CountryDatabaseStore) Hashes(ctx context.Context) (map[string]string, error) {
 	var keys []string
-	if err := s.db.WithContext(ctx).Model(&domain.DistributedKV{}).Where("bucket = ?", countryDatabaseBucket).Pluck("key", &keys).Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&domain.DistributedKV{}).Where("bucket = ?", countryDatabaseBucket).Order("id").Pluck("key", &keys).Error; err != nil {
 		return nil, err
 	}
 	out := make(map[string]string, len(keys))
@@ -40,7 +41,7 @@ func (s *CountryDatabaseStore) Hashes(ctx context.Context) (map[string]string, e
 
 func (s *CountryDatabaseStore) Load(ctx context.Context, kind string) ([]byte, error) {
 	var row domain.DistributedKV
-	err := s.ofKind(s.db.WithContext(ctx), kind).First(&row).Error
+	err := s.ofKind(s.db.WithContext(ctx), kind).Last(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}

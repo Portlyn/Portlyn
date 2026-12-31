@@ -80,6 +80,24 @@ func TestUploadReachesEveryHubAndStopsDownloads(t *testing.T) {
 	}
 }
 
+func TestOldFileStaysUntilTheUploadIsThere(t *testing.T) {
+	h := newHub(t)
+	h.publish(Country, build(t, primaryCountries, clock, countries(nil)))
+	h.step()
+	content := build(t, "GeoLite2-Country", clock, countries(table{"203.0.113.0/24": country("FR")}))
+	h.config.Uploads = map[Kind]string{Country: sumOf(content)}
+	h.step()
+	if h.Status().Error == "" || h.countryOf("8.8.8.8") != "US" {
+		t.Fatalf("got %+v", h.Status())
+	}
+	h.uploads[Country] = gz(t, content)
+	h.step()
+	h.wants(StateReady, SourceUpload, "")
+	if got := h.countryOf("203.0.113.1"); got != "FR" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestUploadOfTheCurrentFileCountsAsAutomaticLater(t *testing.T) {
 	h := newHub(t)
 	content := build(t, primaryCountries, clock.Add(-day), countries(nil))

@@ -74,6 +74,29 @@ func TestClientIPSkipsTrustedHopsInForwardedFor(t *testing.T) {
 	}
 }
 
+func TestClientIPCannotBeInventedBehindATrustedProxy(t *testing.T) {
+	server, cleanup := newIntegrationServer(t)
+	defer cleanup()
+
+	server.cfg.TrustedProxyCIDRs = []string{"10.0.0.0/8"}
+	for want, lines := range map[string][]string{
+		"203.0.113.7": {"192.0.2.1", "203.0.113.7"},
+		"203.0.113.8": {"192.0.2.1, 203.0.113.8:4711"},
+		"203.0.113.9": {"203.0.113.9, ::ffff:10.9.9.9"},
+		"10.1.2.3":    {"192.0.2.1, unknown"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/livez", nil)
+		req.RemoteAddr = "10.1.2.3:12345"
+		req.Header["X-Forwarded-For"] = lines
+		if got := server.clientIPForRequest(req); got != want {
+			t.Errorf("%v: got %q, want %q", lines, got, want)
+		}
+		if got := nodeRateLimitClientKey(req, true, server.cfg.TrustedProxyCIDRs); got != want {
+			t.Errorf("%v: nodes are counted as %q, want %q", lines, got, want)
+		}
+	}
+}
+
 func TestBreakGlassSourceUsesForwardedClientIP(t *testing.T) {
 	server, cleanup := newIntegrationServer(t)
 	defer cleanup()

@@ -42,6 +42,15 @@ func uploadCountryDatabases(t *testing.T, db *gorm.DB) {
 	if content, err := uploads.Load(ctx, "country"); err != nil || string(content) != "new" {
 		t.Fatalf("got %q, %v", content, err)
 	}
+	if err := db.Create(&domain.DistributedKV{Bucket: countryDatabaseBucket, Key: "country:0a", Value: []byte("same time")}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if hashes, err := uploads.Hashes(ctx); err != nil || hashes["country"] != "0a" {
+		t.Fatalf("got %v, %v", hashes, err)
+	}
+	if content, err := uploads.Load(ctx, "country"); err != nil || string(content) != "same time" {
+		t.Fatalf("got %q, %v", content, err)
+	}
 	if err := uploads.Clear(ctx); err != nil {
 		t.Fatal(err)
 	}
