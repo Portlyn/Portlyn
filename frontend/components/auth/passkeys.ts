@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { beginPasskeyLogin, finishPasskeyLogin } from "@/lib/auth";
+import { acceptWithPasskey, beginInvitationPasskey } from "@/lib/people";
 import { decodeCreationOptions, decodeRequestOptions, encodeAssertionResponse, encodeAttestationResponse } from "@/lib/webauthn";
 
 export function passkeysSupported() {
@@ -39,4 +40,16 @@ export async function registerPasskey(label: string) {
     method: "POST",
     body: JSON.stringify(encodeAttestationResponse(credential))
   });
+}
+
+/** Creates the passkey first and the account with it, so nobody is left without a way in. */
+export async function createInvitationPasskey(person: Parameters<typeof beginInvitationPasskey>[0]) {
+  requireSupport();
+  const begin = await beginInvitationPasskey(person);
+  const publicKey = decodeCreationOptions(begin.options);
+  const credential = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
+  if (!credential) {
+    throw new Error("The passkey prompt was closed.");
+  }
+  return acceptWithPasskey(person, begin.session_id, encodeAttestationResponse(credential));
 }

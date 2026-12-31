@@ -178,6 +178,7 @@ type accessPolicyRequest struct {
 	AllowedRoles         []string `json:"allowed_roles"`
 	AllowedGroups        []uint   `json:"allowed_groups"`
 	AllowedServiceGroups []uint   `json:"allowed_service_groups"`
+	AllowedUsers         []uint   `json:"allowed_users"`
 }
 
 type accessMethodConfigRequest struct {

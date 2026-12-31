@@ -45,12 +45,18 @@ func (s *ServiceStore) GetByID(ctx context.Context, id uint) (*domain.Service, e
 	return &item, nil
 }
 
+// Update leaves out who is let in directly. That list also changes on its own,
+// and saving an older copy would let somebody in again.
 func (s *ServiceStore) Update(ctx context.Context, item *domain.Service) error {
+	return s.db.WithContext(ctx).Omit("Domain", "ServiceGroups.*", "Node", "AllowedUsers").Save(item).Error
+}
+
+func (s *ServiceStore) UpdateWithPeople(ctx context.Context, item *domain.Service) error {
 	return s.db.WithContext(ctx).Omit("Domain", "ServiceGroups.*", "Node").Save(item).Error
 }
 
 func (s *ServiceStore) Delete(ctx context.Context, id uint) error {
-	return deleteRow(s.db.WithContext(ctx), &domain.Service{}, id, "service_id", &domain.ServiceGroupMembership{}, &domain.ServiceExposureReport{})
+	return deleteRow(s.db.WithContext(ctx), &domain.Service{}, id, "service_id", &domain.ServiceGroupMembership{}, &domain.ServiceExposureReport{}, &domain.AccessRequest{})
 }
 
 func (s *ServiceStore) ReplaceServiceGroups(ctx context.Context, serviceID uint, groupIDs []uint) error {

@@ -1,0 +1,56 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { AuthFrame } from "@/components/auth/frame";
+import { InvitationForm } from "@/components/auth/invitation-form";
+import { authMessage } from "@/components/auth/messages";
+import { useAuthConfig } from "@/components/auth/use-auth-config";
+import { LinkButton } from "@/components/ui/button";
+import { LoadingPage } from "@/components/ui/empty";
+import { homeFor } from "@/lib/navigation";
+import { type Invitation, openInvitation } from "@/lib/people";
+
+export default function InvitePage() {
+  const config = useAuthConfig();
+  const [invitation, setInvitation] = useState<{ token: string; person: Pick<Invitation, "name" | "email"> } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    // The token stays behind the #, so it never shows up in a server log.
+    const read = () => {
+      const token = window.location.hash.slice(1);
+      setInvitation(null);
+      setError(null);
+      if (!token) {
+        setError("This link is incomplete.");
+        return;
+      }
+      openInvitation(token)
+        .then((person) => setInvitation({ token, person }))
+        .catch((err) => setError(authMessage(err, "The server did not answer.")));
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+
+  if (!config || (!invitation && !error)) {
+    return <LoadingPage />;
+  }
+  if (!invitation) {
+    return (
+      <AuthFrame ui={config.ui} title="This invitation does not work" note={error}>
+        <LinkButton href="/login" wide>
+          Sign in
+        </LinkButton>
+      </AuthFrame>
+    );
+  }
+  const { token, person } = invitation;
+  return (
+    <AuthFrame ui={config.ui} title={person.name ? `Welcome, ${person.name}` : "Welcome"} note={person.email}>
+      <InvitationForm key={token} token={token} person={person} onSignedIn={(user) => window.location.replace(homeFor(user.role))} />
+    </AuthFrame>
+  );
+}

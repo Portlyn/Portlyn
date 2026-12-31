@@ -205,6 +205,7 @@ func (s *Server) handleCreateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 			AllowedRoles:         normalizeStringList(req.DefaultAccessPolicy.AllowedRoles),
 			AllowedGroups:        domain.JSONUintSlice(req.DefaultAccessPolicy.AllowedGroups),
 			AllowedServiceGroups: domain.JSONUintSlice(req.DefaultAccessPolicy.AllowedServiceGroups),
+			AllowedUsers:         s.knownUsers(r, req.DefaultAccessPolicy.AllowedUsers),
 		},
 		AccessMethod:       normalizeOptionalAccessMethod(req.AccessMethod),
 		AccessMethodConfig: buildAccessMethodConfig(req.AccessMethod, req.AccessMethodConfig, nil),
@@ -257,6 +258,7 @@ func (s *Server) handleUpdateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 			AllowedRoles:         normalizeStringList(req.DefaultAccessPolicy.AllowedRoles),
 			AllowedGroups:        domain.JSONUintSlice(req.DefaultAccessPolicy.AllowedGroups),
 			AllowedServiceGroups: domain.JSONUintSlice(req.DefaultAccessPolicy.AllowedServiceGroups),
+			AllowedUsers:         s.knownUsers(r, req.DefaultAccessPolicy.AllowedUsers),
 		}
 	}
 	if req.AccessMethod != nil {

@@ -244,6 +244,7 @@ type AccessPolicy struct {
 	AllowedRoles         JSONStringSlice `json:"allowed_roles"`
 	AllowedGroups        JSONUintSlice   `json:"allowed_groups"`
 	AllowedServiceGroups JSONUintSlice   `json:"allowed_service_groups"`
+	AllowedUsers         JSONUintSlice   `json:"allowed_users"`
 }
 
 func (p AccessPolicy) Value() (driver.Value, error) {
@@ -301,6 +302,9 @@ type User struct {
 	AuthIssuer              string          `gorm:"size:512" json:"auth_issuer"`
 	DisplayName             string          `gorm:"size:255" json:"display_name"`
 	Username                string          `gorm:"size:255" json:"username"`
+	WebAuthnHandle          string          `gorm:"column:webauthn_handle;size:128;not null;default:''" json:"-"`
+	ViaAPIToken             bool            `gorm:"-" json:"-"`
+	EmailSelfChosen         bool            `gorm:"not null;default:false" json:"-"`
 	LastLoginAt             *time.Time      `json:"last_login_at"`
 	CreatedAt               time.Time       `json:"created_at"`
 	UpdatedAt               time.Time       `json:"updated_at"`
@@ -519,6 +523,7 @@ type Service struct {
 	AllowedRoles         JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"allowed_roles"`
 	AllowedGroups        JSONUintSlice    `gorm:"type:text;not null;default:'[]'" json:"allowed_groups"`
 	AllowedServiceGroups JSONUintSlice    `gorm:"type:text;not null;default:'[]'" json:"allowed_service_groups"`
+	AllowedUsers         JSONUintSlice    `gorm:"type:text;not null;default:'[]'" json:"allowed_users"`
 	UseGroupPolicy       bool             `gorm:"not null;default:false" json:"use_group_policy"`
 	AccessMethod         string           `gorm:"size:64" json:"access_method"`
 	AccessMethodConfig   JSONObject       `gorm:"type:text;not null;default:'{}'" json:"access_method_config"`

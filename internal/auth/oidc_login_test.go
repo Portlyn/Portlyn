@@ -16,6 +16,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/oauth2"
+	"gorm.io/gorm"
 
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
@@ -28,12 +29,13 @@ type provider struct {
 	users   *store.UserStore
 	claims  map[string]any
 	nonce   string
+	db      *gorm.DB
 }
 
 func newProvider(t *testing.T, cfg config.OIDCConfig) *provider {
 	t.Helper()
-	service, users := newStoreBackedService(t)
-	p := &provider{service: service, users: users, claims: map[string]any{}}
+	service, users, db := newServiceWithDatabase(t)
+	p := &provider{service: service, users: users, db: db, claims: map[string]any{}}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -203,5 +205,45 @@ func TestRightsTakenAwayBySingleSignOnEndAtOnce(t *testing.T) {
 	p.signIn(t)
 	if user, _, _, err := p.service.AuthenticateAccessToken(ctx, laptop.Token); err != nil || user.Role != domain.RoleViewer {
 		t.Fatalf("the other browser keeps the rights: %v %v", user, err)
+	}
+}
+
+func TestSingleSignOnTakesNoAddressThatNobodyChecked(t *testing.T) {
+	p := newProvider(t, config.OIDCConfig{})
+	user := &domain.User{Email: "lena@example.com", PasswordHash: "known to a stranger", Role: domain.RoleViewer, Active: true, AuthProvider: domain.AuthProviderLocal, EmailSelfChosen: true}
+	if err := p.users.Create(context.Background(), user); err != nil {
+		t.Fatal(err)
+	}
+	state, cookie := p.start(t)
+	if _, err := p.finish(state, cookie); !errors.Is(err, ErrOIDCLinkDenied) {
+		t.Fatalf("the account of a stranger was taken over: %v", err)
+	}
+	if err := p.users.UpdateColumns(context.Background(), user.ID, map[string]any{"email_self_chosen": false}); err != nil {
+		t.Fatal(err)
+	}
+	if result := p.signIn(t); result.User.ID != user.ID {
+		t.Fatal("not linked")
+	}
+}
+
+func TestSingleSignOnThatTakesTheAdminRoleEndsAdminInvitations(t *testing.T) {
+	p := newProvider(t, config.OIDCConfig{AdminRoleValue: "admins", AdminRoleClaimPath: "groups"})
+	ctx, db := context.Background(), p.db
+	p.claims["groups"] = []string{"admins"}
+	lena := p.signIn(t).User
+	if err := p.users.Create(ctx, &domain.User{Email: "other@example.com", Role: domain.RoleAdmin, Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	invitations := store.NewInvitationStore(db)
+	invitation := &domain.Invitation{Name: "Accomplice", Role: domain.RoleAdmin, TokenHash: "hash", ExpiresAt: time.Now().Add(time.Hour), CreatedByID: &lena.ID}
+	if err := invitations.Create(ctx, invitation, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	p.claims["groups"] = []string{}
+	if role := p.signIn(t).User.Role; role != domain.RoleViewer {
+		t.Fatal(role)
+	}
+	if _, err := invitations.GetByID(ctx, invitation.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the invitation still works: %v", err)
 	}
 }

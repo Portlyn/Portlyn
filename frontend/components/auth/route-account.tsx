@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { AskForAccess } from "@/components/auth/ask-for-access";
 import { AuthFrame, Spinner } from "@/components/auth/frame";
 import { authMessage } from "@/components/auth/messages";
 import type { RouteViewProps } from "@/components/auth/route-pin";
@@ -49,8 +50,8 @@ export function RouteAccount({ config, ...view }: RouteViewProps & { config: Aut
       : `${service.name} could not be opened`;
     return (
       <AuthFrame {...look} title={problem} note={`Signed in as ${user?.email}`}>
-        {failure.noAccess ? null : <Notice>{failure.message}</Notice>}
-        <SwitchAccount serviceId={service.id} returnTo={returnTo} />
+        {failure.noAccess ? <AskForAccess serviceID={service.id} /> : <Notice>{failure.message}</Notice>}
+        <SwitchAccount serviceId={service.id} returnTo={returnTo} variant={failure.noAccess ? "default" : "primary"} />
         <Button wide onClick={() => setBridgeFailedFor(undefined)}>
           Try again
         </Button>

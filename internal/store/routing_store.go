@@ -101,6 +101,7 @@ func (s *SQLRoutingStore) UpsertRoute(ctx context.Context, route routing.RouteCo
 	service.AllowedRoles = append(domain.JSONStringSlice(nil), route.EffectivePolicy.AllowedRoles...)
 	service.AllowedGroups = append(domain.JSONUintSlice(nil), route.EffectivePolicy.AllowedGroups...)
 	service.AllowedServiceGroups = append(domain.JSONUintSlice(nil), route.EffectivePolicy.AllowedServiceGroups...)
+	service.AllowedUsers = append(domain.JSONUintSlice(nil), route.EffectivePolicy.AllowedUsers...)
 	service.AccessMethod = route.EffectiveMethod
 	service.AccessMethodConfig = cloneJSONObject(route.EffectiveMethodConfig)
 	service.IPAllowlist = append(domain.JSONStringSlice(nil), route.AllowCIDRs...)
@@ -244,6 +245,7 @@ func effectiveAccessForService(service domain.Service) (domain.AccessPolicy, str
 				AllowedRoles:         service.AllowedRoles,
 				AllowedGroups:        service.AllowedGroups,
 				AllowedServiceGroups: service.AllowedServiceGroups,
+				AllowedUsers:         service.AllowedUsers,
 			}, service.AuthPolicy),
 			normalizedAccessMethod(serviceMethod),
 			cloneJSONObject(service.AccessMethodConfig),
@@ -258,7 +260,7 @@ func effectiveAccessForService(service domain.Service) (domain.AccessPolicy, str
 				method = serviceMethod
 				config = cloneJSONObject(service.AccessMethodConfig)
 			}
-			return normalizedPolicy(group.DefaultAccessPolicy, service.AuthPolicy), normalizedAccessMethod(method), config, &copyGroup
+			return normalizedPolicy(group.DefaultAccessPolicy.AlsoFor(service.AllowedUsers), service.AuthPolicy), normalizedAccessMethod(method), config, &copyGroup
 		}
 	}
 	return normalizedPolicy(domain.AccessPolicy{}, service.AuthPolicy), normalizedAccessMethod(serviceMethod), cloneJSONObject(service.AccessMethodConfig), nil

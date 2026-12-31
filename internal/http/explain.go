@@ -241,10 +241,10 @@ func (s *Server) explainLogin(ctx context.Context, e *explanation, item *domain.
 		e.check("group_lookup", "deny_group_lookup", false, "", "Group lookup failed: "+err.Error())
 		return
 	}
-	if slices.Contains(policy.AllowedRoles, user.Role) {
-		e.add("restricted_policy", "ok", "User role '"+user.Role+"' matches an allowed role.")
-		return
-	}
-	inGroup := slices.ContainsFunc(policy.AllowedGroups, func(id uint) bool { return slices.Contains(groupIDs, id) })
-	e.check("restricted_policy", "deny_restricted_policy", inGroup, "User is in a group allowed for this service.", "Neither the role nor a group of the user is allowed.")
+	through := policy.AccessThrough(user, groupIDs)
+	e.check("restricted_policy", "deny_restricted_policy", through != "", map[string]string{
+		domain.AccessThroughRole:  "User role '" + user.Role + "' matches an allowed role.",
+		domain.AccessThroughGroup: "User is in a group allowed for this service.",
+		domain.AccessDirect:       "User is allowed for this service directly.",
+	}[through], "Neither the role nor a group of the user is allowed, nor the user directly.")
 }

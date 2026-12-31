@@ -255,6 +255,8 @@ textarea.input {
 
 .switch {
   position: relative;
+  display: inline-block;
+  vertical-align: middle;
   width: 32px;
   height: 20px;
   flex: none;

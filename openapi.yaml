@@ -64,6 +64,10 @@ components:
         allowed_service_groups:
           type: array
           items: { type: integer }
+        allowed_users:
+          type: array
+          items: { type: integer }
+          description: People who get in directly. They count on top of the policy of a service group. Left out means nobody.
     ServiceCreate:
       type: object
       description: Request body for creating/updating/upserting a service.
@@ -548,6 +552,44 @@ components:
         created_at: { type: string, format: date-time }
         last_seen_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
+    Invitation:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [admin, viewer] }
+        group_ids: { type: array, items: { type: integer } }
+        service_ids: { type: array, items: { type: integer } }
+        expires_at: { type: string, format: date-time }
+        created_by_id: { type: integer, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    InvitationLink:
+      allOf:
+        - $ref: "#/components/schemas/Invitation"
+        - type: object
+          properties:
+            link: { type: string, format: uri, description: Shown only once }
+            mail: { type: string, enum: ["off", sent, failed] }
+    InvitedPerson:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+        email: { type: string, format: email, description: Only used when the invitation has none }
+        display_name: { type: string }
+    LoginResult:
+      type: object
+      properties:
+        token: { type: string, description: Empty unless tokens are exposed, the session is set as a cookie }
+        user: { $ref: "#/components/schemas/User" }
+        bootstrap_required: { type: boolean }
+    AccessRequestStatus:
+      type: object
+      properties:
+        service_id: { type: integer }
+        status: { type: string, enum: [open, refused, allowed] }
 
 paths:
   /auth/login:
@@ -868,6 +910,106 @@ paths:
                 type: object
                 properties:
                   bootstrap_dismissed: { type: boolean }
+
+  /auth/invitation/open:
+    post:
+      summary: Show who an invitation is for
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200":
+          description: Invitation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  email: { type: string }
+                  expires_at: { type: string, format: date-time }
+        "404": { description: Used, withdrawn, expired or unknown }
+
+  /auth/invitation/accept:
+    post:
+      summary: Create the account with a password and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/InvitedPerson"
+                - type: object
+                  required: [password]
+                  properties:
+                    password: { type: string, minLength: 8 }
+      responses:
+        "200": { description: Signed in, content: { application/json: { schema: { $ref: "#/components/schemas/LoginResult" } } } }
+        "404": { description: Used, withdrawn, expired or unknown }
+        "409": { description: Email already taken }
+
+  /auth/invitation/passkey/begin:
+    post:
+      summary: Start a passkey for an invited person
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InvitedPerson" } } }
+      responses:
+        "200": { description: WebAuthn creation options and a session_id }
+        "404": { description: Used, withdrawn, expired or unknown }
+
+  /auth/invitation/passkey/finish:
+    post:
+      summary: Create the account with a passkey and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/InvitedPerson"
+                - type: object
+                  required: [session_id, credential]
+                  properties:
+                    session_id: { type: string }
+                    credential: { type: object }
+      responses:
+        "200": { description: Signed in, content: { application/json: { schema: { $ref: "#/components/schemas/LoginResult" } } } }
+        "404": { description: Used, withdrawn, expired or unknown }
+
+  /me/access-requests:
+    get:
+      summary: Own requests for access that are open or were refused lately
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AccessRequestStatus" } } } }
+    post:
+      summary: Ask for access to a service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [service_id]
+              properties:
+                service_id: { type: integer }
+      responses:
+        "200": { description: Status, content: { application/json: { schema: { $ref: "#/components/schemas/AccessRequestStatus" } } } }
+        "409": { description: Nobody can be let into this service one by one }
+        "429": { description: Five other requests are still open }
 
   /me/mfa:
     get:
@@ -1703,6 +1845,156 @@ paths:
           schema: { type: integer }
       responses:
         "200": { description: Reset }
+        "404": { description: Not found }
+
+  /users/{id}/services:
+    get:
+      summary: List the services with the reason why a user gets in
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: integer }
+                    name: { type: string }
+                    hostname: { type: string }
+                    path: { type: string }
+                    target_url: { type: string }
+                    enabled: { type: boolean }
+                    through: { type: string, enum: ["", public, account, pin, email_code, role, group, direct], description: Empty when the user does not get in }
+                    groups: { type: array, items: { type: string } }
+                    service_group: { type: string, description: Service group that sets the access }
+                    direct: { type: boolean }
+                    can_be_direct: { type: boolean, description: Whether direct access makes a difference }
+        "404": { description: Not found }
+
+  /services/{id}/people/{userId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+      - in: path
+        name: userId
+        required: true
+        schema: { type: integer }
+    put:
+      summary: Let a user into a service directly
+      responses:
+        "204": { description: Allowed }
+        "404": { description: Not found }
+        "409": { description: The service is not limited to some people }
+    delete:
+      summary: Take direct access back
+      responses:
+        "204": { description: Removed }
+        "404": { description: Not found }
+
+  /invitations:
+    get:
+      summary: List open and expired invitations
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Invitation" } } } }
+    post:
+      summary: Invite somebody
+      description: Needs a name or an email. The link works once and is also mailed when there is an email and an email server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                role: { type: string, enum: [admin, viewer] }
+                group_ids: { type: array, items: { type: integer } }
+                service_ids: { type: array, items: { type: integer }, description: Services that are limited to some people }
+                expires_in_days: { type: integer, minimum: 1, maximum: 90, default: 7 }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/InvitationLink" } } } }
+        "409": { description: Email already taken or invited, or a service is not limited to some people }
+
+  /invitations/{id}:
+    delete:
+      summary: Withdraw an invitation
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Withdrawn }
+        "404": { description: Not found }
+
+  /invitations/{id}/renew:
+    post:
+      summary: Replace the link of an invitation and send it again
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200": { description: New link, content: { application/json: { schema: { $ref: "#/components/schemas/InvitationLink" } } } }
+        "404": { description: Not found }
+
+  /access-requests:
+    get:
+      summary: List open requests for access
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: integer }
+                    user_id: { type: integer }
+                    user_name: { type: string }
+                    user_email: { type: string }
+                    service_id: { type: integer }
+                    service_name: { type: string }
+                    created_at: { type: string, format: date-time }
+
+  /access-requests/{id}/allow:
+    post:
+      summary: Let the person into the service directly
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Allowed }
+        "404": { description: Not found }
+
+  /access-requests/{id}/refuse:
+    post:
+      summary: Refuse a request, the person can ask again after a week
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: Refused }
         "404": { description: Not found }
 
   /users/{id}/sessions:

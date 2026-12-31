@@ -17,13 +17,13 @@ const FORM = "user-form";
 type Confirmed = "deactivate" | "reset" | "delete";
 
 const questions: Record<Confirmed, { title: (name: string) => string; text: string; button: string }> = {
-  deactivate: { title: (name) => `Deactivate ${name}?`, text: "The user can no longer sign in.", button: "Deactivate" },
+  deactivate: { title: (name) => `Deactivate ${name}?`, text: "All sessions, open connections, API tokens and invitations of this user end.", button: "Deactivate" },
   reset: {
     title: (name) => `Reset the second factor of ${name}?`,
     text: "The authenticator app and the recovery codes stop working, and all sessions end.",
     button: "Reset"
   },
-  delete: { title: (name) => `Delete ${name}?`, text: "The account and its group memberships are removed.", button: "Delete" }
+  delete: { title: (name) => `Delete ${name}?`, text: "The account goes with its access, sessions, API tokens and invitations.", button: "Delete" }
 };
 
 /** What an admin can do with an account, for the list and the detail page. */

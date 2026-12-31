@@ -219,6 +219,7 @@ func EffectiveAccessForService(service domain.Service) (domain.AccessPolicy, str
 				AllowedRoles:         service.AllowedRoles,
 				AllowedGroups:        service.AllowedGroups,
 				AllowedServiceGroups: service.AllowedServiceGroups,
+				AllowedUsers:         service.AllowedUsers,
 			}, service.AuthPolicy),
 			normalizedAccessMethod(serviceMethod),
 			cloneJSONObject(service.AccessMethodConfig),
@@ -233,7 +234,7 @@ func EffectiveAccessForService(service domain.Service) (domain.AccessPolicy, str
 				method = serviceMethod
 				config = cloneJSONObject(service.AccessMethodConfig)
 			}
-			return normalizedPolicy(group.DefaultAccessPolicy, service.AuthPolicy), normalizedAccessMethod(method), config, &copyGroup
+			return normalizedPolicy(group.DefaultAccessPolicy.AlsoFor(service.AllowedUsers), service.AuthPolicy), normalizedAccessMethod(method), config, &copyGroup
 		}
 	}
 	return normalizedPolicy(domain.AccessPolicy{}, service.AuthPolicy), normalizedAccessMethod(serviceMethod), cloneJSONObject(service.AccessMethodConfig), nil
@@ -284,26 +285,9 @@ func cloneJSONObject(value domain.JSONObject) domain.JSONObject {
 	return out
 }
 
-// AllowedByRestrictedPolicy refuses everybody while no role and no group is chosen.
+// AllowedByRestrictedPolicy refuses everybody while no role, group or person is chosen.
 func AllowedByRestrictedPolicy(user *domain.User, groupIDs []uint, policy domain.AccessPolicy) bool {
-	if user == nil {
-		return false
-	}
-	for _, role := range policy.AllowedRoles {
-		if role == user.Role {
-			return true
-		}
-	}
-	groupSet := make(map[uint]struct{}, len(groupIDs))
-	for _, id := range groupIDs {
-		groupSet[id] = struct{}{}
-	}
-	for _, groupID := range policy.AllowedGroups {
-		if _, ok := groupSet[groupID]; ok {
-			return true
-		}
-	}
-	return false
+	return policy.AccessThrough(user, groupIDs) != ""
 }
 
 func accessWindowMatches(window compiledAccessWindow, now time.Time) bool {

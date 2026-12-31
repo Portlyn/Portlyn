@@ -24,6 +24,10 @@ const messages: Record<string, string> = {
   smtp_not_configured: "This server cannot send emails.",
   otp_disabled: "Signing in with a code is turned off.",
   passkey_failed: "This passkey was not accepted.",
+  invitation_over: "It was used already, has ended or was withdrawn. Ask for a new one.",
+  not_requestable: "Access to this service cannot be requested.",
+  too_many_access_requests: "Wait until your other requests are answered.",
+  password_too_long: "Use a shorter password.",
   webauthn_unavailable: "Passkeys are not available on this server."
 };
 

@@ -32,6 +32,7 @@ type Manager struct {
 	cache                     ConfigCache
 	bus                       ConfigBus
 	auth                      *auth.Service
+	connections               connections
 	audit                     *audit.Logger
 	logger                    *slog.Logger
 	transport                 *http.Transport
@@ -243,6 +244,7 @@ func (m *Manager) Start(ctx context.Context) {
 		if m.forwarders != nil {
 			go m.runForwarderDetection(ctx)
 		}
+		go m.watchAccounts(ctx)
 		if m.bus == nil {
 			return
 		}
@@ -550,7 +552,9 @@ func (m *Manager) Handler() http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/") && canonicalPath != r.URL.Path {
 			setCanonicalPath(r.URL, canonicalPath)
 		}
-		route.ReverseProxyHandler.ServeHTTP(writer, r)
+		tracked, done := m.connections.track(r, user)
+		defer done()
+		route.ReverseProxyHandler.ServeHTTP(writer, tracked)
 	})
 }
 

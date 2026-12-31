@@ -81,6 +81,7 @@ var emailTemplate = template.Must(template.New("email").Parse(`<!doctype html>
 <div style="max-width:480px;margin:0 auto">
 <h1 style="margin:0 0 12px;font-size:19px;line-height:26px;font-weight:600">{{.Title}}</h1>
 {{with .Code}}<p style="margin:0 0 16px;font:600 28px/36px ui-monospace,Consolas,monospace;letter-spacing:4px">{{.}}</p>{{end}}
+{{with .Link}}<p style="margin:0 0 16px"><a href="{{.}}" style="color:#1d4ed8;font-weight:600">{{$.LinkLabel}}</a></p>{{end}}
 {{range .Lines}}<p style="margin:0 0 8px;color:#52525b">{{.}}</p>
 {{end}}</div>
 </body>

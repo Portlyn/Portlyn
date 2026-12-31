@@ -145,7 +145,8 @@ func serviceResponse(item domain.Service, health serviceHealthInfo, cert acme.Ce
 		"allowed_roles":                  item.AllowedRoles,
 		"allowed_groups":                 item.AllowedGroups,
 		"allowed_service_groups":         item.AllowedServiceGroups,
-		"access_policy":                  accessPolicyResponse(item.AccessMode, item.AllowedRoles, item.AllowedGroups, item.AllowedServiceGroups),
+		"allowed_users":                  item.AllowedUsers,
+		"access_policy":                  accessPolicyResponse(item),
 		"use_group_policy":               item.UseGroupPolicy,
 		"access_method":                  normalizeOptionalAccessMethod(item.AccessMethod),
 		"access_method_config":           sanitizeAccessMethodConfig(item.AccessMethod, item.AccessMethodConfig),
@@ -183,12 +184,13 @@ func serviceResponse(item domain.Service, health serviceHealthInfo, cert acme.Ce
 	}
 }
 
-func accessPolicyResponse(accessMode string, roles domain.JSONStringSlice, groups, serviceGroups domain.JSONUintSlice) map[string]any {
+func accessPolicyResponse(item domain.Service) map[string]any {
 	return map[string]any{
-		"access_mode":            accessMode,
-		"allowed_roles":          roles,
-		"allowed_groups":         groups,
-		"allowed_service_groups": serviceGroups,
+		"access_mode":            item.AccessMode,
+		"allowed_roles":          item.AllowedRoles,
+		"allowed_groups":         item.AllowedGroups,
+		"allowed_service_groups": item.AllowedServiceGroups,
+		"allowed_users":          item.AllowedUsers,
 	}
 }
 
