@@ -13,6 +13,12 @@ import (
 
 var ruleMethods = []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions}
 
+var changingMethods = []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
+
+// otherReadingMethods change nothing either. WebDAV has more that do, such as
+// MOVE.
+var otherReadingMethods = []string{"PROPFIND", "REPORT", "SEARCH", "QUERY", http.MethodTrace}
+
 // methodOverrides are headers with which some apps let a request pass for one
 // with another method.
 var methodOverrides = []string{"X-Http-Method-Override", "X-Http-Method", "X-Method-Override"}
@@ -39,8 +45,12 @@ type ruleRequest struct {
 
 func ruleRequestOf(r *http.Request, addr netip.Addr, path string) ruleRequest {
 	request := ruleRequest{Addr: addr, Path: path, Methods: []string{strings.ToUpper(r.Method)}}
-	for _, name := range methodOverrides {
-		for _, value := range r.Header.Values(name) {
+	for name, values := range r.Header {
+		// Some apps read X_Method_Override as the same header.
+		if !slices.Contains(methodOverrides, http.CanonicalHeaderKey(strings.ReplaceAll(name, "_", "-"))) {
+			continue
+		}
+		for _, value := range values {
 			request.Methods = append(request.Methods, strings.ToUpper(strings.TrimSpace(value)))
 		}
 	}
@@ -120,7 +130,8 @@ func (r compiledAccessRule) matches(checker limits.Checker, request ruleRequest)
 }
 
 // coversMethods asks a rule that lets people in for all methods the request may
-// stand for, the others for any of them.
+// stand for, the others for any of them. A rule against all changes also counts
+// for methods that a rule cannot name.
 func (r compiledAccessRule) coversMethods(methods []string) bool {
 	if len(r.Methods) == 0 {
 		return true
@@ -131,7 +142,10 @@ func (r compiledAccessRule) coversMethods(methods []string) bool {
 	if r.Action == domain.AccessRuleAllow {
 		return !slices.ContainsFunc(methods, func(method string) bool { return !named(method) })
 	}
-	return slices.ContainsFunc(methods, named)
+	againstChanges := !slices.ContainsFunc(changingMethods, func(method string) bool { return !slices.Contains(r.Methods, method) })
+	return slices.ContainsFunc(methods, func(method string) bool {
+		return named(method) || againstChanges && !slices.Contains(ruleMethods, method) && !slices.Contains(otherReadingMethods, method)
+	})
 }
 
 func (r compiledAccessRule) coversPath(path string) bool {

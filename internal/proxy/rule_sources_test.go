@@ -124,6 +124,22 @@ func TestRulesByMethod(t *testing.T) {
 			t.Errorf("%s: the rule against deleting matches %v", name, got)
 		}
 	}
+
+	readOnly, changesFree := rule(domain.AccessRuleDeny, changingMethods...), rule(domain.AccessRuleAllow, changingMethods...)
+	for method, refused := range map[string]bool{"GET": false, "PROPFIND": false, "PUT": true, "MOVE": true, "MKCOL": true} {
+		request := ruleRequestOf(httptest.NewRequest(method, "/", nil), netip.MustParseAddr(fromHome), "/")
+		if got := readOnly.matches(limits.Checker{}, request) == yes; got != refused {
+			t.Errorf("%s: the rule against changes matches %v", method, got)
+		}
+		if got := changesFree.matches(limits.Checker{}, request) == yes; got != (method == "PUT") {
+			t.Errorf("%s: the rule for changes matches %v", method, got)
+		}
+	}
+	underscores := httptest.NewRequest("GET", "/", nil)
+	underscores.Header["X_Http_Method_Override"] = []string{"DELETE"}
+	if request := ruleRequestOf(underscores, netip.MustParseAddr(fromHome), "/"); noDelete.matches(limits.Checker{}, request) != yes || read.matches(limits.Checker{}, request) == yes {
+		t.Error("a method override with underscores was not seen")
+	}
 	if _, err := compileAccessRules([]domain.AccessRule{{Action: domain.AccessRuleDeny, Methods: []string{"READ"}}}); err == nil {
 		t.Error("an unknown method was accepted")
 	}

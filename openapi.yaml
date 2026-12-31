@@ -76,7 +76,7 @@ components:
           items: { type: string }
           description: "Where the visitor comes from, any of them is enough: an address or network, a named network (network:Home), a country (country:DE) or a network operator (as:3320). An entry with ! in front is left out."
         paths: { type: array, items: { type: string }, description: "/admin includes everything below, * stands for one part" }
-        methods: { type: array, items: { type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS] }, description: GET includes HEAD }
+        methods: { type: array, items: { type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS] }, description: "GET includes HEAD. A rule that refuses or asks to sign in for POST, PUT, PATCH and DELETE includes the methods of WebDAV that change something." }
     NamedNetworkInput:
       type: object
       required: [name, kind]
