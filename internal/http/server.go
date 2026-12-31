@@ -727,6 +727,10 @@ func (s *Server) handleWriteError(w stdhttp.ResponseWriter, err error, taken str
 
 func (s *Server) internalError(w stdhttp.ResponseWriter, err error) {
 	s.logger.Error("request failed", "error", err)
+	if trouble := store.Trouble(err); trouble != "" {
+		writeError(w, stdhttp.StatusServiceUnavailable, "database_unavailable", trouble)
+		return
+	}
 	writeError(w, stdhttp.StatusInternalServerError, "internal_error", "an internal error occurred")
 }
 
