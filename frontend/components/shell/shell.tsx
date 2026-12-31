@@ -7,6 +7,7 @@ import {
   IconList,
   IconLogout,
   IconMoon,
+  IconSearch,
   IconServer2,
   IconSettings,
   IconShieldLock,
@@ -17,8 +18,9 @@ import {
 } from "@tabler/icons-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactElement, type ReactNode, useEffect, useState } from "react";
+import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from "react";
 
+import { Search, useSearchShortcut } from "@/components/shell/search";
 import { UpdateNotice, useUpdateStatus } from "@/components/shell/update-notice";
 import { Button } from "@/components/ui/button";
 import { Menu, type MenuEntry } from "@/components/ui/menu";
@@ -68,7 +70,11 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
   const account = useAccountMenu(logout);
   const update = useUpdateStatus();
   const [updateOpen, setUpdateOpen] = useState(false);
-  const tabs = current && user.role === "admin" && current.pages.some((page) => page.href === path) ? current.pages : [];
+  const [searching, setSearching] = useState(false);
+  const search = useCallback(() => setSearching(true), []);
+  const isAdmin = user.role === "admin";
+  useSearchShortcut(search, isAdmin);
+  const tabs = current && isAdmin && current.pages.some((page) => page.href === path) ? current.pages : [];
 
   const link = (section: Section) => (
     <Link key={section.label} href={section.pages[0].href} aria-current={section === current ? "page" : undefined} title={section.label}>
@@ -77,6 +83,7 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
     </Link>
   );
   const more: MenuEntry[] = [
+    isAdmin && { label: "Search", icon: <IconSearch />, onSelect: search },
     ...available
       .filter((section) => !section.phone)
       .map((section) => ({ label: section.label, icon: icons[section.icon], href: section.pages[0].href })),
@@ -92,6 +99,13 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
           <img src="/logo.svg" alt="" />
           <span>Portlyn</span>
         </Link>
+        {isAdmin ? (
+          <button type="button" className={styles.search} onClick={search} title="Search">
+            <IconSearch />
+            <span>Search</span>
+            <kbd>/</kbd>
+          </button>
+        ) : null}
         <nav className={styles.nav} aria-label="Main">
           {available.map(link)}
         </nav>
@@ -109,7 +123,7 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
                 <span className={styles.avatar}>{initials(user)}</span>
                 <span>
                   <span>{user.display_name || user.email}</span>
-                  <small>{user.role === "admin" ? "Admin" : "Viewer"}</small>
+                  <small>{isAdmin ? "Admin" : "Viewer"}</small>
                 </span>
               </button>
             }
@@ -147,6 +161,7 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
         />
       </nav>
 
+      {isAdmin ? <Search open={searching} onClose={() => setSearching(false)} /> : null}
       {update ? <UpdateNotice status={update} open={updateOpen} onClose={() => setUpdateOpen(false)} /> : null}
     </div>
   );

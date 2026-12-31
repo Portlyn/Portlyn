@@ -9,9 +9,9 @@ import { type Fact, Facts, Panel, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import { apiDownload } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { formatBytes } from "@/lib/port-forwards";
 import type { BackupStatus } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
-import { sizeLabel } from "./labels";
 
 const FORM = "backup-form";
 const SHORTEST = 8;
@@ -27,7 +27,7 @@ function facts({ enabled, keep, directory, failure, items }: BackupStatus): Fact
           {failure}
         </Status>
       ) : latest ? (
-        `${formatDateTime(latest.created)}, ${sizeLabel(latest.size)}`
+        `${formatDateTime(latest.created)}, ${formatBytes(latest.size)}`
       ) : (
         "None yet"
       )

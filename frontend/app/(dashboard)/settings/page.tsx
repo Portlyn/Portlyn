@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
 
 import { useAuth } from "@/components/providers";
+import { type Area, areaHref, areas } from "@/components/settings/areas";
 import { toAuthForm } from "@/components/settings/auth-form";
 import { EmailCodesArea } from "@/components/settings/email-codes-area";
 import { EmailServerArea } from "@/components/settings/email-server-area";
@@ -14,7 +15,7 @@ import { SecurityArea } from "@/components/settings/security-area";
 import styles from "@/components/settings/settings.module.css";
 import { SignInArea } from "@/components/settings/sign-in-area";
 import { SsoArea } from "@/components/settings/sso-area";
-import { toTunnelForm, TunnelArea } from "@/components/settings/tunnel-area";
+import { TunnelArea, toTunnelForm } from "@/components/settings/tunnel-area";
 import { useSettingsForm } from "@/components/settings/use-settings-form";
 import { LoadingRows } from "@/components/ui/empty";
 import { LoadError } from "@/components/ui/notice";
@@ -23,21 +24,6 @@ import { Select } from "@/components/ui/select";
 import { apiFetch } from "@/lib/api";
 import type { SystemOverview } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
-
-const areas = [
-  { value: "general", label: "General" },
-  { value: "sign-in", label: "Sign-in page" },
-  { value: "sso", label: "Single sign-on" },
-  { value: "codes", label: "Email codes" },
-  { value: "email", label: "Email server" },
-  { value: "network", label: "Network protection" },
-  { value: "tunnel", label: "Tunnel for nodes" },
-  { value: "security", label: "Security" }
-] as const;
-
-type Area = (typeof areas)[number]["value"];
-
-const linkTo = (area: string) => `/settings?area=${area}`;
 
 function Settings() {
   const { user } = useAuth();
@@ -65,7 +51,7 @@ function Settings() {
     <div className={styles.layout}>
       <nav className={styles.nav} aria-label="Areas">
         {areas.map((item) => (
-          <Link key={item.value} href={linkTo(item.value)} aria-current={item.value === area ? "page" : undefined}>
+          <Link key={item.value} href={areaHref(item.value)} aria-current={item.value === area ? "page" : undefined}>
             {item.label}
           </Link>
         ))}
@@ -75,7 +61,7 @@ function Settings() {
           label="Area"
           value={area}
           options={[...areas]}
-          onChange={(next) => router.push(linkTo(next ?? "general"))}
+          onChange={(next) => router.push(areaHref(next ?? "general"))}
         />
       </div>
       <PageStack>
