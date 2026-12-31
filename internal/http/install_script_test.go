@@ -5,6 +5,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -164,5 +166,18 @@ func TestInstallScriptOnMacOS(t *testing.T) {
 	box.run("--uninstall")
 	if left := box.left(); len(left) > 0 {
 		t.Fatalf("left behind: %v", left)
+	}
+}
+
+func TestInstallScriptsNameTheHub(t *testing.T) {
+	server, cleanup := newIntegrationServer(t)
+	defer cleanup()
+	for _, path := range []string{"/install.sh", "/install.ps1"} {
+		rec := httptest.NewRecorder()
+		server.Router().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, "http://localhost:3000") || strings.Contains(body, "__") {
+			t.Errorf("%s: %d\n%s", path, rec.Code, body)
+		}
 	}
 }
