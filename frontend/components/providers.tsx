@@ -36,11 +36,9 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function Providers({ children }: { children: ReactNode }) {
-  return (
-    <ToastProvider>
-      <AuthProvider>{children}</AuthProvider>
-    </ToastProvider>
-  );
+  // Terminals run on the host of their service, where the API is not available.
+  const alone = usePathname().startsWith("/terminal");
+  return <ToastProvider>{alone ? children : <AuthProvider>{children}</AuthProvider>}</ToastProvider>;
 }
 
 function AuthProvider({ children }: { children: ReactNode }) {

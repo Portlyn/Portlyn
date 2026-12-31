@@ -3,15 +3,17 @@
 import { useState } from "react";
 
 import { WhoFields } from "@/components/access/who-fields";
+import { AppIcon } from "@/components/ui/app-icon";
 import { Form } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { type AccessDraft, accessPayload, accessProblem, authPolicyOf } from "@/lib/service-access";
 import { serviceTemplates } from "@/lib/service-templates";
 import type { Domain, Group, Node } from "@/lib/types";
 import { type AddressDraft, AddressFields, addressProblem } from "./address-fields";
-import { joinTarget, targetProblem } from "./service-state";
+import { isTerminal, joinTarget, targetProblem } from "./service-state";
 import { type TargetDraft, TargetFields } from "./target-fields";
 
+const kindOf = (scheme: string) => (scheme === "ssh" || scheme === "vnc" ? scheme : "web");
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 export function NewServiceForm({
@@ -41,6 +43,12 @@ export function NewServiceForm({
 
   const accessProblems = accessProblem(access, false);
 
+  const terminal = isTerminal(target.scheme);
+  const changeTarget = (next: Partial<TargetDraft>) => {
+    setTarget({ ...target, ...next });
+    if (isTerminal(next.scheme) && access.who !== "members") setAccess({ ...access, who: "account" });
+  };
+
   const choose = (name: string | null) => {
     const chosen = serviceTemplates.find((item) => item.name === name);
     setTemplate(name);
@@ -65,7 +73,7 @@ export function NewServiceForm({
       name: address.name.trim(),
       domain_id: Number(address.domainID),
       subdomain: address.subdomain.trim(),
-      path: address.path.trim() || "/",
+      path: terminal ? "/" : address.path.trim() || "/",
       login_hosts: address.loginHosts,
       target_url: joinTarget(target),
       tls_mode: "offload",
@@ -84,12 +92,16 @@ export function NewServiceForm({
         label="App"
         value={template}
         clearLabel="Something else"
-        options={serviceTemplates.map((item) => ({ value: item.name, label: item.name }))}
+        options={serviceTemplates.map((item) => ({
+          value: item.name,
+          label: item.name,
+          icon: <AppIcon hints={[item.name]} kind={kindOf(item.scheme)} />
+        }))}
         onChange={choose}
       />
-      <AddressFields draft={address} onChange={(next) => setAddress({ ...address, ...next })} domains={domains} checked={checked} />
-      <TargetFields draft={target} onChange={(next) => setTarget({ ...target, ...next })} nodes={nodes} checked={checked} short />
-      <WhoFields draft={access} onChange={(next) => setAccess({ ...access, ...next })} groups={groups} errors={checked ? accessProblems : {}} />
+      <AddressFields draft={address} onChange={(next) => setAddress({ ...address, ...next })} domains={domains} checked={checked} noPath={terminal} />
+      <TargetFields draft={target} onChange={changeTarget} nodes={nodes} checked={checked} short />
+      <WhoFields draft={access} onChange={(next) => setAccess({ ...access, ...next })} groups={groups} errors={checked ? accessProblems : {}} accountOnly={terminal} />
     </Form>
   );
 }

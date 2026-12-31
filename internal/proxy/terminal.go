@@ -22,7 +22,7 @@ const (
 	terminalConnPath = "/_portlyn/terminal/connect"
 )
 
-var terminalFiles = []string{terminalPage, "/terminal", "/favicon.png", "/apple-icon.png", "/logo.svg"}
+var terminalFiles = []string{terminalPage, "/terminal", "/favicon.png", "/apple-icon.png", "/logo.svg", "/third-party-licenses.txt"}
 
 func (m *Manager) SetTerminals(gateway *webterm.Gateway) { m.terminals = gateway }
 

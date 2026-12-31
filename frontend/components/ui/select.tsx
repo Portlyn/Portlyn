@@ -3,7 +3,7 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { Select as BaseSelect } from "@base-ui/react/select";
 import { IconCheck, IconSelector, IconX } from "@tabler/icons-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { Field, type FieldProps } from "@/components/ui/field";
 import type { TagParseResult } from "@/lib/access-rules";
@@ -13,6 +13,7 @@ import styles from "./field.module.css";
 export interface Option {
   value: string;
   label: string;
+  icon?: ReactNode;
 }
 
 /** `bare` leaves out the visible label, for filters in a panel head. */
@@ -38,7 +39,7 @@ export function Select({
   bare?: boolean;
   disabled?: boolean;
 }) {
-  const items = clearLabel ? [{ value: null, label: clearLabel }, ...options] : options;
+  const items: Array<Omit<Option, "value"> & { value: string | null }> = clearLabel ? [{ value: null, label: clearLabel }, ...options] : options;
   const control = (ids?: { id: string; describedBy?: string; invalid?: true }) => (
     <BaseSelect.Root items={items} value={value} onValueChange={(next) => onChange(next)} disabled={disabled}>
       <BaseSelect.Trigger
@@ -59,7 +60,8 @@ export function Select({
           <BaseSelect.Popup className={styles.popup}>
             {items.map((item) => (
               <BaseSelect.Item key={item.value ?? ""} value={item.value} className={styles.option}>
-                <BaseSelect.ItemText>{item.label}</BaseSelect.ItemText>
+                {item.icon}
+                <BaseSelect.ItemText className={styles.optionText}>{item.label}</BaseSelect.ItemText>
                 <BaseSelect.ItemIndicator>
                   <IconCheck />
                 </BaseSelect.ItemIndicator>

@@ -152,7 +152,7 @@ function AdminServices() {
             main={(service) => ({
               title: service.name,
               sub: `${serviceHostname(service)}${service.path === "/" ? "" : service.path}`,
-              icon: <AppIcon hints={[service.name, serviceHostname(service)]} />,
+              icon: <AppIcon kind={service.kind} hints={[service.name, serviceHostname(service)]} />,
               href: `/services/detail?id=${service.id}`
             })}
             columns={columns}

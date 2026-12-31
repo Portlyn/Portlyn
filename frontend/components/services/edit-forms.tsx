@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Form } from "@/components/ui/field";
 import type { Domain, Node, Service } from "@/lib/types";
 import { type AddressDraft, AddressFields, addressProblem } from "./address-fields";
-import { joinTarget, splitTarget, targetProblem } from "./service-state";
+import { isTerminal, joinTarget, splitTarget, targetProblem } from "./service-state";
 import { type TargetDraft, TargetFields } from "./target-fields";
 
 type Save = (payload: Record<string, unknown>) => void;
@@ -34,7 +34,7 @@ export function AddressForm({ id, service, domains, onSubmit }: { id: string; se
   };
   return (
     <Form id={id} onSubmit={submit}>
-      <AddressFields draft={draft} onChange={(next) => setDraft({ ...draft, ...next })} domains={domains} checked={checked} />
+      <AddressFields draft={draft} onChange={(next) => setDraft({ ...draft, ...next })} domains={domains} checked={checked} noPath={isTerminal(service.kind)} />
     </Form>
   );
 }

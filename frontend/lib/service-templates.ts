@@ -1,13 +1,15 @@
 export interface ServiceTemplate {
   name: string;
   port: number;
-  scheme: "http" | "https";
+  scheme: "http" | "https" | "ssh" | "vnc";
   /** Apps that should only be open to admins at first. */
   adminOnly?: boolean;
   public?: boolean;
 }
 
 export const serviceTemplates: ServiceTemplate[] = [
+  { name: "SSH", port: 22, scheme: "ssh", adminOnly: true },
+  { name: "VNC", port: 5900, scheme: "vnc", adminOnly: true },
   { name: "AdGuard Home", port: 3000, scheme: "http", adminOnly: true },
   { name: "Excalidraw", port: 80, scheme: "http" },
   { name: "Gitea", port: 3000, scheme: "http" },

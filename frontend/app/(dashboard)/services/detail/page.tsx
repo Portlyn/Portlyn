@@ -11,10 +11,11 @@ import { ExposurePanel } from "@/components/services/exposure-panel";
 import { RecentRequests } from "@/components/services/recent-requests";
 import { RulesForm } from "@/components/services/rules-form";
 import { RulesPanel } from "@/components/services/rules-panel";
-import { serviceState } from "@/components/services/service-state";
+import { isTerminal, serviceState } from "@/components/services/service-state";
 import { ServiceTitle } from "@/components/services/service-title";
 import { ShareDialog } from "@/components/services/share-dialog";
 import { TargetPanel } from "@/components/services/target-panel";
+import { TerminalPanel } from "@/components/services/terminal-panel";
 import { UptimePanel } from "@/components/services/uptime-panel";
 import { Crumbs } from "@/components/shell/crumbs";
 import { ConfirmDialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
@@ -135,6 +136,7 @@ function ServiceDetail({ id }: { id: number }) {
           onApply={() => void apply()}
           onDelete={() => layer.show("delete")}
         />
+        {isTerminal(item.kind) ? <TerminalPanel service={item} /> : null}
         <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={() => layer.show("access")} />
         <RulesPanel rules={item.access_rules ?? []} onEdit={() => layer.show("rules")} />
         <UptimePanel serviceID={item.id} />

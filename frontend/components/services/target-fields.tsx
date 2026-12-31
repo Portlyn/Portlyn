@@ -3,7 +3,7 @@
 import { FieldRow, Segments, Switch, TextField } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import type { Node } from "@/lib/types";
-import { type TargetParts, targetProblem } from "./service-state";
+import { isTerminal, type TargetParts, targetProblem, usualPorts } from "./service-state";
 
 export interface TargetDraft extends TargetParts {
   nodeID: string | null;
@@ -51,22 +51,30 @@ export function TargetFields({
         />
         <TextField
           label="Port"
-          placeholder={draft.scheme === "https" ? "443" : "80"}
+          placeholder={usualPorts[draft.scheme]}
           inputMode="numeric"
           value={draft.port}
           onChange={(port) => onChange({ port })}
           error={checked && problems.port}
         />
       </FieldRow>
-      <Segments
-        label="Protocol"
-        value={draft.scheme}
-        onChange={(scheme) => onChange({ scheme })}
-        options={[
-          { value: "http", label: "HTTP" },
-          { value: "https", label: "HTTPS" }
-        ]}
-      />
+      {isTerminal(draft.scheme) && !short ? null : (
+        <Segments
+          label="Protocol"
+          value={draft.scheme}
+          onChange={(scheme) => onChange({ scheme })}
+          options={[
+            { value: "http", label: "HTTP" },
+            { value: "https", label: "HTTPS" },
+            ...(short
+              ? [
+                  { value: "ssh" as const, label: "SSH" },
+                  { value: "vnc" as const, label: "VNC" }
+                ]
+              : [])
+          ]}
+        />
+      )}
       {draft.scheme === "https" ? (
         <Switch
           label="Accept any certificate"
@@ -75,7 +83,7 @@ export function TargetFields({
           onChange={(skipVerify) => onChange({ skipVerify })}
         />
       ) : null}
-      {short ? null : (
+      {short || isTerminal(draft.scheme) ? null : (
         <>
           <TextField label="Path on the target" placeholder="/" value={draft.path} onChange={(path) => onChange({ path })} />
           <Switch

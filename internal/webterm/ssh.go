@@ -24,6 +24,7 @@ type request struct {
 	Answers    []string `json:"answers"`
 	Cols       int      `json:"cols"`
 	Rows       int      `json:"rows"`
+	Bytes      int      `json:"bytes"`
 }
 
 type question struct {
@@ -206,7 +207,12 @@ func (s *session) shell(ctx context.Context, client *ssh.Client, login string, s
 	if err != nil {
 		return err
 	}
-	output := writerFunc(func(data []byte) (int, error) { return len(data), s.send(ctx, data) })
+	shown := newFlow()
+	output := writerFunc(func(data []byte) (int, error) {
+		err := s.send(ctx, data)
+		shown.sent(ctx, len(data))
+		return len(data), err
+	})
 	shell.Stdout, shell.Stderr = output, output
 	if err := shell.RequestPty("xterm-256color", size.rows, size.cols, ssh.TerminalModes{ssh.ECHO: 1}); err != nil {
 		return ShellRefused
@@ -218,7 +224,7 @@ func (s *session) shell(ctx context.Context, client *ssh.Client, login string, s
 	if err := shell.Shell(); err != nil {
 		return ShellRefused
 	}
-	go s.pumpInput(ctx, shell, stdin)
+	go s.pumpInput(ctx, shell, stdin, shown)
 	go s.keepalive(ctx, client)
 	err = shell.Wait()
 	var exit *ssh.ExitError
@@ -228,7 +234,7 @@ func (s *session) shell(ctx context.Context, client *ssh.Client, login string, s
 	return ConnectionLost
 }
 
-func (s *session) pumpInput(ctx context.Context, shell *ssh.Session, stdin io.Writer) {
+func (s *session) pumpInput(ctx context.Context, shell *ssh.Session, stdin io.Writer, shown *flow) {
 	for {
 		msg, err := s.next(ctx)
 		if err != nil {
@@ -242,7 +248,13 @@ func (s *session) pumpInput(ctx context.Context, shell *ssh.Session, stdin io.Wr
 			continue
 		}
 		var req request
-		if json.Unmarshal(msg.data, &req) == nil && req.Type == "resize" {
+		if json.Unmarshal(msg.data, &req) != nil {
+			continue
+		}
+		switch req.Type {
+		case "shown":
+			shown.acknowledge(req.Bytes)
+		case "resize":
 			var size terminalSize
 			size.set(req.Cols, req.Rows)
 			_ = shell.WindowChange(size.rows, size.cols)

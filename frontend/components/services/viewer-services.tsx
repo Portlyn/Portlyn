@@ -24,7 +24,7 @@ export function ViewerServices() {
             main={(service) => ({
               title: service.name,
               sub: serviceHostname(service),
-              icon: <AppIcon hints={[service.name, serviceHostname(service)]} />,
+              icon: <AppIcon kind={service.kind} hints={[service.name, serviceHostname(service)]} />,
               href: servicePublicURL(service) || undefined,
               external: true
             })}
