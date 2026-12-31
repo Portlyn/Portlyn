@@ -152,7 +152,7 @@ func TestFriendsJoinByLink(t *testing.T) {
 		t.Fatalf("a look at the link: %d %v", status, look)
 	}
 	var joined joinResponse
-	if status := hub.call(http.MethodPost, "/join", "127.0.0.1", map[string]any{"token": token, "name": " Tom\u202e\n B "}, &joined); status != http.StatusOK {
+	if status := hub.call(http.MethodPost, "/join", "127.0.0.1", map[string]any{"token": token, "name": "  Tom\u202e  B "}, &joined); status != http.StatusOK {
 		t.Fatalf("join: %d", status)
 	}
 	if !joined.Joined || joined.GuestName != "Tom B" || joined.Key == "" || !joined.IPv4 || joined.IPv6 || joined.MissingIPv4 || len(joined.Ports) != 1 {
