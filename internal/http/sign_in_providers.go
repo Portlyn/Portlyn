@@ -112,7 +112,7 @@ func (s *Server) saveSignInProvider(w stdhttp.ResponseWriter, r *stdhttp.Request
 	if !item.Enabled && before.Enabled && !s.maySwitchOff(w, r, item.ID) {
 		return
 	}
-	if !s.discoverProvider(w, r, item, &before) {
+	if !s.discoverProvider(w, r, item, &before) || !s.maySwapProvider(w, r, item, &before) {
 		return
 	}
 	if err := s.auth.SignInProviders().Save(r.Context(), item); err != nil {
@@ -124,6 +124,23 @@ func (s *Server) saveSignInProvider(w stdhttp.ResponseWriter, r *stdhttp.Request
 		"admin_values": item.AdminValues, "client_secret_changed": req.ClientSecret != "",
 	})
 	writeJSON(w, status, s.providerResponse(r, item))
+}
+
+// maySwapProvider keeps the connections of one provider from counting for another
+// one. GitHub numbers its accounts on every server from one.
+func (s *Server) maySwapProvider(w stdhttp.ResponseWriter, r *stdhttp.Request, item, before *domain.SignInProvider) bool {
+	if item.ID == 0 || sameAddress(item.IssuerURL, before.IssuerURL) || (item.Kind == before.Kind && item.Kind != domain.ProviderKindGitHub) {
+		return true
+	}
+	connected, err := s.auth.SignInProviders().HasIdentities(r.Context(), item.ID)
+	if err != nil {
+		s.internalError(w, err)
+		return false
+	}
+	if connected {
+		writeError(w, stdhttp.StatusConflict, "provider_in_use", "people already sign in with this provider, create a new one instead")
+	}
+	return !connected
 }
 
 // discoverProvider only asks the provider when that can change something. A

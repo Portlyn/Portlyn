@@ -154,3 +154,75 @@ func TestAddingAMemberByHandKeepsIt(t *testing.T) {
 		t.Fatalf("got %v, %v", ids, err)
 	}
 }
+
+func TestSecretsFromOldSettingsAreEncrypted(t *testing.T) {
+	ctx := context.Background()
+	db := newMigrationTestDB(t)
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&domain.SignInProvider{Name: "Home", ClientSecret: "secret"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	providers := NewSignInProviderStore(db, []string{"12345678901234567890123456789012"})
+	for _, want := range []int{1, 0} {
+		if updated, err := providers.EncryptSecrets(ctx); err != nil || updated != want {
+			t.Fatalf("%d updated, want %d, %v", updated, want, err)
+		}
+	}
+	var raw domain.SignInProvider
+	if err := db.First(&raw).Error; err != nil || !secureconfig.IsEncryptedValue(raw.ClientSecret) {
+		t.Fatalf("the secret is stored as it is: %v", err)
+	}
+	if item, err := providers.GetByID(ctx, raw.ID); err != nil || item.ClientSecret != "secret" {
+		t.Fatalf("got %+v, %v", item, err)
+	}
+}
+
+func TestAdminsWhoLoseTheRoleTogether(t *testing.T) {
+	db := newMigrationTestDB(t)
+	if err := Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	oneAdminStays(t, db)
+}
+
+func TestPostgresAdminsWhoLoseTheRoleTogether(t *testing.T) {
+	db := newPostgresTestDB(t)
+	dropEverything(t, db)
+	if err := Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	oneAdminStays(t, db)
+}
+
+// Every sign-in was planned while there still were others.
+func oneAdminStays(t *testing.T, db *gorm.DB) {
+	ctx := context.Background()
+	providers, users := NewSignInProviderStore(db, nil), NewUserStore(db)
+	provider := &domain.SignInProvider{Name: "Home", Kind: domain.ProviderKindOther}
+	if err := providers.Save(ctx, provider); err != nil {
+		t.Fatal(err)
+	}
+	admins := make([]*domain.User, 6)
+	for i := range admins {
+		admins[i] = &domain.User{Email: string(rune('a'+i)) + "@example.com", Role: domain.RoleAdmin, Active: true}
+		if err := users.Create(ctx, admins[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	results := make(chan error, len(admins))
+	for _, user := range admins {
+		go func() {
+			results <- providers.Apply(ctx, SignIn{User: user, Columns: map[string]any{"role": domain.RoleViewer}, Identity: domain.UserIdentity{ProviderID: provider.ID, Subject: user.Email}})
+		}()
+	}
+	for range admins {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	if count, err := users.CountActiveAdmins(ctx, nil); err != nil || count != 1 {
+		t.Fatalf("%d admins are left, %v", count, err)
+	}
+}

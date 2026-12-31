@@ -65,6 +65,18 @@ func TestSignInProvidersFromTheDashboard(t *testing.T) {
 	if rec := callAPI(t, server, http.MethodPut, path, providerBody(t, map[string]any{"issuer_url": other.URL, "client_secret": ""}), admin.Token); rec.Code != http.StatusBadRequest {
 		t.Fatalf("the secret went to another address: %d %s", rec.Code, rec.Body)
 	}
+	lena, _ := addUser(t, server, "lena@example.com", domain.RoleViewer)
+	if err := server.auth.SignInProviders().Connect(ctx, &domain.UserIdentity{UserID: lena.ID, ProviderID: created.ID, Subject: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := callAPI(t, server, http.MethodPut, path, providerBody(t, map[string]any{"kind": "github", "issuer_url": other.URL}), admin.Token); rec.Code != http.StatusConflict {
+		t.Fatalf("connections moved to another provider: %d %s", rec.Code, rec.Body)
+	}
+	for _, kind := range []string{"pocketid", "other"} {
+		if rec := callAPI(t, server, http.MethodPut, path, providerBody(t, map[string]any{"kind": kind, "issuer_url": provider.URL}), admin.Token); rec.Code != http.StatusOK {
+			t.Fatalf("another preset for the same address: %d %s", rec.Code, rec.Body)
+		}
+	}
 	provider.Close()
 	if rec := callAPI(t, server, http.MethodPut, path, providerBody(t, map[string]any{"issuer_url": provider.URL, "client_secret": "", "newcomers": "nobody"}), admin.Token); rec.Code != http.StatusOK {
 		t.Fatalf("other rules while the provider is down: %d %s", rec.Code, rec.Body)

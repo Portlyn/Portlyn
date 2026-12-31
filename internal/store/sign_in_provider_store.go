@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"portlyn/internal/domain"
 	"portlyn/internal/secureconfig"
@@ -92,6 +93,35 @@ func (s *SignInProviderStore) decrypt(item *domain.SignInProvider) error {
 	}
 	item.ClientSecret = plain
 	return nil
+}
+
+// EncryptSecrets also covers the secret that an upgrade took from old settings.
+func (s *SignInProviderStore) EncryptSecrets(ctx context.Context) (int, error) {
+	var items []domain.SignInProvider
+	if err := s.db.WithContext(ctx).Select("id", "client_secret").Find(&items).Error; err != nil || len(s.secrets) == 0 {
+		return 0, err
+	}
+	updated := 0
+	for _, item := range items {
+		if item.ClientSecret == "" || secureconfig.IsEncryptedValue(item.ClientSecret) {
+			continue
+		}
+		encrypted, err := secureconfig.EncryptStringV2(s.secrets[0], item.ClientSecret)
+		if err != nil {
+			return updated, err
+		}
+		if err := s.UpdateColumns(ctx, item.ID, map[string]any{"client_secret": encrypted}); err != nil {
+			return updated, err
+		}
+		updated++
+	}
+	return updated, nil
+}
+
+func (s *SignInProviderStore) HasIdentities(ctx context.Context, id uint) (bool, error) {
+	var count int64
+	err := s.db.WithContext(ctx).Model(&domain.UserIdentity{}).Where("provider_id = ?", id).Count(&count).Error
+	return count > 0, err
 }
 
 // Delete takes back what the provider gave, but keeps the accounts.
@@ -209,6 +239,9 @@ type SignIn struct {
 
 func (s *SignInProviderStore) Apply(ctx context.Context, change SignIn) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := keepLastAdmin(tx, change); err != nil {
+			return err
+		}
 		if change.User.ID == 0 {
 			if err := tx.Create(change.User).Error; err != nil {
 				return err
@@ -227,6 +260,25 @@ func (s *SignInProviderStore) Apply(ctx context.Context, change SignIn) error {
 		}
 		return syncProviderGroups(tx, identity.ProviderID, identity.UserID, change.Groups)
 	})
+}
+
+// keepLastAdmin asks again with the admins locked, two of them can lose the role
+// at the same moment.
+func keepLastAdmin(tx *gorm.DB, change SignIn) error {
+	role, changes := change.Columns["role"]
+	if change.User.ID == 0 || !changes || role == domain.RoleAdmin {
+		return nil
+	}
+	var admins []uint
+	if err := tx.Model(&domain.User{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("role = ? AND active = ?", domain.RoleAdmin, true).Order("id").Pluck("id", &admins).Error; err != nil {
+		return err
+	}
+	if len(admins) == 1 && admins[0] == change.User.ID {
+		change.User.Role = domain.RoleAdmin
+		delete(change.Columns, "role")
+	}
+	return nil
 }
 
 // syncProviderGroups never touches memberships that an admin gave.

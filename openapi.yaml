@@ -71,7 +71,7 @@ components:
         client_secret_configured: { type: boolean, readOnly: true }
         redirect_url: { type: string, format: uri, readOnly: true, description: Address to enter at the provider }
         allow_private_address: { type: boolean }
-        newcomers: { type: string, enum: [nobody, domains, everybody], description: Who gets an account at the first sign-in }
+        newcomers: { type: string, enum: [nobody, domains, everybody], description: "Who gets an account at the first sign-in. With domains, accounts that the provider made have to stay within email_domains" }
         email_domains: { type: array, items: { type: string } }
         approve_newcomers: { type: boolean }
         link_by_email: { type: boolean, description: Connect to an existing account when the provider confirms its address }
@@ -1241,7 +1241,7 @@ paths:
       responses:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/SignInProvider" } } } }
         "400": { description: Validation error }
-        "409": { description: The name is taken, or nobody could sign in any more }
+        "409": { description: "The name is taken, nobody could sign in any more, or people already use the provider at the old address" }
         "502": { description: The discovery document could not be read }
     delete:
       summary: Delete a sign-in provider
