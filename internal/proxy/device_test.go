@@ -133,6 +133,12 @@ func TestDeviceDoesNotReplaceTheSecondFactor(t *testing.T) {
 	if rec := g.serveInTunnel(devices, visit{host: "wiki.other.test"}); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("got %d", rec.Code)
 	}
+	if err := g.db.Migrator().DropTable(&domain.AppSettings{}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := g.serveInTunnel(devices, visit{host: "wiki.other.test"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("got %d although nobody knows whether a second factor is needed", rec.Code)
+	}
 }
 
 func TestServiceOnlyForDevices(t *testing.T) {
