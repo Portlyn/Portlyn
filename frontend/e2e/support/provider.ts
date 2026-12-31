@@ -7,7 +7,7 @@ import path from "node:path";
 export type Person = { sub: string; email: string; name: string; groups?: string[] };
 
 /** Where scripts/e2e-hub.sh runs the hub. */
-const hubFolder = path.resolve(process.env.PORTLYN_E2E_DIR || path.join(__dirname, "../../../.tmp/e2e"));
+export const hubFolder = path.resolve(process.env.PORTLYN_E2E_DIR || path.join(__dirname, "../../../.tmp/e2e"));
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 

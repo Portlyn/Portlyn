@@ -5,7 +5,9 @@ export function complaints(page: Page) {
   const found: string[] = [];
   page.on("pageerror", (error) => found.push(`${page.url()}: ${error.message}`));
   page.on("console", (message) => {
-    if (message.type() === "error" || message.type() === "warning") found.push(`${page.url()}: ${message.text()} ${message.location().url}`);
+    // Chromium remarks on files that a page loads early and uses late.
+    const slow = message.text().includes("was preloaded using link preload");
+    if (!slow && (message.type() === "error" || message.type() === "warning")) found.push(`${page.url()}: ${message.text()} ${message.location().url}`);
   });
   return found;
 }

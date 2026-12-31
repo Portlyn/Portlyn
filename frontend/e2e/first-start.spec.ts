@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 
+import { sections } from "../lib/navigation";
 import { ADMIN_PASSWORD, mainNavigation, skipSetup } from "./helpers";
 import { Api, expect, liveOnly, liveReason, test } from "./support/lab";
 import { startFreshHub } from "./support/fresh-hub";
+import { complaints, loading } from "./support/looks";
 
 const OWNER = "owner@example.test";
 const PASSPHRASE = "correct horse battery";
@@ -10,7 +12,7 @@ const PASSPHRASE = "correct horse battery";
 test.describe("a new hub", () => {
   test.skip(liveOnly, liveReason);
 
-  test("is set up with the link from its log", async ({ page, baseURL }) => {
+  test("is set up with the link from its log, and its empty pages open", async ({ page, baseURL }) => {
     const hub = await startFreshHub(baseURL!);
     try {
       await page.goto(hub.url);
@@ -27,6 +29,15 @@ test.describe("a new hub", () => {
       await expect(page).toHaveURL(new RegExp(`^${hub.url}/overview/?$`));
       await skipSetup(page);
       await expect(mainNavigation(page)).toBeVisible();
+
+      const found = complaints(page);
+      const settled = loading(page);
+      for (const { href } of sections.flatMap((section) => section.pages)) {
+        await page.goto(hub.url + href);
+        await settled();
+        await expect(page.getByRole("main")).toBeVisible();
+      }
+      expect(found).toEqual([]);
 
       await page.context().clearCookies();
       await page.goto(hub.setupLink);

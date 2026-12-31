@@ -5,8 +5,8 @@ import path from "node:path";
 
 const binary = path.resolve(process.env.PORTLYN_E2E_BINARY || path.join(__dirname, "../../../portlyn"));
 
-/** A second hub that nobody has set up, next to the one of the suite. */
-export async function startFreshHub(baseURL: string) {
+/** A second hub that nobody has set up, next to the one of the suite. With a certificate it also speaks HTTPS. */
+export async function startFreshHub(baseURL: string, certificate?: { cert: string; key: string }) {
   const port = Number(new URL(baseURL).port) + 5;
   const folder = mkdtempSync(path.join(tmpdir(), "portlyn-e2e-hub-"));
   let log = "";
@@ -18,7 +18,9 @@ export async function startFreshHub(baseURL: string) {
       HOME,
       HTTP_ADDR: `127.0.0.1:${port + 1}`,
       PROXY_HTTP_ADDR: `:${port}`,
-      PROXY_HTTPS_ADDR: "",
+      ...(certificate
+        ? { PROXY_HTTPS_ADDR: `:${port + 2}`, TLS_CERT_FILE: certificate.cert, TLS_KEY_FILE: certificate.key }
+        : { PROXY_HTTPS_ADDR: "" }),
       DATABASE_PATH: path.join(folder, "portlyn.db"),
       CERTIFICATE_STORAGE_DIR: path.join(folder, "certificates"),
       ACME_ENABLED: "false",
@@ -42,9 +44,10 @@ export async function startFreshHub(baseURL: string) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   const setupLink = new URL(link.replace(/["\\].*$/, ""));
+  const url = certificate ? `https://localhost:${port + 2}` : `http://localhost:${port}`;
   return {
-    url: `http://localhost:${port}`,
-    /** The link of the log, on the address of the test. */
+    url,
+    /** The link of the log, on the address of the test. The setup never has a certificate yet. */
     setupLink: `http://localhost:${port}${setupLink.pathname}${setupLink.search}${setupLink.hash}`,
     log: () => log,
     close: async () => {

@@ -24,7 +24,7 @@ export class Api {
   ) {}
 
   static async signIn(baseURL: string, email = ADMIN_EMAIL, password = ADMIN_PASSWORD) {
-    const api = new Api(await request.newContext({ baseURL }), baseURL);
+    const api = new Api(await request.newContext({ baseURL, ignoreHTTPSErrors: true }), baseURL);
     await api.request.get("/api/v1/auth/config");
     await api.post("/auth/login", { email, password });
     return api;
