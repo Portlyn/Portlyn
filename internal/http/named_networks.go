@@ -233,14 +233,21 @@ func serviceAddressLists(item domain.Service) []domain.JSONStringSlice {
 	return append(ruleSourceLists(item.AccessRules), item.IPAllowlist, item.IPBlocklist)
 }
 
-// recordNodeAddress is for requests that have proven to come from the node.
-func (s *Server) recordNodeAddress(r *stdhttp.Request, nodeID uint) {
+// knownClient returns no address when a proxy that is not trusted names somebody
+// else. Strangers may share the address of that proxy.
+func (s *Server) knownClient(r *stdhttp.Request) (netip.Addr, bool) {
 	forwarded := r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-Ip") != ""
 	if r.Header.Get(clientcert.UnknownClientHeader) != "" || forwarded && !s.requestFromTrustedProxy(r) {
-		return
+		return netip.Addr{}, false
 	}
 	addr, err := netip.ParseAddr(s.clientIPForRequest(r))
-	if err != nil {
+	return addr, err == nil
+}
+
+// recordNodeAddress is for requests that have proven to come from the node.
+func (s *Server) recordNodeAddress(r *stdhttp.Request, nodeID uint) {
+	addr, known := s.knownClient(r)
+	if !known {
 		return
 	}
 	shared := r.URL.Query().Get("shared_address") == "1"

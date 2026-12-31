@@ -22,7 +22,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
 }
 
 /** Browsers only offer the clipboard on HTTPS, a dashboard in the local network may not have it. */
-async function copyText(value: string) {
+export async function copyText(value: string) {
   if (navigator.clipboard) {
     await navigator.clipboard.writeText(value);
     return;
@@ -37,7 +37,7 @@ async function copyText(value: string) {
   area.remove();
 }
 
-function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
+export function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;

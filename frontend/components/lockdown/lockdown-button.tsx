@@ -44,7 +44,7 @@ export function LockdownButton() {
             ]}
           />
         ) : null}
-        <p>Shared links, keys, PINs and codes by email stop working until you end it. A device certificate no longer replaces the sign-in.</p>
+        <p>Shared links, join links, keys, PINs and codes by email stop working until you end it. A device certificate no longer replaces the sign-in.</p>
       </ConfirmDialog>
     </>
   );

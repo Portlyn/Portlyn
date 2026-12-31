@@ -54,6 +54,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
     normalizedPath === "/login" ||
     normalizedPath === "/oidc/callback" ||
     normalizedPath === "/route-login" ||
+    normalizedPath === "/join" ||
     normalizedPath === "/route-forbidden";
 
   const clearSession = useCallback(() => {

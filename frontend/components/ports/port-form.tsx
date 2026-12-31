@@ -5,11 +5,22 @@ import { useState } from "react";
 import { AccessLimits } from "@/components/access/access-limits";
 import { type OwnRefusal, ownRefusal } from "@/components/access/own-access";
 import { LastRefusal } from "@/components/ports/last-refusal";
+import { MissingLines } from "@/components/ports/missing-lines";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { FieldRow, Form, Segments, Switch, TextField } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
+import { type Game, sidePorts } from "@/lib/games";
 import { type Limits, limitsOf } from "@/lib/limits";
-import { draftFrom, MAX_PORTS, parsePortRange, payloadFrom, type PortForwardDraft, portPresets, protocolLabel } from "@/lib/port-forwards";
+import {
+  draftFrom,
+  formatPortRange,
+  MAX_PORTS,
+  MINECRAFT,
+  parsePortRange,
+  payloadsFrom,
+  type PortForwardDraft,
+  protocolLabel
+} from "@/lib/port-forwards";
 import type { Node, PortForward, PortForwardPayload, PortProtocol } from "@/lib/types";
 
 const protocols: PortProtocol[] = ["tcp", "udp", "tcp+udp"];
@@ -19,23 +30,26 @@ export function PortForm({
   item,
   preset,
   nodes,
+  games,
   onSubmit
 }: {
   id: string;
   item: PortForward | null;
   preset?: Partial<PortForwardDraft>;
   nodes: Node[];
-  onSubmit: (payload: PortForwardPayload) => void;
+  games: Game[];
+  onSubmit: (payloads: PortForwardPayload[]) => void;
 }) {
   const [draft, setDraft] = useState<PortForwardDraft>(() => ({ ...draftFrom(item), ...preset }));
-  const [template, setTemplate] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
-  const [warning, setWarning] = useState<(OwnRefusal & { payload: PortForwardPayload }) | null>(null);
+  const [warning, setWarning] = useState<(OwnRefusal & { payloads: PortForwardPayload[] }) | null>(null);
   const update = (next: Partial<PortForwardDraft>) => setDraft((current) => ({ ...current, ...next }));
 
   const changeLimits = (next: Partial<Limits>) => setDraft((current) => ({ ...current, limits: { ...current.limits, ...next } }));
 
   const range = parsePortRange(draft.ports);
+  const game = games.find((entry) => entry.id === draft.game);
+  const others = game && !item ? sidePorts(game) : [];
   const errors = {
     name: draft.name.trim().length < 2 ? "At least 2 characters" : null,
     ports: range ? null : `A port or a range of up to ${MAX_PORTS} ports`,
@@ -44,37 +58,39 @@ export function PortForm({
   };
 
   const submit = async () => {
-    const payload = payloadFrom(draft, item !== null);
-    if (!payload || Object.values(errors).some(Boolean)) {
+    const payloads = payloadsFrom(draft, games, item !== null);
+    if (!payloads || Object.values(errors).some(Boolean)) {
       setChecked(true);
       return;
     }
     const refused = await ownRefusal(limitsOf(item), draft.limits);
     if (refused) {
-      setWarning({ ...refused, payload });
+      setWarning({ ...refused, payloads });
     } else {
-      onSubmit(payload);
+      onSubmit(payloads);
     }
   };
 
   return (
     <>
       <Form id={id} onSubmit={() => void submit()}>
-        {item ? null : (
-          <Select
-            label="Template"
-            value={template}
-            clearLabel="None"
-            options={portPresets.map((entry) => ({ value: entry.label, label: entry.label }))}
-            onChange={(label) => {
-              const chosen = portPresets.find((entry) => entry.label === label);
-              setTemplate(label);
-              if (chosen) {
-                update({ name: draft.name.trim() || chosen.label, protocol: chosen.protocol, ports: chosen.ports, targetPort: "" });
-              }
-            }}
-          />
-        )}
+        <MissingLines lines={item?.status.unpublished} />
+        <Select
+          label="Game"
+          value={draft.game}
+          clearLabel="None"
+          options={games.map((entry) => ({ value: entry.id, label: entry.name }))}
+          onChange={(id) => {
+            const chosen = games.find((entry) => entry.id === id);
+            if (!chosen || item) {
+              update({ game: id });
+              return;
+            }
+            const { protocol, first, count } = chosen.ports[0];
+            const named = draft.name.trim() && draft.name !== game?.name;
+            update({ game: id, name: named ? draft.name : chosen.name, protocol, ports: formatPortRange(first, count), targetPort: "" });
+          }}
+        />
         <TextField label="Name" value={draft.name} onChange={(name) => update({ name })} error={checked && errors.name} />
         <Segments
           label="Protocol"
@@ -85,10 +101,24 @@ export function PortForm({
         <TextField
           label="Public port"
           placeholder="25565 or 2456-2457"
+          hint={
+            others.length > 0
+              ? `Also opens ${others.map((ports) => `${formatPortRange(ports.first, ports.count)} ${protocolLabel(ports.protocol)}`).join(", ")}`
+              : undefined
+          }
           value={draft.ports}
           onChange={(ports) => update({ ports })}
           error={checked && errors.ports}
         />
+        {draft.game === MINECRAFT ? (
+          <TextField
+            label="Host name"
+            placeholder="mc.example.com"
+            hint="Only to share the port with other Minecraft servers"
+            value={draft.hostname}
+            onChange={(hostname) => update({ hostname })}
+          />
+        ) : null}
         <Select
           label="Runs on"
           value={draft.nodeID}
@@ -113,13 +143,25 @@ export function PortForm({
           />
         </FieldRow>
         <LastRefusal refusal={item?.status.last_denied} limits={draft.limits} onChange={changeLimits} />
+        {item?.join_required ? (
+          <Switch
+            label="Only friends who joined by link"
+            checked={draft.joinRequired ?? false}
+            onChange={(joinRequired) => update({ joinRequired })}
+          />
+        ) : null}
         <AccessLimits limits={draft.limits} onChange={changeLimits} />
         {draft.protocol === "udp" ? null : (
-          <Switch
-            label="Send PROXY protocol v2"
-            hint="TCP only, the target has to expect it"
-            checked={draft.proxyProtocol}
-            onChange={(proxyProtocol) => update({ proxyProtocol })}
+          <Select
+            label="PROXY protocol"
+            hint="Tells the server the real address, the server has to expect it"
+            value={draft.proxyProtocol}
+            clearLabel="Off"
+            options={[
+              { value: "1", label: "Version 1" },
+              { value: "2", label: "Version 2" }
+            ]}
+            onChange={(version) => update({ proxyProtocol: version as PortForwardDraft["proxyProtocol"] })}
           />
         )}
         <Switch label="Stays open during a lockdown" checked={draft.staysOpen} onChange={(staysOpen) => update({ staysOpen })} />
@@ -128,7 +170,7 @@ export function PortForm({
         open={warning !== null}
         onClose={() => setWarning(null)}
         onConfirm={() => {
-          if (warning) onSubmit(warning.payload);
+          if (warning) onSubmit(warning.payloads);
           setWarning(null);
         }}
         title={warning?.title}

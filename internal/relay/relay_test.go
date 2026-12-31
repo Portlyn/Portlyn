@@ -335,3 +335,15 @@ func TestProxyV2Header(t *testing.T) {
 		t.Fatalf("ipv6 header %x", got)
 	}
 }
+
+func TestProxyV1Header(t *testing.T) {
+	for _, tc := range []struct{ src, dst, want string }{
+		{"203.0.113.7:51000", "[::ffff:192.0.2.1]:25565", "PROXY TCP4 203.0.113.7 192.0.2.1 51000 25565\r\n"},
+		{"[2001:db8::1]:1", "[2001:db8::2]:2", "PROXY TCP6 2001:db8::1 2001:db8::2 1 2\r\n"},
+		{"[2001:db8::1]:1", "192.0.2.1:2", "PROXY TCP6 2001:db8::1 ::ffff:192.0.2.1 1 2\r\n"},
+	} {
+		if got := ProxyHeader(1, netip.MustParseAddrPort(tc.src), netip.MustParseAddrPort(tc.dst)); string(got) != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}

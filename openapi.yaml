@@ -620,10 +620,17 @@ components:
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
         stays_open: { type: boolean, description: Keep it open during a lockdown }
+        proxy_protocol_version: { type: integer, enum: [1, 2] }
+        game: { type: string, description: Id of a known game or empty }
+        hostname: { type: string, description: Name that Minecraft Java clients use for this server on a shared port }
+        join_required: { type: boolean, description: Only guests of a join link and the allowlist get in }
+        address: { type: string, description: What players type into the game. Missing for ports they never see }
+        game_status: { $ref: "#/components/schemas/GameStatus" }
         enabled: { type: boolean }
         status:
           type: object
           properties:
+            unpublished: { type: array, items: { type: string }, description: Lines that are missing under ports in the Compose file of the hub }
             state: { type: string, enum: [listening, pending, error, disabled, lockdown], description: Pending until the node has picked up the change }
             error: { type: string }
             active: { type: integer }
@@ -652,7 +659,11 @@ components:
         target_host: { type: string, description: Hostname or IP as seen from the node, or from the hub without a node }
         target_port: { type: integer, minimum: 1, maximum: 65535, description: First target port, defaults to listen_port }
         node_id: { type: integer }
-        proxy_protocol: { type: boolean, description: Send a PROXY protocol v2 header so a TCP target sees the client address }
+        proxy_protocol: { type: boolean, description: Send a PROXY protocol header so a TCP target sees the client address }
+        proxy_protocol_version: { type: integer, enum: [1, 2], default: 2 }
+        game: { type: string, description: Id from /port-forwards/games or empty }
+        hostname: { type: string, maxLength: 253, description: "Minecraft Java only. Several servers share a port when each has a name of its own" }
+        join_required: { type: boolean, description: "Only guests of a join link and the allowlist get in. Set by creating a link" }
         ip_allowlist: { type: array, items: { type: string } }
         ip_blocklist: { type: array, items: { type: string } }
         allowed_countries: { type: array, items: { type: string } }
@@ -660,6 +671,81 @@ components:
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
         stays_open: { type: boolean, description: Keep it open during a lockdown }
         enabled: { type: boolean, default: true }
+    GameStatus:
+      type: object
+      description: Last answer of the game server. Missing when the game cannot be asked
+      properties:
+        online: { type: boolean }
+        players: { type: integer }
+        max_players: { type: integer, description: 0 when the game does not tell }
+        version: { type: string }
+    Game:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        ports:
+          type: array
+          description: Usual ports, the one players type comes first
+          items:
+            type: object
+            properties:
+              protocol: { type: string, enum: [tcp, udp, tcp+udp] }
+              first: { type: integer }
+              count: { type: integer }
+        query: { type: string, enum: [minecraft, bedrock, a2s] }
+        query_ports: { type: array, items: { type: integer } }
+        port_optional: { type: boolean, description: Players may leave the usual port out }
+    JoinLink:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        url: { type: string, description: Missing when the data key it was stored with is gone. The link itself keeps working }
+        active: { type: boolean }
+        expires_at: { type: string, format: date-time, nullable: true }
+        port_forward_ids: { type: array, items: { type: integer } }
+        guests:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              addresses: { type: array, items: { type: string }, description: "An IPv4 address, an IPv6 /64 or both" }
+              allowed: { type: boolean }
+              joined_at: { type: string, format: date-time }
+              seen_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    JoinView:
+      type: object
+      properties:
+        name: { type: string }
+        expires_at: { type: string, format: date-time, nullable: true }
+        joined: { type: boolean }
+        key: { type: string, description: Sent once to a new guest. With it the same guest can update the address later }
+        guest_name: { type: string }
+        ports:
+          type: array
+          description: Only for guests
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              game: { type: string }
+              address: { type: string }
+              paused: { type: boolean }
+              refused: { type: boolean, description: Other limits of the port keep this address out }
+              status: { $ref: "#/components/schemas/GameStatus" }
+        ipv4: { type: boolean, description: An IPv4 address of the guest is allowed }
+        ipv6: { type: boolean }
+        missing_ipv4: { type: boolean, description: The game is reachable by IPv4 and the IPv4 address of the guest is not known }
+        probe:
+          type: object
+          description: TURN server for WebRTC under an address of the other IP version. Using it with the ticket as user name allows that address too
+          properties:
+            url: { type: string }
+            ticket: { type: string }
     Session:
       type: object
       properties:
@@ -2531,6 +2617,115 @@ paths:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/PortForward" } } } }
         "400": { description: Invalid request }
         "409": { description: Port is already used by another forward }
+
+  /port-forwards/games:
+    get:
+      summary: List known games with their usual ports
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Game" } } } }
+
+  /join-links:
+    get:
+      summary: List links that let friends allow their own address
+      responses:
+        "200":
+          description: List
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/JoinLink" } } } }
+    post:
+      summary: Create a join link and close its ports to everybody else
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, port_forward_ids]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 255 }
+                port_forward_ids: { type: array, minItems: 1, maxItems: 20, items: { type: integer } }
+                expires_at: { type: string, format: date-time, nullable: true, description: Without it the link has no end }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/JoinLink" } } } }
+        "400": { description: Invalid request }
+
+  /join-links/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    patch:
+      summary: Change a join link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 2, maxLength: 255 }
+                port_forward_ids: { type: array, minItems: 1, maxItems: 20, items: { type: integer } }
+                expires_at: { type: string, format: date-time }
+                clear_expires_at: { type: boolean }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/JoinLink" } } } }
+        "400": { description: Invalid request }
+        "404": { description: Not found }
+    delete:
+      summary: End a join link and remove everybody who joined
+      responses:
+        "204": { description: Deleted }
+        "404": { description: Not found }
+
+  /join-links/{id}/guests/{guestId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+      - in: path
+        name: guestId
+        required: true
+        schema: { type: integer }
+    patch:
+      summary: Remove a guest or let them in again
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [allowed]
+              properties:
+                allowed: { type: boolean }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/JoinLink" } } } }
+        "404": { description: Not found }
+
+  /join:
+    post:
+      summary: Join by a link, or look at one
+      description: Allows the address of the request on the ports of the link. Needs a name the first time and the key from the first answer afterwards.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, maxLength: 128 }
+                name: { type: string, maxLength: 200 }
+                key: { type: string, maxLength: 128 }
+      responses:
+        "200": { description: State of the link for this visitor, content: { application/json: { schema: { $ref: "#/components/schemas/JoinView" } } } }
+        "403": { description: The owner removed this guest }
+        "404": { description: The link does not exist or has ended }
+        "409": { description: Too many people joined }
+        "429": { description: Too many requests }
 
   /port-forwards/{id}:
     parameters:

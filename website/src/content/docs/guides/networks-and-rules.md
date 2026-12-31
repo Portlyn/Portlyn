@@ -42,7 +42,7 @@ A service group holds who gets in and the rules. Services that take their access
 - Public services ask to sign in.
 - Shared links, [keys](/guides/apps-and-keys/), PINs, codes by email and rules that let visitors in without an account stop working. New links cannot be made, but links, keys and visits can still be ended.
 - A [device certificate](/guides/device-certificates/) no longer replaces the sign-in. Where it is needed, it is needed next to the sign-in.
-- Raw ports close and open connections end.
+- Raw ports close and open connections end. A join link of a [game server](/guides/game-servers/) only works when one of its ports stays open.
 
 Services and ports with **Stays open during a lockdown** are left alone. Every hub follows within a few seconds. The dashboard shows a banner until the lockdown ends, and the audit log has both changes.
 

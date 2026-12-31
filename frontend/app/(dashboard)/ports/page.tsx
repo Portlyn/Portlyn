@@ -1,91 +1,65 @@
 "use client";
 
-import { IconPencil, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
+import { IconCopy, IconPencil, IconPlayerPause, IconPlayerPlay, IconTrash, IconUserPlus } from "@tabler/icons-react";
 
+import { JoinLinks } from "@/components/ports/join-links";
+import { portColumns } from "@/components/ports/port-columns";
 import { PortForm } from "@/components/ports/port-form";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
 import { LoadingRows } from "@/components/ui/empty";
 import { RowMenu } from "@/components/ui/menu";
-import { LoadError } from "@/components/ui/notice";
+import { copyText, LoadError } from "@/components/ui/notice";
 import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
-import { Status, type Tone } from "@/components/ui/status";
-import { type Column, DataTable } from "@/components/ui/table";
+import { DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
-import { formatBytes, formatPortRange, protocolLabel } from "@/lib/port-forwards";
-import type { Node, PortForward, PortForwardPayload, PortForwardStatus } from "@/lib/types";
+import type { Game } from "@/lib/games";
+import type { JoinLink } from "@/lib/join";
+import { formatPortRange, protocolLabel } from "@/lib/port-forwards";
+import type { Node, PortForward, PortForwardPayload } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useLayer } from "@/lib/use-layer";
 import { useResource } from "@/lib/use-resource";
 
 const FORM = "port-form";
 
-const states: Record<PortForwardStatus["state"], { tone: Tone; label: string }> = {
-  listening: { tone: "ok", label: "Open" },
-  pending: { tone: "wait", label: "Waiting for node" },
-  error: { tone: "bad", label: "Error" },
-  disabled: { tone: "off", label: "Paused" },
-  lockdown: { tone: "warn", label: "Lockdown" }
-};
-
-const columns: Column<PortForward>[] = [
-  {
-    key: "target",
-    label: "Target",
-    width: "minmax(0, 1.4fr)",
-    show: "desktop",
-    render: (item) => (
-      <>
-        {item.node_id ? item.node_name || `Node ${item.node_id}` : "This server"}
-        <span className="muted">
-          , {item.target_host}:{formatPortRange(item.target_port, item.port_count)}
-        </span>
-      </>
-    )
-  },
-  {
-    key: "traffic",
-    label: "Connections",
-    width: "150px",
-    show: "tablet",
-    render: (item) => (
-      <>
-        {item.status.active} open<span className="muted">, {formatBytes(item.status.rx_bytes + item.status.tx_bytes)}</span>
-      </>
-    )
-  },
-  {
-    key: "status",
-    label: "Status",
-    width: "minmax(150px, 1fr)",
-    render: (item) => (
-      <Status tone={states[item.status.state].tone} title={item.status.error}>
-        {item.status.error || states[item.status.state].label}
-        {item.status.denied > 0 ? `, ${item.status.denied} refused` : ""}
-      </Status>
-    )
-  }
-];
-
 export default function PortsPage() {
   const { data, error, reload } = useResource(
-    () => Promise.all([apiFetch<PortForward[]>("/api/v1/port-forwards"), apiFetch<Node[]>("/api/v1/nodes")]),
+    () =>
+      Promise.all([
+        apiFetch<PortForward[]>("/api/v1/port-forwards"),
+        apiFetch<Node[]>("/api/v1/nodes"),
+        apiFetch<JoinLink[]>("/api/v1/join-links"),
+        apiFetch<Game[]>("/api/v1/port-forwards/games")
+      ]),
     "Ports could not be loaded.",
     10_000
   );
   const form = useLayer<PortForward>();
   const removal = useLayer<PortForward>();
+  const invite = useLayer<PortForward>();
   const { busy, run } = useAction();
-  const [items, nodes] = data ?? [null, []];
+  const [items, nodes, links, games] = data ?? [null, [], [], []];
 
-  const save = async (payload: PortForwardPayload) => {
+  const create = async (payloads: PortForwardPayload[]) => {
+    const created: PortForward[] = [];
+    try {
+      for (const payload of payloads) {
+        created.push(await apiFetch<PortForward>("/api/v1/port-forwards", { method: "POST", body: JSON.stringify(payload) }));
+      }
+    } catch (error) {
+      await Promise.allSettled(created.map((item) => apiFetch(`/api/v1/port-forwards/${item.id}`, { method: "DELETE" })));
+      throw error;
+    }
+  };
+
+  const save = async (payloads: PortForwardPayload[]) => {
     const saved = await run(
       () =>
-        apiFetch(form.item ? `/api/v1/port-forwards/${form.item.id}` : "/api/v1/port-forwards", {
-          method: form.item ? "PATCH" : "POST",
-          body: JSON.stringify(payload)
-        }),
+        form.item
+          ? apiFetch(`/api/v1/port-forwards/${form.item.id}`, { method: "PATCH", body: JSON.stringify(payloads[0]) })
+          : create(payloads),
       "The port could not be saved."
     );
     if (saved) {
@@ -125,14 +99,18 @@ export default function PortsPage() {
             main={(item) => ({
               title: item.name,
               sub: `${formatPortRange(item.listen_port, item.port_count)} ${protocolLabel(item.protocol)}`,
-              icon: <AppIcon hints={[item.name]} />,
+              icon: <AppIcon hints={[item.game, item.name]} />,
               onClick: () => form.show(item)
             })}
-            columns={columns}
+            columns={portColumns(links)}
             actions={(item) => (
               <RowMenu
                 label={`Actions for ${item.name}`}
                 entries={[
+                  ...(item.address
+                    ? [{ label: "Copy address", icon: <IconCopy />, onSelect: () => void copyText(item.address ?? "") }]
+                    : []),
+                  { label: "Invite friends", icon: <IconUserPlus />, onSelect: () => invite.show(item) },
                   { label: "Edit", icon: <IconPencil />, onSelect: () => form.show(item) },
                   {
                     label: item.enabled ? "Pause" : "Resume",
@@ -150,6 +128,7 @@ export default function PortsPage() {
           <LoadingRows />
         )}
       </Panel>
+      {items && (items.length > 0 || links.length > 0) ? <JoinLinks links={links} ports={items} form={invite} reload={reload} /> : null}
 
       <Drawer
         open={form.open}
@@ -157,7 +136,7 @@ export default function PortsPage() {
         title={form.item ? form.item.name : "New port"}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={form.close} submitLabel={form.item ? "Save" : "Create"} />}
       >
-        <PortForm key={form.item?.id ?? "new"} id={FORM} item={form.item} nodes={nodes} onSubmit={(payload) => void save(payload)} />
+        <PortForm key={form.item?.id ?? "new"} id={FORM} item={form.item} nodes={nodes} games={games} onSubmit={(payloads) => void save(payloads)} />
       </Drawer>
 
       <ConfirmDialog

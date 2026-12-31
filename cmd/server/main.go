@@ -544,6 +544,8 @@ func main() {
 			items, err := store.NewPortForwardStore(db).List(ctx)
 			return lock.OpenPorts(items), err
 		},
+		Grants:     store.NewJoinStore(db).Grants,
+		Gateway:    portforward.ContainerGateway(),
 		DialTunnel: tunnelServer.DialContext,
 		DialLocal:  portforward.LocalDialer(!cfg.AllowPrivateUpstreams, apihttp.OwnTCPPorts(cfg)),
 		Limits:     visitorLimits,

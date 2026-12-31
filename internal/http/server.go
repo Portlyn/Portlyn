@@ -88,6 +88,8 @@ type Server struct {
 	portForwards     *store.PortForwardStore
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
+	joins            *store.JoinStore
+	playNames        nameCache
 	monitoring       *store.MonitorStore
 	routes           sync.Mutex
 	openDNSProvider  func(name string, config map[string]string) (dnsClient, error)
@@ -176,6 +178,7 @@ func NewServer(
 		portForwards:     store.NewPortForwardStore(db),
 		appShortcuts:     store.NewAppShortcutStore(db),
 		namedNetworks:    store.NewNamedNetworkStore(db),
+		joins:            store.NewJoinStore(db),
 		countryUploads:   store.NewCountryDatabaseStore(db),
 		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
@@ -286,6 +289,7 @@ func (s *Server) Router() stdhttp.Handler {
 		r.Post("/nodes/{id}/wg-bootstrap", s.handleNodeSelfBootstrap)
 		r.Get("/nodes/{id}/tunnel-targets", s.handleNodeTunnelTargets)
 		r.Get("/route-auth/service/{id}", s.handleGetRouteAuthService)
+		r.Post("/join", s.handleJoin)
 		r.Post("/route-auth/pin", s.handleRoutePIN)
 		r.Post("/route-auth/request-email-code", s.handleRouteRequestEmailCode)
 		r.Post("/route-auth/verify-email-code", s.handleRouteVerifyEmailCode)
@@ -443,6 +447,12 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/port-forwards/{id}", s.handleGetPortForward)
 				r.Patch("/port-forwards/{id}", s.handleUpdatePortForward)
 				r.Delete("/port-forwards/{id}", s.handleDeletePortForward)
+				r.Get("/port-forwards/games", s.handleListGames)
+				r.Get("/join-links", s.handleListJoinLinks)
+				r.Post("/join-links", s.handleCreateJoinLink)
+				r.Patch("/join-links/{id}", s.handleUpdateJoinLink)
+				r.Delete("/join-links/{id}", s.handleDeleteJoinLink)
+				r.Patch("/join-links/{id}/guests/{guestId}", s.handleUpdateJoinGuest)
 
 				r.Post("/services/{id}/magic-link", s.handleIssueMagicLink)
 				r.Get("/services/{id}/links", s.handleListSharedLinks)

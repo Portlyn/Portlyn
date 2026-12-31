@@ -1,0 +1,12 @@
+.port {
+  display: grid;
+  gap: 7px;
+}
+
+.label {
+  font-weight: 500;
+}
+
+.port code {
+  font-size: 15px;
+}

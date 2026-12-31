@@ -311,6 +311,7 @@ export interface PortForwardStatus {
   last_denied?: { ip: string; reason: string; country?: string; asn?: number; operator?: string; at: string };
   rx_bytes: number;
   tx_bytes: number;
+  unpublished?: string[];
 }
 
 export interface PortForward {
@@ -330,10 +331,23 @@ export interface PortForward {
   blocked_countries: string[];
   blocked_asns: number[];
   stays_open?: boolean;
+  proxy_protocol_version: number;
+  game: string;
+  hostname: string;
+  join_required: boolean;
+  address?: string;
+  game_status?: GameStatus;
   enabled: boolean;
   status: PortForwardStatus;
   created_at: string;
   updated_at: string;
+}
+
+export interface GameStatus {
+  online: boolean;
+  players: number;
+  max_players: number;
+  version?: string;
 }
 
 export interface PortForwardPayload {
@@ -352,6 +366,10 @@ export interface PortForwardPayload {
   blocked_countries: string[];
   blocked_asns: number[];
   stays_open: boolean;
+  proxy_protocol_version?: number;
+  game: string;
+  hostname: string;
+  join_required?: boolean;
 }
 
 export interface MeshClient {
