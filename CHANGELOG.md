@@ -225,6 +225,8 @@ Running it:
   exists.
 - Tokens and cookies of Portlyn never reach the apps, and secrets of shared
   links stay out of the logs.
+- Addresses with control characters such as `/admin%00` are refused. They could
+  get past a rule for `/admin`.
 - Go 1.27.5 and current versions of all dependencies.
 
 ## [1.7.2] - 2026-12-31
