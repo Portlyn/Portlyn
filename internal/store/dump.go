@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 
@@ -117,6 +118,13 @@ func Dump(ctx context.Context, db *gorm.DB, emit func(table string, row Row) err
 	options := &sql.TxOptions{ReadOnly: true}
 	if db.Dialector.Name() == "postgres" {
 		options = &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+	} else {
+		reader, done, err := besideSQLite(ctx, db)
+		if err != nil {
+			return err
+		}
+		defer done()
+		db = reader
 	}
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, table := range tables {
@@ -126,6 +134,34 @@ func Dump(ctx context.Context, db *gorm.DB, emit func(table string, row Row) err
 		}
 		return nil
 	}, options)
+}
+
+// besideSQLite opens the same database once more for reading. The hub has one
+// connection only, and everybody would wait until a slow download is over.
+// Without a write-ahead log a long reader would keep the hub from writing, then
+// the connection of the hub has to do.
+func besideSQLite(ctx context.Context, db *gorm.DB) (*gorm.DB, func(), error) {
+	same := func() {}
+	var mode, path string
+	if err := db.WithContext(ctx).Raw("PRAGMA journal_mode").Scan(&mode).Error; err != nil {
+		return nil, nil, err
+	}
+	if err := db.WithContext(ctx).Raw("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&path).Error; err != nil {
+		return nil, nil, err
+	}
+	if !strings.EqualFold(mode, "wal") || path == "" || strings.ContainsAny(path, "?#") {
+		return db, same, nil
+	}
+	reader, err := gorm.Open(sqlite.Open(path+"?_pragma=busy_timeout(5000)&_pragma=query_only(1)"), &gorm.Config{Logger: db.Logger})
+	if err != nil {
+		return nil, nil, err
+	}
+	pool, err := reader.DB()
+	if err != nil {
+		return nil, nil, err
+	}
+	pool.SetMaxOpenConns(1)
+	return reader, func() { _ = pool.Close() }, nil
 }
 
 func dumpTable(tx *gorm.DB, table string, emit func(string, Row) error) error {
