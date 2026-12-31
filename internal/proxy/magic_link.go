@@ -2,10 +2,11 @@ package proxy
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
-
-	"portlyn/internal/domain"
 )
+
+const sharedLinkMethod = "magic_link"
 
 func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 	path := normalizePath(r.URL.Path)
@@ -23,7 +24,7 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	host := normalizeHost(r.Host)
-	route, ok := m.matchRoute(r.Context(), host, "/")
+	route, ok := m.sharedRoute(r, host)
 	if !ok {
 		writeProxyError(w, http.StatusNotFound, "route_not_found", "no service matches this host")
 		return true
@@ -32,15 +33,25 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 	if ip, err := m.realClientIP(r); err == nil {
 		remoteAddr = ip.String()
 	}
-	if err := m.auth.ConsumeMagicLink(r.Context(), route.ServiceID, token, remoteAddr); err != nil {
-		writeProxyError(w, http.StatusForbidden, "invalid_magic_link", "magic link is invalid or expired")
+	// Messengers load links for a preview, so only the button uses the link up.
+	open := m.auth.CheckMagicLink
+	if r.Method == http.MethodPost {
+		open = m.auth.ConsumeMagicLink
+	}
+	if err := open(r.Context(), route.ServiceID, token, remoteAddr); err != nil {
+		refuse(w, r, http.StatusForbidden, "invalid_magic_link", "magic link is invalid or expired",
+			visitorPage{Title: "This link no longer works", Text: "Ask the person who sent it for a new one."})
 		return true
 	}
-	if err := m.auth.SetRouteAccessCookie(w, route.ServiceID, magicLinkMethod(route), ""); err != nil {
+	if r.Method != http.MethodPost {
+		writeVisitorPage(w, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
+		return true
+	}
+	if err := m.auth.SetRouteAccessCookie(w, route.ServiceID, sharedLinkMethod, ""); err != nil {
 		writeProxyError(w, http.StatusInternalServerError, "cookie_error", "could not establish route access")
 		return true
 	}
-	http.Redirect(w, r, safeRedirectPath(route.Path), http.StatusFound)
+	http.Redirect(w, r, safeRedirectPath(route.Path), http.StatusSeeOther)
 	return true
 }
 
@@ -52,9 +63,29 @@ func safeRedirectPath(value string) string {
 	return path
 }
 
-func magicLinkMethod(route Route) string {
-	if route.EffectiveMethod == domain.AccessMethodPIN || route.EffectiveMethod == domain.AccessMethodEmailCode {
-		return route.EffectiveMethod
+// sharedRoute finds the service a link was made for. Several can share a host
+// under different paths.
+func (m *Manager) sharedRoute(r *http.Request, host string) (Route, bool) {
+	if id, err := strconv.ParseUint(r.URL.Query().Get("service"), 10, strconv.IntSize); err == nil {
+		routes, err := m.resolveRoutesForHost(r.Context(), host)
+		if err != nil {
+			return Route{}, false
+		}
+		for _, route := range routes {
+			if route.ServiceID == uint(id) {
+				return route, true
+			}
+		}
 	}
-	return domain.AccessMethodEmailCode
+	return m.matchRoute(r.Context(), host, "/")
+}
+
+// openedBySharedLink holds for any way a service asks people to sign in. Blocked
+// networks, rules that refuse and access windows still apply.
+func (m *Manager) openedBySharedLink(r *http.Request, route Route) bool {
+	if m.auth == nil {
+		return false
+	}
+	claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID)
+	return err == nil && claims != nil && claims.Method == sharedLinkMethod
 }

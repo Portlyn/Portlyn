@@ -1,0 +1,104 @@
+package proxy
+
+import (
+	"html/template"
+	"net/http"
+	"time"
+)
+
+// visitorPage is what people see in the browser when the proxy answers itself.
+type visitorPage struct {
+	Title string
+	Text  string
+	// Retry offers to load the same address again.
+	Retry bool
+	// Submit is the label of a button that posts to the same address.
+	Submit string
+}
+
+const visitorPageStyle = `:root{color-scheme:dark}
+body{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;min-height:100vh;margin:0;padding:24px 20px;background:#18181b;color:#f4f4f5;font:14px/20px system-ui,sans-serif}
+main{width:100%;max-width:320px;margin:auto}
+h1{margin:0;font-size:20px;font-weight:600;line-height:26px;overflow-wrap:anywhere}
+p{margin:4px 0 0;color:#a9a9b2;overflow-wrap:anywhere}
+a,button{display:block;box-sizing:border-box;width:100%;margin-top:20px;padding:10px;border:0;border-radius:6px;background:#2b2b2f;box-shadow:inset 0 0 0 1px rgb(255 255 255/8%);color:inherit;font:500 14px/20px system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+button{background:#7a55b3;color:#fff}
+a:focus-visible,button:focus-visible{outline:2px solid #a88bdc;outline-offset:2px}`
+
+var visitorPageTemplate = template.Must(template.New("visitor").Parse(`<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{.Title}}</title>
+<style>` + visitorPageStyle + `</style>
+<main>
+<h1>{{.Title}}</h1>
+{{with .Text}}<p>{{.}}</p>{{end}}
+{{if .Retry}}<a href="">Try again</a>{{end}}
+{{with .Submit}}<form method="post"><button>{{.}}</button></form>{{end}}
+</main>
+</html>
+`))
+
+func writeVisitorPage(w http.ResponseWriter, status int, page visitorPage) {
+	header := w.Header()
+	header.Set("Content-Type", "text/html; charset=utf-8")
+	header.Set("Cache-Control", "no-store")
+	header.Set("Referrer-Policy", "no-referrer")
+	header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.WriteHeader(status)
+	_ = visitorPageTemplate.Execute(w, page)
+}
+
+// refuse answers browsers with a page and everything else with JSON.
+func refuse(w http.ResponseWriter, r *http.Request, status int, code, message string, page visitorPage) {
+	if !wantsHTML(r) {
+		writeProxyError(w, status, code, message)
+		return
+	}
+	writeVisitorPage(w, status, page)
+}
+
+func notFromHere(route Route, clientIP string) visitorPage {
+	return visitorPage{Title: route.ServiceName + " is not available from here", Text: "Your address is " + clientIP, Retry: true}
+}
+
+func notAnswering(route Route) visitorPage {
+	return visitorPage{Title: route.ServiceName + " is not answering", Text: "Try again in a few minutes.", Retry: true}
+}
+
+func notAvailable(route Route) visitorPage {
+	return visitorPage{Title: route.ServiceName + " is not available right now", Text: "Try again in a few minutes.", Retry: true}
+}
+
+func closedPage(route Route, now time.Time) visitorPage {
+	page := visitorPage{Title: route.ServiceName + " is closed right now", Retry: true}
+	if opening, ok := nextOpening(route.CompiledWindows, now); ok {
+		if local := now.In(opening.Location()); local.YearDay() != opening.YearDay() || local.Year() != opening.Year() {
+			page.Text = opening.Format("Opens Monday at 15:04 MST")
+		} else {
+			page.Text = opening.Format("Opens at 15:04 MST")
+		}
+	}
+	return page
+}
+
+// nextOpening returns the earliest start of a window after now.
+func nextOpening(windows []compiledAccessWindow, now time.Time) (time.Time, bool) {
+	var next time.Time
+	for _, window := range windows {
+		local := now.In(window.Location)
+		for day := range 8 {
+			start := time.Date(local.Year(), local.Month(), local.Day()+day, 0, window.StartMinutes, 0, 0, window.Location)
+			if _, open := window.Weekdays[start.Weekday()]; len(window.Weekdays) > 0 && !open || !start.After(now) {
+				continue
+			}
+			if next.IsZero() || start.Before(next) {
+				next = start
+			}
+			break
+		}
+	}
+	return next, !next.IsZero()
+}
