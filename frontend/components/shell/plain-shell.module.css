@@ -8,6 +8,10 @@
   border-bottom: 1px solid var(--line);
 }
 
+.shell > header > button {
+  width: auto;
+}
+
 .brand {
   display: flex;
   align-items: center;
