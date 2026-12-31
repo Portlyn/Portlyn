@@ -2,6 +2,7 @@ package accesslog
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 )
@@ -39,9 +40,11 @@ func (m *memory) end() Cursor {
 }
 
 func (m *memory) scan(ctx context.Context, f Filter, span span, _ *budget, visit func(Entry, Cursor) bool) (*Cursor, time.Time, error) {
+	// Whoever reads may be slow, and requests must not wait for that.
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-	from, to := max(0, m.total-int64(len(m.entries))), m.total
+	entries, total := slices.Clone(m.entries), m.total
+	m.mu.RUnlock()
+	from, to := max(0, total-int64(len(entries))), total
 	if span.before != nil && span.before.day == memoryDay {
 		to = min(to, span.before.at)
 	}
@@ -50,7 +53,7 @@ func (m *memory) scan(ctx context.Context, f Filter, span span, _ *budget, visit
 	}
 	var reached time.Time
 	for at := to - 1; at >= from && ctx.Err() == nil; at-- {
-		entry := m.entries[at%int64(len(m.entries))]
+		entry := entries[at%int64(len(entries))]
 		reached = entry.Time
 		place := Cursor{segment{day: memoryDay}, at}
 		if f.matches(entry) && !visit(entry, place) {

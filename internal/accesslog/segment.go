@@ -178,6 +178,7 @@ func writeIndex(dir string, seg segment, blocks []block) error {
 		}
 	}
 	path := filepath.Join(dir, seg.name()+indexSuffix)
+	defer os.Remove(path + ".part")
 	if err := os.WriteFile(path+".part", out.Bytes(), 0o600); err != nil {
 		return err
 	}
@@ -211,6 +212,7 @@ func pack(dir string, seg segment) error {
 	if err != nil {
 		return err
 	}
+	defer os.Remove(path + packedSuffix + ".part")
 	defer target.Close()
 	counted := &countingWriter{to: target}
 	for i := range blocks {
@@ -253,6 +255,7 @@ func unpack(dir string, seg segment) error {
 	if err != nil {
 		return err
 	}
+	defer os.Remove(path + plainSuffix + ".part")
 	defer target.Close()
 	buffer := make([]byte, 64<<10)
 	for {

@@ -23,7 +23,7 @@ func newFiles(t *testing.T, dir string) *Recorder {
 		t.Fatal(err)
 	}
 	t.Cleanup(files.close)
-	rec := &Recorder{files: files, scans: make(chan struct{}, 1)}
+	rec := &Recorder{files: files, scans: make(chan struct{}, 1), exports: make(chan struct{}, 1)}
 	rec.settings.Store(&Settings{})
 	return rec
 }

@@ -106,6 +106,7 @@ type Recorder struct {
 	files    *fileStore
 	plain    *rotatingFile
 	scans    chan struct{}
+	exports  chan struct{}
 
 	queue   chan Entry
 	stop    chan struct{}
@@ -118,7 +119,7 @@ func New(opts Options) (*Recorder, error) {
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.DiscardHandler)
 	}
-	r := &Recorder{opts: opts, scans: make(chan struct{}, 2)}
+	r := &Recorder{opts: opts, scans: make(chan struct{}, 2), exports: make(chan struct{}, 2)}
 	// Until the settings are known, nothing is stored that may be unwanted.
 	r.settings.Store(&Settings{Off: opts.Settings != nil, Days: DefaultDays, Addresses: AddressesFull})
 	if err := r.Reload(context.Background()); err != nil {

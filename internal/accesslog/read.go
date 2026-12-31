@@ -75,7 +75,7 @@ func (r *Recorder) Read(ctx context.Context, f Filter, before, after string, lim
 	if cursor, ok := ParseCursor(after); ok {
 		span.after = &cursor
 	}
-	err := r.oneOfFew(ctx, func() error {
+	err := oneOfFew(ctx, r.scans, func() error {
 		work := &budget{bytes: pageBytes, until: time.Now().Add(pageTime)}
 		next, reached, err := from.scan(ctx, f, span, work, func(entry Entry, _ Cursor) bool {
 			page.Items = append(page.Items, entry)
@@ -100,17 +100,18 @@ func (r *Recorder) Each(ctx context.Context, f Filter, visit func(Entry) bool) e
 	if r == nil {
 		return nil
 	}
-	return r.oneOfFew(ctx, func() error {
+	return oneOfFew(ctx, r.exports, func() error {
 		_, _, err := r.source().scan(ctx, f, span{}, nil, func(entry Entry, _ Cursor) bool { return visit(entry) })
 		return err
 	})
 }
 
-// oneOfFew keeps searches from taking the whole machine.
-func (r *Recorder) oneOfFew(ctx context.Context, work func() error) error {
+// oneOfFew keeps searches from taking the whole machine. Exports have places of
+// their own, because they last as long as the download.
+func oneOfFew(ctx context.Context, places chan struct{}, work func() error) error {
 	select {
-	case r.scans <- struct{}{}:
-		defer func() { <-r.scans }()
+	case places <- struct{}{}:
+		defer func() { <-places }()
 		return work()
 	case <-ctx.Done():
 		return ctx.Err()
