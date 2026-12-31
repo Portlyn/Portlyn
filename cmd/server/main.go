@@ -498,6 +498,7 @@ func main() {
 		crowdSecClient.Start(rootCtx)
 	}
 	exposureScanner.Start(rootCtx)
+	server.StartMonitoring(rootCtx, store.NewMonitorStore(db))
 
 	apiServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

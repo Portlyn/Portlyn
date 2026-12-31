@@ -648,6 +648,7 @@ type AppSettings struct {
 	CrowdSecAPIKeyEncrypted   string          `gorm:"type:text" json:"-"`
 	CrowdSecPollIntervalSecs  int             `gorm:"not null;default:60" json:"crowdsec_poll_interval_secs"`
 	UpdateCheckDisabled       bool            `gorm:"not null;default:false" json:"update_check_disabled"`
+	AlertEmails               JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"alert_emails"`
 	CreatedAt                 time.Time       `json:"created_at"`
 	UpdatedAt                 time.Time       `json:"updated_at"`
 }
