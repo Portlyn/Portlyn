@@ -19,7 +19,7 @@ import (
 
 type WebhookStore interface {
 	ActiveByEvent(ctx context.Context, action string) ([]domain.AuditWebhook, error)
-	Update(ctx context.Context, item *domain.AuditWebhook) error
+	RecordDelivery(ctx context.Context, id uint, at time.Time, status int, message string) error
 }
 
 type WebhookDispatcher struct {
@@ -157,17 +157,13 @@ func (d *WebhookDispatcher) DeliverTest(hook domain.AuditWebhook) (int, error) {
 }
 
 func (d *WebhookDispatcher) recordResult(hook domain.AuditWebhook, status int, errMessage string) {
-	now := time.Now().UTC()
-	hook.LastFiredAt = &now
-	hook.LastStatus = status
-	hook.LastError = errMessage
-	_ = d.store.Update(context.Background(), &hook)
+	_ = d.store.RecordDelivery(context.Background(), hook.ID, time.Now().UTC(), status, errMessage)
 }
 
 func renderWebhookBody(format string, payload webhookPayload) ([]byte, error) {
 	switch strings.ToLower(strings.TrimSpace(format)) {
 	case "slack":
-		text := fmt.Sprintf("*%s* — %s", payload.Event, payload.ResourceType)
+		text := fmt.Sprintf("*%s* (%s)", payload.Event, payload.ResourceType)
 		if payload.UserID != nil {
 			text += fmt.Sprintf(" (user #%d)", *payload.UserID)
 		}

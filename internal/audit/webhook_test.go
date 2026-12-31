@@ -26,10 +26,10 @@ func (s *stubWebhookStore) ActiveByEvent(ctx context.Context, action string) ([]
 	return out, nil
 }
 
-func (s *stubWebhookStore) Update(ctx context.Context, item *domain.AuditWebhook) error {
+func (s *stubWebhookStore) RecordDelivery(_ context.Context, id uint, _ time.Time, status int, message string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.fires = append(s.fires, *item)
+	s.fires = append(s.fires, domain.AuditWebhook{ID: id, LastStatus: status, LastError: message})
 	return nil
 }
 

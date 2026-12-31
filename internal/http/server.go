@@ -476,7 +476,7 @@ func (s *Server) handleDismissBootstrap(w stdhttp.ResponseWriter, r *stdhttp.Req
 		return
 	}
 	session.BootstrapDismissed = true
-	_ = s.audit.Log(r.Context(), &user.ID, "bootstrap_dismissed", "user", &user.ID, nil)
+	_ = s.audit.LogRequest(r.Context(), r, &user.ID, "bootstrap_dismissed", "user", &user.ID, nil)
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"bootstrap_dismissed": true})
 }
 

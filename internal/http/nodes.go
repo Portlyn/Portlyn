@@ -58,7 +58,7 @@ func (s *Server) handleCreateNode(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "create", "node", &item.ID, item)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "node", &item.ID, item)
 	if s.tunnel != nil {
 		_ = s.tunnel.ApplyPeers(r.Context())
 	}
@@ -122,7 +122,7 @@ func (s *Server) handleUpdateNode(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "update", "node", &item.ID, item)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "node", &item.ID, item)
 	if s.tunnel != nil {
 		_ = s.tunnel.ApplyPeers(r.Context())
 	}
@@ -138,7 +138,7 @@ func (s *Server) handleDeleteNode(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		s.handleStoreError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "delete", "node", &id, map[string]any{"id": id})
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "node", &id, map[string]any{"id": id})
 	if s.tunnel != nil {
 		if err := s.tunnel.WriteServerConfig(r.Context()); err != nil {
 			s.logger.Warn("failed to write tunnel server config", "error", err)

@@ -187,12 +187,8 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 		writeError(w, stdhttp.StatusBadRequest, "invalid_access_method", "service is not protected by an email code")
 		return
 	}
-	if err := validateRouteEmailDomain(req.Email, config); err != nil {
-		_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_request_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email, "reason": err.Error()})
-		writeError(w, stdhttp.StatusForbidden, "email_domain_not_allowed", "email domain is not allowed for this route")
-		return
-	}
-	result, err := s.auth.RequestRouteEmailCode(r.Context(), service.ID, req.Email, s.requestMeta(r), s.cfg.AllowInsecureDevMode && s.cfg.OTP.ResponseIncludesCode)
+	refused := validateRouteEmailDomain(req.Email, config)
+	result, err := s.auth.RequestRouteEmailCode(r.Context(), service.ID, req.Email, refused == nil, s.requestMeta(r), s.cfg.AllowInsecureDevMode && s.cfg.OTP.ResponseIncludesCode)
 	if err != nil {
 		_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_request_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email})
 		if errors.Is(err, auth.ErrRateLimited) {
@@ -215,6 +211,11 @@ func (s *Server) handleRouteRequestEmailCode(w stdhttp.ResponseWriter, r *stdhtt
 		return
 	}
 
+	if refused != nil {
+		_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_request_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email, "reason": refused.Error()})
+		writeJSON(w, stdhttp.StatusOK, result)
+		return
+	}
 	_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_requested", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email, "expires_at": result.ExpiresAt})
 	writeJSON(w, stdhttp.StatusOK, result)
 }
@@ -237,7 +238,7 @@ func (s *Server) handleRouteVerifyEmailCode(w stdhttp.ResponseWriter, r *stdhttp
 	}
 	if err := validateRouteEmailDomain(req.Email, config); err != nil {
 		_ = s.audit.LogRequest(r.Context(), r, nil, "route_email_code_verify_failed", "service", &service.ID, map[string]any{"service_id": service.ID, "email": req.Email, "reason": err.Error()})
-		writeError(w, stdhttp.StatusForbidden, "email_domain_not_allowed", "email domain is not allowed for this route")
+		writeError(w, stdhttp.StatusUnauthorized, "invalid_code", "invalid email or code")
 		return
 	}
 	if !s.enforceNodeRateLimit(w, r, fmt.Sprintf("route_email_verify:%d", service.ID), s.cfg.AuthRateLimit.LoginAttempts, s.cfg.AuthRateLimit.Window) {

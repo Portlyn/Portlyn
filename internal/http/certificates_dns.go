@@ -289,7 +289,7 @@ func (s *Server) handleCreateDNSProvider(w stdhttp.ResponseWriter, r *stdhttp.Re
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "create", "dns_provider", &item.ID, map[string]any{"name": item.Name, "type": item.Type})
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "dns_provider", &item.ID, map[string]any{"name": item.Name, "type": item.Type})
 	writeJSON(w, stdhttp.StatusCreated, sanitizeDNSProvider(s.dataSecrets(), item))
 }
 
@@ -340,7 +340,7 @@ func (s *Server) handleUpdateDNSProvider(w stdhttp.ResponseWriter, r *stdhttp.Re
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "update", "dns_provider", &item.ID, map[string]any{"name": item.Name, "type": item.Type})
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "dns_provider", &item.ID, map[string]any{"name": item.Name, "type": item.Type})
 	writeJSON(w, stdhttp.StatusOK, sanitizeDNSProvider(s.dataSecrets(), item))
 }
 
@@ -353,7 +353,7 @@ func (s *Server) handleDeleteDNSProvider(w stdhttp.ResponseWriter, r *stdhttp.Re
 		s.handleStoreError(w, err)
 		return
 	}
-	_ = s.audit.Log(r.Context(), s.currentUserID(r), "delete", "dns_provider", &id, map[string]any{"id": id})
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "dns_provider", &id, map[string]any{"id": id})
 	w.WriteHeader(stdhttp.StatusNoContent)
 }
 
