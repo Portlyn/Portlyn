@@ -10,6 +10,7 @@ import { Form, PasswordField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { verifyRoutePIN } from "@/lib/auth";
 import { ownText } from "@/lib/auth-ui";
+import { useT } from "@/lib/language";
 import type { RouteAuthService } from "@/lib/types";
 
 export interface RouteViewProps {
@@ -22,6 +23,7 @@ export interface RouteViewProps {
 }
 
 export function RoutePin({ look, service, returnTo, title, note, message }: RouteViewProps) {
+  const t = useT();
   const { busy, error, setError, run } = useSubmit();
   const [pin, setPin] = useState("");
 
@@ -34,9 +36,9 @@ export function RoutePin({ look, service, returnTo, title, note, message }: Rout
   return (
     <AuthFrame {...look} title={title} note={note}>
       {message}
-      <Form onSubmit={() => (pin ? void run("pin", open, "The PIN could not be checked. Try again.") : setError("Enter the PIN."))}>
+      <Form onSubmit={() => (pin ? void run("pin", open, t("service.pinFailed")) : setError(t("service.pinEnter")))}>
         <PasswordField
-          label="PIN"
+          label={t("service.pin")}
           name="route-pin"
           autoComplete="off"
           hint={service.access_method_config?.hint}
@@ -47,7 +49,7 @@ export function RoutePin({ look, service, returnTo, title, note, message }: Rout
         />
         {error ? <Notice>{error}</Notice> : null}
         <Button type="submit" variant="primary" wide busy={busy !== null}>
-          {ownText(look.ui, "route_pin_label", "Open")}
+          {ownText(look.ui, "route_pin_label", t("service.open"))}
         </Button>
       </Form>
     </AuthFrame>

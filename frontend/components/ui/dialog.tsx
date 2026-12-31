@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
+import { useT } from "@/lib/language";
 import styles from "./dialog.module.css";
 
 interface LayerProps {
@@ -21,6 +22,7 @@ interface LayerProps {
 }
 
 function Layer({ open, onClose, title, children, footer, sticky, className }: LayerProps & { className: string }) {
+  const t = useT();
   return (
     <BaseDialog.Root open={open} disablePointerDismissal={sticky} onOpenChange={(next) => (next ? undefined : onClose())}>
       <BaseDialog.Portal>
@@ -28,7 +30,7 @@ function Layer({ open, onClose, title, children, footer, sticky, className }: La
         <BaseDialog.Popup className={className}>
           <div className={styles.head}>
             <BaseDialog.Title>{title}</BaseDialog.Title>
-            <BaseDialog.Close render={<Button variant="quiet" iconOnly aria-label="Close" />}>
+            <BaseDialog.Close render={<Button variant="quiet" iconOnly aria-label={t("action.close")} />}>
               <IconX />
             </BaseDialog.Close>
           </div>
@@ -54,18 +56,19 @@ export function DrawerButtons({
   form,
   busy,
   onCancel,
-  submitLabel = "Save"
+  submitLabel
 }: {
   form: string;
   busy?: boolean;
   onCancel: () => void;
   submitLabel?: string;
 }) {
+  const t = useT();
   return (
     <>
-      <Button onClick={onCancel}>Cancel</Button>
+      <Button onClick={onCancel}>{t("action.cancel")}</Button>
       <Button variant="primary" type="submit" form={form} busy={busy}>
-        {submitLabel}
+        {submitLabel ?? t("action.save")}
       </Button>
     </>
   );
@@ -77,7 +80,7 @@ export function ConfirmDialog({
   onConfirm,
   title,
   children,
-  confirmLabel = "Delete",
+  confirmLabel,
   busy
 }: {
   open: boolean;
@@ -88,6 +91,7 @@ export function ConfirmDialog({
   confirmLabel?: string;
   busy?: boolean;
 }) {
+  const t = useT();
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <AlertDialog.Portal>
@@ -98,9 +102,9 @@ export function ConfirmDialog({
           </div>
           {children ? <div className={styles.body}>{children}</div> : null}
           <div className={styles.foot}>
-            <Button onClick={onClose}>Cancel</Button>
+            <Button onClick={onClose}>{t("action.cancel")}</Button>
             <Button variant="danger" busy={busy} onClick={onConfirm}>
-              {confirmLabel}
+              {confirmLabel ?? t("action.delete")}
             </Button>
           </div>
         </AlertDialog.Popup>

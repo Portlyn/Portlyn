@@ -1,30 +1,14 @@
 import { ApiError } from "@/lib/api";
+import { hasText, speaksEnglish, t, type TextKey } from "@/lib/language";
 
-const badCode = "This code is not valid.";
-const expired = "This code has expired.";
-
-const messages: Record<string, string> = {
-  unauthorized: "Your session has ended. Sign in again.",
-  invalid_credentials: "Wrong email or password.",
-  invalid_current_password: "The current password is wrong.",
-  local_login_disabled: "Signing in with a password is turned off.",
-  rate_limited: "Too many attempts. Try again in a few minutes.",
-  inactive_user: "This account is turned off.",
-  email_in_use: "This email is already in use.",
-  invalid_mfa_code: badCode,
-  invalid_mfa_token: "This took too long. Sign in again.",
-  invalid_otp: badCode,
-  invalid_code: badCode,
-  otp_used: badCode,
-  code_used: badCode,
-  email_domain_not_allowed: badCode,
-  otp_expired: expired,
-  code_expired: expired,
-  invalid_pin: "Wrong PIN.",
-  smtp_not_configured: "This server cannot send emails.",
-  otp_disabled: "Signing in with a code is turned off.",
-  passkey_failed: "This passkey was not accepted.",
-  webauthn_unavailable: "Passkeys are not available on this server."
+/** Codes that mean the same to the person in front of the page. All others have a text of their own. */
+const sameAs: Record<string, TextKey> = {
+  invalid_mfa_code: "error.invalid_code",
+  invalid_otp: "error.invalid_code",
+  otp_used: "error.invalid_code",
+  code_used: "error.invalid_code",
+  otp_expired: "error.code_expired",
+  oidc_disabled: "sso.off"
 };
 
 function sentence(text: string) {
@@ -35,14 +19,18 @@ function sentence(text: string) {
 /** Turns errors of the API and of the browser into a sentence for the person in front of it. */
 export function authMessage(err: unknown, fallback: string) {
   if (err instanceof ApiError) {
-    return messages[err.code ?? ""] ?? sentence(err.message);
+    const key = sameAs[err.code ?? ""] ?? `error.${err.code}`;
+    if (hasText(key)) {
+      return t(key);
+    }
+    return speaksEnglish() ? sentence(err.message) : fallback;
   }
   const name = (err as { name?: string } | null)?.name;
   if (name === "NotAllowedError" || name === "AbortError") {
-    return "The passkey prompt was closed.";
+    return t("passkey.closed");
   }
   if (name === "InvalidStateError") {
-    return "This device already has a passkey for your account.";
+    return t("passkey.exists");
   }
   return err instanceof Error && name === "Error" && err.message ? sentence(err.message) : fallback;
 }

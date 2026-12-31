@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { authMessage } from "@/components/auth/messages";
 import { getRouteAuthService } from "@/lib/auth";
+import { t } from "@/lib/language";
 import type { RouteAuthService } from "@/lib/types";
 
 /** Loads what a visitor may know about the service that sent them here. */
@@ -14,12 +15,12 @@ export function useRouteService(serviceId: string) {
   const load = useCallback(() => {
     setError(null);
     if (!serviceId) {
-      setError("This link is incomplete. Open the address of the service again.");
+      setError(t("service.incompleteLink"));
       return;
     }
     getRouteAuthService(serviceId)
       .then(setService)
-      .catch((err) => setError(authMessage(err, "The server did not answer.")));
+      .catch((err) => setError(authMessage(err, t("service.noAnswer"))));
   }, [serviceId]);
 
   useEffect(load, [load]);

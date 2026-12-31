@@ -9,11 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Form, PasswordField, TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { completeAccountSetup } from "@/lib/auth";
+import { useT } from "@/lib/language";
 import type { User } from "@/lib/types";
 
 export type StepFrame = Pick<ComponentProps<typeof AuthFrame>, "ui" | "progress">;
 
 export function AccountStep({ frame, user, onSaved }: { frame: StepFrame; user: User; onSaved: (user: User) => Promise<void> }) {
+  const t = useT();
   const { busy, error, run } = useSubmit();
   const [email, setEmail] = useState(user.email || "");
   const [password, setPassword] = useState("");
@@ -21,8 +23,8 @@ export function AccountStep({ frame, user, onSaved }: { frame: StepFrame; user: 
   const [checked, setChecked] = useState(false);
   const errors = {
     email: emailProblem(email),
-    password: password.length < 8 ? "At least 8 characters" : null,
-    repeated: password === repeated ? null : "The passwords do not match"
+    password: password.length < 8 ? t("password.length") : null,
+    repeated: password === repeated ? null : t("password.mismatch")
   };
 
   const submit = () => {
@@ -30,14 +32,14 @@ export function AccountStep({ frame, user, onSaved }: { frame: StepFrame; user: 
       setChecked(true);
       return;
     }
-    void run("save", async () => onSaved(await completeAccountSetup(email.trim(), password)), "The account could not be saved.");
+    void run("save", async () => onSaved(await completeAccountSetup(email.trim(), password)), t("setup.accountFailed"));
   };
 
   return (
-    <AuthFrame {...frame} title="Set up your account">
+    <AuthFrame {...frame} title={t("setup.accountTitle")}>
       <Form onSubmit={submit}>
         <TextField
-          label="Email"
+          label={t("signIn.email")}
           type="email"
           name="email"
           autoComplete="username"
@@ -47,17 +49,17 @@ export function AccountStep({ frame, user, onSaved }: { frame: StepFrame; user: 
           large
         />
         <PasswordField
-          label="New password"
+          label={t("password.new")}
           name="new-password"
           autoComplete="new-password"
-          hint="At least 8 characters"
+          hint={t("password.length")}
           value={password}
           onChange={setPassword}
           error={checked && errors.password}
           large
         />
         <PasswordField
-          label="Repeat password"
+          label={t("password.repeat")}
           name="repeat-password"
           autoComplete="new-password"
           value={repeated}
@@ -67,7 +69,7 @@ export function AccountStep({ frame, user, onSaved }: { frame: StepFrame; user: 
         />
         {error ? <Notice>{error}</Notice> : null}
         <Button type="submit" variant="primary" wide busy={busy !== null}>
-          Continue
+          {t("action.continue")}
         </Button>
       </Form>
     </AuthFrame>

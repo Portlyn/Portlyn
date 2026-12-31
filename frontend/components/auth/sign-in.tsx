@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { login, requestOTP, startOIDCLogin, verifyOTP } from "@/lib/auth";
 import { ownText } from "@/lib/auth-ui";
+import { useT } from "@/lib/language";
 import type { AuthConfigResponse, LoginResponse, User } from "@/lib/types";
 
 interface SignInProps {
@@ -33,6 +34,7 @@ type Step = { name: "password" } | { name: "code"; sentCode?: string } | { name:
 
 /** Signing in with a Portlyn account, from the email to the second factor. */
 export function SignIn({ look, config, title, note, message, submitLabel, ssoLabel, ssoNext, onSignedIn }: SignInProps) {
+  const t = useT();
   const { ui } = config;
   const { busy, error, setError, run } = useSubmit();
   const [email, setEmail] = useState("");
@@ -73,7 +75,7 @@ export function SignIn({ look, config, title, note, message, submitLabel, ssoLab
           wide
           variant={local ? "default" : "primary"}
           busy={busy === "sso"}
-          onClick={() => void run("sso", () => startOIDCLogin(ssoNext), "Single sign-on could not be started.")}
+          onClick={() => void run("sso", () => startOIDCLogin(ssoNext), t("sso.startFailed"))}
         >
           {ssoLabel}
         </Button>
@@ -87,14 +89,14 @@ export function SignIn({ look, config, title, note, message, submitLabel, ssoLab
             setError(null);
           }}
           submitLabel={submitLabel}
-          codeLabel={ownText(ui, "login_otp_request_label", "Email me a code")}
+          codeLabel={ownText(ui, "login_otp_request_label", t("signIn.emailCode"))}
           busy={busy}
           error={error}
           onPassword={(password) =>
-            void run("password", async () => finish(await login(address, password)), "You could not be signed in. Try again.")
+            void run("password", async () => finish(await login(address, password)), t("signIn.failed"))
           }
           onPasskey={() =>
-            void run("passkey", async () => finish(await signInWithPasskey(address)), "The passkey could not be used. Try again.")
+            void run("passkey", async () => finish(await signInWithPasskey(address)), t("signIn.passkeyFailed"))
           }
           onCode={
             config.otp_enabled
@@ -102,7 +104,7 @@ export function SignIn({ look, config, title, note, message, submitLabel, ssoLab
                   void run(
                     "code",
                     async () => setStep({ name: "code", sentCode: await askForCode(() => requestOTP(address)) }),
-                    "The code could not be requested."
+                    t("code.requestFailed")
                   )
               : undefined
           }

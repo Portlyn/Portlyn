@@ -12,9 +12,11 @@ import { LinkButton } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { Notice } from "@/components/ui/notice";
 import { finishOIDCLogin } from "@/lib/auth";
+import { useT } from "@/lib/language";
 import type { User } from "@/lib/types";
 
 function CallbackContent() {
+  const t = useT();
   const params = useSearchParams();
   const config = useAuthConfig();
   const started = useRef(false);
@@ -29,7 +31,7 @@ function CallbackContent() {
     const code = params.get("code");
     const state = params.get("state");
     if (!code || !state) {
-      setError("The answer of the sign-in provider is incomplete.");
+      setError(t("sso.incomplete"));
       return;
     }
     finishOIDCLogin(code, state)
@@ -40,8 +42,8 @@ function CallbackContent() {
           enter(response.user, response.next);
         }
       })
-      .catch((err) => setError(authMessage(err, "Single sign-on could not be completed.")));
-  }, [enter, params]);
+      .catch((err) => setError(authMessage(err, t("sso.notCompleted"))));
+  }, [enter, params, t]);
 
   if (!config) {
     return <LoadingPage />;
@@ -52,16 +54,16 @@ function CallbackContent() {
   }
   if (error) {
     return (
-      <AuthFrame {...look} title="Sign-in failed">
+      <AuthFrame {...look} title={t("sso.failed")}>
         <Notice>{error}</Notice>
         <LinkButton href="/login" variant="primary" wide>
-          Back to sign in
+          {t("sso.back")}
         </LinkButton>
       </AuthFrame>
     );
   }
   return (
-    <AuthFrame {...look} title="Signing you in">
+    <AuthFrame {...look} title={t("sso.signingIn")}>
       <Spinner />
     </AuthFrame>
   );

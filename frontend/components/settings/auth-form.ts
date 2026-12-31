@@ -1,9 +1,10 @@
 import type { SettingsForm } from "@/components/settings/use-settings-form";
 import { defaultAuthUI, mergeAuthUI, ownText } from "@/lib/auth-ui";
-import type { AuthSettings, AuthUISettings } from "@/lib/types";
+import type { AuthSettings, AuthTexts, AuthUISettings } from "@/lib/types";
 
 type UIKey = keyof AuthUISettings;
 export type LookForm = { [K in UIKey as `auth_${K}`]: string };
+export type TextsForm = LookForm & { auth_texts: AuthTexts };
 
 const uiKeys = Object.keys(defaultAuthUI) as UIKey[];
 const colorKeys = [
@@ -30,8 +31,8 @@ export function lookOf(form: LookForm): AuthUISettings {
   return Object.fromEntries(uiKeys.map((key) => [key, form[`auth_${key}`] ?? ""])) as unknown as AuthUISettings;
 }
 
-export function lookPayload(form: LookForm) {
-  return look((key) => form[`auth_${key}`]);
+export function lookPayload(form: TextsForm) {
+  return { ...look((key) => form[`auth_${key}`]), auth_texts: form.auth_texts };
 }
 
 export const standardColors = Object.fromEntries(colorKeys.map((key) => [`auth_${key}`, defaultAuthUI[key]])) as Partial<LookForm>;
@@ -39,6 +40,7 @@ export const standardColors = Object.fromEntries(colorKeys.map((key) => [`auth_$
 export function toAuthForm(settings: AuthSettings) {
   return {
     ...lookFrom(settings),
+    auth_texts: settings.auth_texts ?? {},
     frontend_base_url: settings.frontend_base_url || "",
     update_check_enabled: settings.update_check_enabled ?? true,
     oidc_enabled: settings.oidc_enabled,

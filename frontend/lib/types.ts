@@ -44,6 +44,7 @@ export interface User {
   auth_issuer: string;
   display_name: string;
   username: string;
+  language?: string;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
@@ -633,7 +634,11 @@ export interface AuthConfigResponse {
   otp_enabled: boolean;
   local_login_disabled: boolean;
   ui: AuthUISettings;
+  /** Own texts by language and field. */
+  texts?: AuthTexts;
 }
+
+export type AuthTexts = Partial<Record<string, Partial<Record<string, string>>>>;
 
 export interface AuthUISettings {
   brand_name: string;
@@ -685,6 +690,7 @@ export interface AuthSettings {
   frontend_base_url: string;
   update_check_enabled: boolean;
   update_check_env_disabled: boolean;
+  auth_texts?: AuthTexts;
   auth_brand_name: string;
   auth_logo_url: string;
   auth_background_color: string;

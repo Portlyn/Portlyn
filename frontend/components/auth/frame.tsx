@@ -2,7 +2,9 @@
 
 import { type ReactNode, useState } from "react";
 
+import { LanguageSwitch } from "@/components/auth/language-switch";
 import { authColors, defaultAuthUI, hasOwnLogo } from "@/lib/auth-ui";
+import { useT } from "@/lib/language";
 import type { AuthUISettings } from "@/lib/types";
 import styles from "./auth.module.css";
 
@@ -41,18 +43,22 @@ export function AuthFrame({
         </header>
         {children}
       </div>
-      {branded ? (
-        <footer className={styles.foot}>
-          <Logo url={ui.logo_url} alt="" />
-          {ui.brand_name}
-        </footer>
-      ) : null}
+      <footer className={styles.foot}>
+        {branded ? (
+          <span>
+            <Logo url={ui.logo_url} alt="" />
+            {ui.brand_name}
+          </span>
+        ) : null}
+        <LanguageSwitch />
+      </footer>
     </main>
   );
 }
 
 export function Or() {
-  return <div className={styles.or}>or</div>;
+  const t = useT();
+  return <div className={styles.or}>{t("signIn.or")}</div>;
 }
 
 export function Links({ children }: { children: ReactNode }) {
@@ -60,5 +66,6 @@ export function Links({ children }: { children: ReactNode }) {
 }
 
 export function Spinner() {
-  return <div className={styles.spinner} role="status" aria-label="Loading" />;
+  const t = useT();
+  return <div className={styles.spinner} role="status" aria-label={t("action.loading")} />;
 }

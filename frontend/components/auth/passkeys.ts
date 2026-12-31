@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { beginPasskeyLogin, finishPasskeyLogin } from "@/lib/auth";
+import { t } from "@/lib/language";
 import { decodeCreationOptions, decodeRequestOptions, encodeAssertionResponse, encodeAttestationResponse } from "@/lib/webauthn";
 
 export function passkeysSupported() {
@@ -8,7 +9,7 @@ export function passkeysSupported() {
 
 function requireSupport() {
   if (!passkeysSupported()) {
-    throw new Error("This browser does not support passkeys here. They need HTTPS.");
+    throw new Error(t("passkey.unsupported"));
   }
 }
 
@@ -18,7 +19,7 @@ export async function signInWithPasskey(email: string) {
   const publicKey = decodeRequestOptions(begin.options);
   const assertion = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
   if (!assertion) {
-    throw new Error("The passkey prompt was closed.");
+    throw new Error(t("passkey.closed"));
   }
   return finishPasskeyLogin(begin.session_id, encodeAssertionResponse(assertion));
 }
@@ -29,7 +30,7 @@ export async function registerPasskey(label: string) {
   const publicKey = decodeCreationOptions(begin.options);
   const credential = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
   if (!credential) {
-    throw new Error("The passkey prompt was closed.");
+    throw new Error(t("passkey.closed"));
   }
   const query = new URLSearchParams({ session_id: begin.session_id });
   if (label.trim()) {

@@ -9,8 +9,10 @@ import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { useAuth } from "@/components/providers";
 import { LoadingPage } from "@/components/ui/empty";
 import { ownText, ssoLabel } from "@/lib/auth-ui";
+import { useT } from "@/lib/language";
 
 function LoginContent() {
+  const t = useT();
   const { user, isLoading } = useAuth();
   const router = useRouter();
   const next = useSearchParams().get("next");
@@ -29,9 +31,9 @@ function LoginContent() {
     <SignIn
       look={{ ui: config.ui }}
       config={config}
-      title={ownText(config.ui, "login_title", "Sign in")}
-      note={config.ui.login_subtitle}
-      submitLabel={ownText(config.ui, "login_password_label", "Sign in")}
+      title={ownText(config.ui, "login_title", t("signIn.title"))}
+      note={ownText(config.ui, "login_subtitle", "")}
+      submitLabel={ownText(config.ui, "login_password_label", t("signIn.button"))}
       ssoLabel={ssoLabel(config, "login_oidc_label")}
       ssoNext={sanitizeNextPath(next) ?? "/"}
       onSignedIn={(signedIn) => window.location.assign(landingPath(next, signedIn.role))}

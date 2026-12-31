@@ -1,4 +1,5 @@
 import { createSessionBridgeToken } from "@/lib/auth";
+import { t } from "@/lib/language";
 import { sanitizeReturnTo } from "@/lib/safe-redirect";
 import { hostMatches, isWildcardHost, serviceOrigin } from "@/lib/service-host";
 import type { RouteAuthService } from "@/lib/types";
@@ -40,7 +41,7 @@ export function buildReturnTarget(service: RouteAuthService | null, returnTo: st
 export function requireReturnTarget(service: RouteAuthService, returnTo: string | null): URL {
   const target = buildReturnTarget(service, returnTo);
   if (!target) {
-    throw new Error("This link is incomplete. Open the address of the service again.");
+    throw new Error(t("service.incompleteLink"));
   }
   return target;
 }

@@ -16,8 +16,10 @@ import { Button } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { Notice } from "@/components/ui/notice";
 import { ownText } from "@/lib/auth-ui";
+import { useT } from "@/lib/language";
 
 function RouteLoginContent() {
+  const t = useT();
   const params = useSearchParams();
   const serviceId = params.get("serviceId") || "";
   const returnTo = withFragment(params.get("returnTo"), window.location.hash);
@@ -31,11 +33,11 @@ function RouteLoginContent() {
   const { ui } = config;
   if (!service) {
     return (
-      <AuthFrame ui={ui} title={ownText(ui, "route_login_title", "This page could not be opened")}>
+      <AuthFrame ui={ui} title={ownText(ui, "route_login_title", t("service.pageFailed"))}>
         <Notice>{error}</Notice>
         {serviceId ? (
           <Button wide onClick={load}>
-            Try again
+            {t("action.retry")}
           </Button>
         ) : null}
       </AuthFrame>
@@ -53,8 +55,8 @@ function RouteLoginContent() {
     look: { ui, icon: <AppIcon hints={[service.name, service.domain_name]} large />, branded: true },
     service,
     returnTo,
-    title: ownTitle || (account ? `Sign in to ${service.name}` : service.name),
-    note: ui.route_login_subtitle.trim() || (ownTitle ? `${service.name}, ${address}` : address),
+    title: ownTitle || (account ? t("service.signInTo", { service: service.name }) : service.name),
+    note: ownText(ui, "route_login_subtitle", "") || (ownTitle ? `${service.name}, ${address}` : address),
     message: service.access_message ? <Notice tone="plain">{service.access_message}</Notice> : null
   };
   if (method === "pin") {

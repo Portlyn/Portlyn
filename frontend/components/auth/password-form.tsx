@@ -6,12 +6,13 @@ import styles from "@/components/auth/auth.module.css";
 import { Button } from "@/components/ui/button";
 import { Form, PasswordField, TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
+import { t as text, useT } from "@/lib/language";
 
 export function emailProblem(email: string) {
   if (!email.trim()) {
-    return "Enter your email";
+    return text("signIn.enterEmail");
   }
-  return /^\S+@\S+$/.test(email.trim()) ? null : "Enter a valid email address";
+  return /^\S+@\S+$/.test(email.trim()) ? null : text("signIn.invalidEmail");
 }
 
 export function PasswordForm({
@@ -36,6 +37,7 @@ export function PasswordForm({
   /** Left out when codes by email are turned off. */
   onCode?: () => void;
 }) {
+  const t = useT();
   const [password, setPassword] = useState("");
   const [checked, setChecked] = useState<"none" | "email" | "all">("none");
   const problem = emailProblem(email);
@@ -52,7 +54,7 @@ export function PasswordForm({
   return (
     <Form onSubmit={() => (problem || !password ? setChecked("all") : onPassword(password))}>
       <TextField
-        label="Email"
+        label={t("signIn.email")}
         type="email"
         name="email"
         autoComplete="username"
@@ -63,12 +65,12 @@ export function PasswordForm({
       />
       <div className={styles.corner}>
         <PasswordField
-          label="Password"
+          label={t("password.title")}
           name="password"
           autoComplete="current-password"
           value={password}
           onChange={setPassword}
-          error={checked === "all" && !password && "Enter your password"}
+          error={checked === "all" && !password && t("signIn.enterPassword")}
           large
         />
         {onCode ? (
@@ -82,7 +84,7 @@ export function PasswordForm({
         {submitLabel}
       </Button>
       <Button wide busy={busy === "passkey"} onClick={withEmail(onPasskey)}>
-        Use a passkey
+        {t("signIn.passkey")}
       </Button>
     </Form>
   );

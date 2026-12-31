@@ -10,10 +10,12 @@ import { Notice } from "@/components/ui/notice";
 import { Panel, PanelHead } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
 import { changeOwnPassword } from "@/lib/auth";
+import { useT } from "@/lib/language";
 
 const FORM = "password-form";
 
 export function PasswordPanel() {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const { busy, error, setError, run } = useSubmit();
 
@@ -22,21 +24,21 @@ export function PasswordPanel() {
     setOpen(true);
   };
   const save = async (current: string, next: string) => {
-    if (await run("save", () => changeOwnPassword(current, next), "The password could not be changed.")) {
+    if (await run("save", () => changeOwnPassword(current, next), t("password.changeFailed"))) {
       setOpen(false);
-      toast.success("Password changed, your other sessions are signed out");
+      toast.success(t("password.changed"));
     }
   };
 
   return (
     <Panel>
-      <PanelHead title="Password">
-        <Button onClick={show}>Change password</Button>
+      <PanelHead title={t("password.title")}>
+        <Button onClick={show}>{t("password.change")}</Button>
       </PanelHead>
       <Drawer
         open={open}
         onClose={() => setOpen(false)}
-        title="Change password"
+        title={t("password.change")}
         footer={<DrawerButtons form={FORM} busy={busy !== null} onCancel={() => setOpen(false)} />}
       >
         <PasswordForm error={error} onSubmit={(current, next) => void save(current, next)} />
@@ -46,36 +48,37 @@ export function PasswordPanel() {
 }
 
 function PasswordForm({ error, onSubmit }: { error: string | null; onSubmit: (current: string, next: string) => void }) {
+  const t = useT();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [repeated, setRepeated] = useState("");
   const [checked, setChecked] = useState(false);
   const errors = {
-    current: current ? null : "Enter your current password",
-    next: next.length < 8 ? "At least 8 characters" : null,
-    repeated: next === repeated ? null : "The passwords do not match"
+    current: current ? null : t("password.enterCurrent"),
+    next: next.length < 8 ? t("password.length") : null,
+    repeated: next === repeated ? null : t("password.mismatch")
   };
 
   return (
     <Form id={FORM} onSubmit={() => (Object.values(errors).some(Boolean) ? setChecked(true) : onSubmit(current, next))}>
       {error ? <Notice>{error}</Notice> : null}
       <PasswordField
-        label="Current password"
+        label={t("password.current")}
         autoComplete="current-password"
         value={current}
         onChange={setCurrent}
         error={checked && errors.current}
       />
       <PasswordField
-        label="New password"
+        label={t("password.new")}
         autoComplete="new-password"
-        hint="At least 8 characters"
+        hint={t("password.length")}
         value={next}
         onChange={setNext}
         error={checked && errors.next}
       />
       <PasswordField
-        label="Repeat new password"
+        label={t("password.repeat")}
         autoComplete="new-password"
         value={repeated}
         onChange={setRepeated}
