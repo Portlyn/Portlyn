@@ -23,6 +23,7 @@ const otherWords: Record<string, string> = {
   "/audit-webhooks": "notifications webhook discord slack ntfy outage",
   "/audit-logs": "history changes activity",
   "/access-log": "traffic visitors blocked",
+  "/device-certificates": "client certificate mtls p12 authority",
   "/access-tester": "why denied check",
   "/ports": "game server minecraft tcp udp forward",
   "/clients": "vpn wireguard phone laptop",

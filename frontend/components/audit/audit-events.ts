@@ -24,6 +24,8 @@ export const resources: Record<string, Resource> = {
   auth: { label: "sign-in" },
   session: { label: "session" },
   user_credential: { label: "passkey" },
+  client_certificate: { label: "device certificate", list: "/device-certificates" },
+  client_authority: { label: "certificate authority", list: "/device-certificates" },
   api_token: { label: "API token", list: "/api-tokens" },
   audit_webhook: { label: "webhook", list: "/audit-webhooks" },
   update: { label: "update", list: "/system" },

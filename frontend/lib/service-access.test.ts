@@ -24,11 +24,27 @@ describe("service access", () => {
     });
     expect(roundTrip({ ...base, access_method: "oidc_only" }).method).toBe("oidc_only");
     expect(roundTrip({ ...base, access_method: "email_code", access_method_config: { allowed_email_domain: "example.com" } }).config).toEqual({
-      allowed_email_domain: "example.com"
+      allowed_email_domain: "example.com",
+      client_cert: ""
     });
     expect(roundTrip({ ...base, access_method: "email_code", access_method_config: { allowed_emails: ["a@example.com"] } }).config).toEqual({
-      allowed_emails: ["a@example.com"]
+      allowed_emails: ["a@example.com"],
+      client_cert: ""
     });
+    expect(roundTrip({ ...base, access_method: "client_cert" })).toMatchObject({ policy: { access_mode: "authenticated" }, method: "client_cert" });
+    expect(roundTrip({ ...base, access_method_config: { client_cert: "required" } }).config.client_cert).toBe("required");
+  });
+
+  it("does not open a public service that needs a certificate", () => {
+    const kept = roundTrip({ ...base, access_mode: "public", access_method_config: { client_cert: "required" } });
+    expect(kept).toMatchObject({ policy: { access_mode: "authenticated" }, method: "client_cert" });
+  });
+
+  it("names the certificate next to the sign-in", () => {
+    const text = (service: Partial<Service>) => whoText(sourceOfService({ ...base, ...service }), names);
+    expect(text({ access_method: "client_cert" })).toBe("Device certificate");
+    expect(text({ access_method_config: { client_cert: "required" } })).toBe("Signed in and certificate");
+    expect(text({ access_method: "pin", access_method_config: { client_cert: "accepted" } })).toBe("PIN or certificate");
   });
 
   it("never widens access with a leftover choice", () => {
@@ -40,7 +56,7 @@ describe("service access", () => {
 
   it("does not send an unchanged pin", () => {
     const draft = draftOf(sourceOfService({ ...base, access_method: "pin", access_method_config: { pin_configured: true, hint: "Birthday" } }));
-    expect(accessPayload(draft).config).toEqual({ hint: "Birthday" });
+    expect(accessPayload(draft).config).toEqual({ hint: "Birthday", client_cert: "" });
     expect(accessProblem(draft, true)).toEqual({});
     expect(accessProblem(draft, false)).toHaveProperty("pin");
   });

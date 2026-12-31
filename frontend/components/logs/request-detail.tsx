@@ -34,6 +34,7 @@ export function RequestDetail({ entry }: { entry: AccessLogEntry }) {
         entry.country || entry.asn ? ["Comes from", <PlaceValue key="place" place={entry} />] : null,
         entry.peer_addr && entry.peer_addr !== entry.remote_addr ? ["Through proxy", entry.peer_addr] : null,
         entry.user_email ? ["User", entry.user_email] : null,
+        entry.client_cert ? ["Device certificate", entry.client_cert] : null,
         ["Time", formatExact(entry.time)],
         ["Duration", formatDuration(entry.latency_ms)],
         ["Size", formatBytes(entry.bytes)],

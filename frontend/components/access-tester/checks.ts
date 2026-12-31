@@ -40,6 +40,7 @@ const decisions: Record<string, string> = {
   deny_access_window: "The service is closed at this time.",
   deny_unauthenticated: "The service needs a login.",
   deny_inactive_user: "The user is deactivated.",
+  deny_client_certificate: "The service needs a valid device certificate.",
   deny_group_lookup: "The groups of the user could not be read.",
   deny_restricted_policy: "Neither the role nor a group of the user is allowed."
 };
@@ -54,10 +55,20 @@ const labels: Record<string, string> = {
   access_rules: "Access rules",
   access_window: "Access hours",
   access_mode: "Login",
+  client_certificate: "Device certificate",
   user_resolved: "User",
   user_active: "Account",
   group_lookup: "Groups",
   restricted_policy: "Role and groups"
+};
+
+const certificateTexts: Record<string, string> = {
+  "No client certificate is sent.": "None is sent",
+  "The client certificate is not known.": "Not known",
+  "The client certificate has expired.": "Expired",
+  "The client certificate is revoked.": "Revoked",
+  "The person of the client certificate is deactivated.": "Belongs to a deactivated person",
+  "The client certificate belongs to nobody who is allowed.": "Belongs to nobody who is allowed"
 };
 
 const tones: Record<string, Tone> = { ok: "ok", fail: "bad" };
@@ -93,6 +104,8 @@ function stepText({ name, status, message }: ExplainStep, asked: Asked) {
       return message.startsWith("No access rule") ? "No rule matches" : plain(message).replace(/\.$/, "");
     case "access_window":
       return passed ? "Open at this time" : "Closed at this time";
+    case "client_certificate":
+      return certificateTexts[message] ?? message.replace(/^Client certificate (.+) is valid\.$/, "$1 is valid");
     case "access_mode":
       if (passed) return "Not needed, the service is public";
       return message.includes("restricted") ? "Needed, only for certain roles and groups" : "Needed, every user is allowed";

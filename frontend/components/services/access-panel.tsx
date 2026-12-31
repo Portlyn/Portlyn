@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { type Fact, Facts, Panel, PanelHead } from "@/components/ui/panel";
 import { countryName } from "@/lib/countries";
 import { operatorName } from "@/lib/limits";
-import { effectiveSource, whoOf, whoText } from "@/lib/service-access";
+import { effectiveSource, memberNames, whoOf } from "@/lib/service-access";
 import type { Service } from "@/lib/types";
+import { CertificateNotice } from "./certificate-notice";
 import { hoursText } from "./hours-fields";
 import styles from "./services.module.css";
 
@@ -24,19 +25,23 @@ const whoLong = {
   public: "Anyone, without signing in",
   account: "Everyone with an account",
   pin: "People who know the PIN",
-  email: "People with a code by email"
+  email: "People with a code by email",
+  certificate: "Devices with a certificate"
 };
 
 export function AccessPanel({ service, groupNames, onEdit }: { service: Service; groupNames: Map<number, string>; onEdit: () => void }) {
   const source = effectiveSource(service);
   const who = whoOf(source);
+  const beside = who !== "certificate" && who !== "public" && source.config?.client_cert;
   const group = service.use_group_policy ? service.service_groups?.[0]?.name : undefined;
   const mails = source.config?.allowed_emails?.length ? source.config.allowed_emails : [source.config?.allowed_email_domain ?? ""].filter(Boolean);
   const { ip_allowlist, ip_blocklist, allowed_countries, blocked_countries, blocked_asns, access_windows } = service;
   const operators = useOperatorNames(blocked_asns ?? []);
   const items: Fact[] = [
-    ["Who", `${who === "members" ? whoText(source, groupNames) : whoLong[who]}${group ? `, set in ${group}` : ""}`],
+    ["Who", `${who === "members" ? memberNames(source, groupNames).join(", ") || "Nobody" : whoLong[who]}${group ? `, set in ${group}` : ""}`],
     source.method === "oidc_only" && ["Sign in", "Only through single sign-on"],
+    who === "certificate" && source.mode === "restricted" && ["Groups", memberNames(source, groupNames).join(", ") || "Nobody"],
+    Boolean(beside) && ["Device certificate", beside === "required" ? "Needed as well" : "Replaces the sign-in"],
     who === "email" && ["Addresses", mails.length ? <Lines key="mails" items={mails} /> : "Any"],
     ["Networks", ip_allowlist?.length ? <Lines key="networks" items={ip_allowlist} /> : "Any"],
     ip_blocklist?.length > 0 && ["Blocked networks", <Lines key="blocked" items={ip_blocklist} />],
@@ -54,6 +59,7 @@ export function AccessPanel({ service, groupNames, onEdit }: { service: Service;
       <PanelHead title="Access">
         <Button onClick={onEdit}>Edit</Button>
       </PanelHead>
+      {who === "certificate" || beside ? <CertificateNotice serviceID={service.id} /> : null}
       <Facts items={items} />
     </Panel>
   );

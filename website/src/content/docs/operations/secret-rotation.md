@@ -3,7 +3,7 @@ title: Secret rotation
 description: Rotating the data-encryption key without downtime.
 ---
 
-This guide covers rotation of `DATA_ENCRYPTION_SECRET` used for encrypted DNS provider config.
+This guide covers rotation of `DATA_ENCRYPTION_SECRET` used for encrypted DNS provider config. The keys of device certificate authorities move to the active key at the next start.
 
 ## Dual-key window model
 

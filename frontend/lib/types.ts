@@ -1,7 +1,7 @@
 export type UserRole = "admin" | "viewer";
 export type AuthPolicy = "public" | "authenticated" | "admin_only";
 export type AccessMode = "public" | "authenticated" | "restricted";
-export type AccessMethod = "session" | "oidc_only" | "pin" | "email_code" | "";
+export type AccessMethod = "session" | "oidc_only" | "pin" | "email_code" | "client_cert" | "";
 type TLSMode = "offload" | "passthrough" | "none";
 type NodeStatus = "unknown" | "online" | "offline";
 type AuthProvider = "local" | "oidc";
@@ -100,6 +100,7 @@ export interface AccessLogEntry {
   user_id?: number;
   user_email?: string;
   access_rule?: string;
+  client_cert?: string;
   country?: string;
   asn?: number;
   operator?: string;
@@ -118,6 +119,8 @@ export interface AccessMethodConfig {
   hint?: string;
   allowed_email_domain?: string;
   allowed_emails?: string[];
+  /** What a device certificate means next to the sign-in. */
+  client_cert?: "" | "required" | "accepted";
 }
 
 export interface Domain {

@@ -50,7 +50,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Per service routes by domain and path
 - Raw TCP and UDP port forwards for game servers, SSH and the like, directly or through a node
 - Access modes: `public`, `authenticated`, `restricted`
-- Access methods per route: session, OIDC SSO, PIN, email code, magic link
+- Access methods per route: session, OIDC SSO, PIN, email code, magic link, device certificate
 - User groups and service groups for reusable policy
 - Access windows with timezone aware weekday and time ranges
 - IP allow and block lists, country allow and block lists and blocked network operators, per service and port. The country database loads and updates itself
