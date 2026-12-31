@@ -246,12 +246,12 @@ func (s *Service) localLoginDisabled(ctx context.Context) bool {
 
 func (s *Service) Login(ctx context.Context, email, password string, meta RequestMetadata) (*LoginResult, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	now := time.Now().UTC()
 	if s.localLoginDisabled(ctx) {
 		s.observeAuth("password", "local_login_disabled")
 		return nil, ErrLocalLoginDisabled
 	}
-	if s.isRateLimited(ctx, "pwd:"+email, now) || s.isRateLimited(ctx, "pwd-ip:"+rateLimitRemoteAddr(meta.RemoteAddr), now) {
+	limits := s.passwordLimits(email, meta.RemoteAddr)
+	if !s.countAttempt(ctx, limits) {
 		s.observeAuth("password", "rate_limited")
 		return nil, ErrRateLimited
 	}
@@ -279,6 +279,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 	if !user.Active {
 		s.observeAuth("password", "inactive")
 		return nil, ErrInactiveUser
+	s.forgetAttempt(ctx, limits)
 	}
 
 	result, err := s.completePrimaryLogin(ctx, user, meta)
@@ -769,20 +770,24 @@ func rateLimitRemoteAddr(remoteAddr string) string {
 
 func (s *Service) isRateLimited(ctx context.Context, key string, now time.Time) bool {
 	if s.distributedRateLimiter != nil {
-		allowed, _, _, err := s.distributedRateLimiter.Allow(ctx, key, s.rateLimit.LoginAttempts, s.rateLimit.Window)
+		allowed, _, _, err := s.distributedRateLimiter.Allow(ctx, key, limit, s.rateLimit.Window)
 		if err != nil {
 			if s.fallbackRateLimiter == nil {
 				return true
 			}
-			allowed, _, _, _ = s.fallbackRateLimiter.Allow(ctx, key, s.rateLimit.LoginAttempts, s.rateLimit.Window)
+			allowed, _, _, _ = s.fallbackRateLimiter.Allow(ctx, key, limit, s.rateLimit.Window)
 		}
 		if !allowed && s.metrics != nil {
 			namespace := strings.SplitN(key, ":", 2)[0]
 			s.metrics.ObserveRateLimit(namespace)
 		}
 		return !allowed
-	}
 	_ = now
+	return s.exceedsLimit(ctx, key, s.rateLimit.LoginAttempts)
+}
+
+func (s *Service) exceedsLimit(ctx context.Context, key string, limit int) bool {
+	}
 	return false
 }
 
