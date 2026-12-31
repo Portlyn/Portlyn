@@ -609,18 +609,18 @@ type Session struct {
 type AuditLog struct {
 	ID           uint      `gorm:"primaryKey" json:"id"`
 	Timestamp    time.Time `gorm:"index;not null" json:"timestamp"`
-	RequestID    string    `gorm:"size:64;index" json:"request_id"`
+	RequestID    string    `gorm:"type:text;index" json:"request_id"`
 	UserID       *uint     `gorm:"index" json:"user_id"`
-	Action       string    `gorm:"size:128;not null" json:"action"`
-	ResourceType string    `gorm:"size:128;not null;index" json:"resource_type"`
+	Action       string    `gorm:"type:text;not null" json:"action"`
+	ResourceType string    `gorm:"type:text;not null;index" json:"resource_type"`
 	ResourceID   *uint     `gorm:"index" json:"resource_id"`
-	Method       string    `gorm:"size:16;index" json:"method"`
-	Host         string    `gorm:"size:255;index" json:"host"`
+	Method       string    `gorm:"type:text;index" json:"method"`
+	Host         string    `gorm:"type:text;index" json:"host"`
 	Path         string    `gorm:"type:text" json:"path"`
 	StatusCode   int       `gorm:"index" json:"status_code"`
 	LatencyMs    int64     `gorm:"not null;default:0" json:"latency_ms"`
-	RemoteAddr   string    `gorm:"size:255" json:"remote_addr"`
-	UserAgent    string    `gorm:"size:512" json:"user_agent"`
+	RemoteAddr   string    `gorm:"type:text" json:"remote_addr"`
+	UserAgent    string    `gorm:"type:text" json:"user_agent"`
 	Details      string    `gorm:"type:text" json:"details"`
 	PrevHash     string    `gorm:"size:128;index" json:"prev_hash"`
 	Hash         string    `gorm:"size:128;index" json:"hash"`

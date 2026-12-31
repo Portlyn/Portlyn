@@ -180,6 +180,7 @@ var migrations = []Migration{
 	devicesOfPeople,
 	clientCertificates,
 	languages,
+	auditTextColumns,
 }
 
 // Each migration commits together with its bookkeeping row, so a crash
