@@ -18,6 +18,7 @@ import (
 	"portlyn/internal/domain"
 	"portlyn/internal/observability"
 	"portlyn/internal/store"
+	"portlyn/internal/store/storetest"
 )
 
 func TestIntegrationOTPLoginFlow(t *testing.T) {
@@ -160,6 +161,7 @@ func newIntegrationServer(t *testing.T, mutate ...func(*config.Config)) (*Server
 		}
 	}
 
+	storetest.Migrated(t, cfg.DatabasePath)
 	db, err := store.NewDatabase(cfg)
 	if err != nil {
 		t.Fatalf("new database: %v", err)
