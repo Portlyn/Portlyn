@@ -163,7 +163,7 @@ services:
       EXEC: "0"
       IMAGES: "0"
       VOLUMES: "0"
-      NETWORKS: "0"
+      NETWORKS: "1"
       SERVICES: "0"
       TASKS: "0"
       SECRETS: "0"
