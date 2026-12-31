@@ -7,6 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Form, PasswordField, TextField } from "@/components/ui/field";
 import { CopyLine } from "@/components/ui/notice";
 import type { Prompt } from "./ssh-session";
+import styles from "./terminal.module.css";
 
 export function TrustDialog({ name, fingerprint, onAnswer }: { name: string; fingerprint: string; onAnswer: (yes: boolean) => void }) {
   return (
@@ -24,8 +25,10 @@ export function TrustDialog({ name, fingerprint, onAnswer }: { name: string; fin
         </>
       }
     >
-      <p>Compare the fingerprint with the one on the machine.</p>
-      <CopyLine value={fingerprint} label="Copy fingerprint" />
+      <div className={styles.compare}>
+        <p>Compare the fingerprint with the one on the machine.</p>
+        <CopyLine value={fingerprint} label="Copy fingerprint" />
+      </div>
     </Dialog>
   );
 }

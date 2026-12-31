@@ -54,11 +54,13 @@ export default function VncView({ info }: { info: TerminalInfo }) {
   const box = useRef<HTMLDivElement>(null);
   const typing = useRef<HTMLTextAreaElement>(null);
   const client = useRef<Client | null>(null);
+  const leaving = useRef(false);
   useLeaveWarning(phase === "open");
 
   useEffect(() => {
     if (!box.current) return;
     let gone = false;
+    leaving.current = false;
     const socket = openSocket();
     const rfb = new RFB(box.current, socket) as Client;
     rfb.scaleViewport = true;
@@ -66,7 +68,8 @@ export default function VncView({ info }: { info: TerminalInfo }) {
     client.current = rfb;
     socket.addEventListener("close", (event) => {
       if (gone) return;
-      void endReason(event).then((why) => {
+      const known = leaving.current ? Promise.resolve("closed") : endReason(event);
+      void known.then((why) => {
         if (gone) return;
         client.current = null;
         setFingerprint("");
@@ -74,10 +77,7 @@ export default function VncView({ info }: { info: TerminalInfo }) {
         setPhase("ended");
       });
     });
-    rfb.addEventListener("connect", () => {
-      setPhase("open");
-      rfb.focus();
-    });
+    rfb.addEventListener("connect", () => setPhase("open"));
     rfb.addEventListener("credentialsrequired", ({ detail }) => {
       setFields(detail.types);
       setPhase("login");
@@ -94,12 +94,22 @@ export default function VncView({ info }: { info: TerminalInfo }) {
     };
   }, [attempt]);
 
+  // Hidden elements cannot take the focus, so this waits for the picture to show.
+  useEffect(() => {
+    if (phase === "open") client.current?.focus();
+  }, [phase]);
+
   const again = () => {
     setRefused(false);
     setReason("");
     setRemoteText("");
     setPhase("connecting");
     setAttempt(attempt + 1);
+  };
+
+  const leave = () => {
+    leaving.current = true;
+    client.current?.disconnect();
   };
 
   const send = (key: string) => {
@@ -140,8 +150,10 @@ export default function VncView({ info }: { info: TerminalInfo }) {
                 <Button onClick={() => void navigator.clipboard.writeText(remoteText).then(() => toast.success("Copied."))}>Copy</Button>
               ) : null}
               {clipboard ? <Button onClick={paste}>Paste</Button> : null}
-              <Button onClick={() => client.current?.sendCtrlAltDel()}>Ctrl Alt Del</Button>
-              <Button onClick={() => client.current?.disconnect()}>Disconnect</Button>
+              <Button className={styles.wideOnly} onClick={() => client.current?.sendCtrlAltDel()}>
+                Ctrl Alt Del
+              </Button>
+              <Button onClick={leave}>Disconnect</Button>
             </>
           }
           keys={
@@ -189,7 +201,7 @@ export default function VncView({ info }: { info: TerminalInfo }) {
           onAnswer={(yes) => {
             setFingerprint("");
             if (yes) client.current?.approveServer();
-            else client.current?.disconnect();
+            else leave();
           }}
         />
       ) : null}

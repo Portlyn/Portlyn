@@ -139,7 +139,7 @@ function ServiceDetail({ id }: { id: number }) {
         {isTerminal(item.kind) ? <TerminalPanel service={item} /> : null}
         <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={() => layer.show("access")} />
         <RulesPanel rules={item.access_rules ?? []} onEdit={() => layer.show("rules")} />
-        <UptimePanel serviceID={item.id} />
+        {item.kind === "vnc" ? null : <UptimePanel serviceID={item.id} />}
         <RecentRequests serviceID={item.id} />
       </Columns>
 

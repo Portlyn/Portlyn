@@ -85,6 +85,15 @@
   resize: none;
 }
 
+.compare {
+  display: grid;
+  gap: 10px;
+}
+
+.compare p {
+  margin: 0;
+}
+
 .keys {
   display: none;
   gap: 6px;
@@ -121,5 +130,11 @@
 @media (pointer: coarse) {
   .keys {
     display: flex;
+  }
+}
+
+@media (max-width: 480px) {
+  .wideOnly {
+    display: none;
   }
 }

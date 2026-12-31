@@ -77,6 +77,11 @@ export default function SshView({ info }: { info: TerminalInfo }) {
     };
   }, []);
 
+  // Hidden elements cannot take the focus, so this waits for the terminal to show.
+  useEffect(() => {
+    if (phase === "open") terminal.current?.focus();
+  }, [phase]);
+
   const connect = (login: Credentials) => {
     const term = terminal.current;
     if (!term) return;
@@ -93,7 +98,6 @@ export default function SshView({ info }: { info: TerminalInfo }) {
           setPrompt(null);
           setShellSeen(true);
           setPhase("open");
-          term.focus();
         },
         onOutput: (data, done) => term.write(data, done),
         onHostKey: setHostKey,
@@ -150,7 +154,7 @@ export default function SshView({ info }: { info: TerminalInfo }) {
       <div hidden={!shellSeen}>
         <SessionFrame
           info={info}
-          notice={phase === "ended" ? <EndNotice reason={reason} name={info.name} onAgain={again} /> : null}
+          notice={shellSeen && phase === "ended" ? <EndNotice reason={reason} name={info.name} onAgain={again} /> : null}
           buttons={
             <>
               {clipboard ? <Button onClick={copy}>Copy</Button> : null}
