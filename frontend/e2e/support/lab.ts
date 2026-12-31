@@ -2,6 +2,8 @@ import { type APIRequestContext, type Browser, type BrowserContext, type Browser
 
 import { ADMIN_EMAIL, ADMIN_PASSWORD, liveOnly, liveReason } from "../helpers";
 import { type FakeApp, startApp } from "./app";
+import { type MailServer, startMailServer } from "./mail";
+import { startTools, type Tools } from "./tools";
 
 export type Service = { id: number; name: string; hostname: string };
 export type Account = { id: number; email: string; password: string };
@@ -154,7 +156,7 @@ export async function enter(context: BrowserContext, baseURL: string, { email, p
   await api.request.dispose();
 }
 
-export const test = base.extend<{ lab: Lab; admin: Page }, { api: Api }>({
+export const test = base.extend<{ lab: Lab; admin: Page }, { api: Api; mail: MailServer; tools: Tools }>({
   api: [
     async ({}, use) => {
       const api = await Api.signIn(process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000");
@@ -162,6 +164,26 @@ export const test = base.extend<{ lab: Lab; admin: Page }, { api: Api }>({
       await api.request.dispose();
     },
     { scope: "worker" }
+  ],
+  /** Set as the email server of the hub. */
+  mail: [
+    async ({ api }, use) => {
+      const mail = await startMailServer();
+      const settings = { smtp_enabled: true, smtp_host: "127.0.0.1", smtp_port: mail.port, smtp_username: "", smtp_encryption: "none", smtp_from_email: "hub@example.test" };
+      await api.patch("/settings/auth", settings);
+      await use(mail);
+      await api.patch("/settings/auth", { smtp_enabled: false });
+      await mail.close();
+    },
+    { scope: "worker" }
+  ],
+  tools: [
+    async ({}, use) => {
+      const tools = await startTools();
+      await use(tools);
+      tools.close();
+    },
+    { scope: "worker", timeout: 120_000 }
   ],
   lab: async ({ api, browser }, use) => {
     const lab = new Lab(api, browser);
