@@ -5,12 +5,24 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 )
 
 func TestTrafficOfSeveralHubsAddsUp(t *testing.T) {
-	db := newMigrationTestDB(t)
+	trafficOfSeveralHubsAddsUp(t, newMigrationTestDB(t))
+}
+
+func TestPostgresTrafficOfSeveralHubsAddsUp(t *testing.T) {
+	db := newPostgresTestDB(t)
+	dropEverything(t, db)
+	trafficOfSeveralHubsAddsUp(t, db)
+}
+
+func trafficOfSeveralHubsAddsUp(t *testing.T, db *gorm.DB) {
+	t.Helper()
 	ctx := context.Background()
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatal(err)

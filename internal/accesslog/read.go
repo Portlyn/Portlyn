@@ -16,7 +16,7 @@ const (
 	pageLimit  = 1000
 	pageBytes  = 256 << 20
 	pageTime   = 2 * time.Second
-	refusedTop = 20
+	refusedTop = 10
 )
 
 // Page is a stretch of the log, newest first.
