@@ -81,7 +81,7 @@ func (s *Server) handleUnblockAddress(w stdhttp.ResponseWriter, r *stdhttp.Reque
 // blockableNetwork refuses what would lock out the admin or everybody.
 func (s *Server) blockableNetwork(w stdhttp.ResponseWriter, r *stdhttp.Request, raw string) (netip.Prefix, bool) {
 	network, ok := limits.ParsePrefix(raw)
-	if !ok || network.Addr().IsUnspecified() || network.Addr().IsLoopback() || network.Addr().Is4() && network.Bits() < 24 || network.Addr().Is6() && network.Bits() < 48 {
+	if !ok || network.Addr().Is4In6() || network.Addr().IsUnspecified() || network.Addr().IsLoopback() || network.Addr().Is4() && network.Bits() < 24 || network.Addr().Is6() && network.Bits() < 48 {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", "address is not a single IP address or a small network")
 		return network, false
 	}
@@ -110,6 +110,8 @@ func networkText(network netip.Prefix) string {
 }
 
 func (s *Server) changeBlockLists(w stdhttp.ResponseWriter, r *stdhttp.Request, action string, network netip.Prefix, change func(domain.JSONStringSlice) domain.JSONStringSlice) {
+	s.blocking.Lock()
+	defer s.blocking.Unlock()
 	lists, err := s.blockLists(r.Context())
 	if err != nil {
 		s.internalError(w, err)
@@ -148,6 +150,10 @@ func (s *Server) changeBlockLists(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 		if err := s.portForwarder.Sync(context.WithoutCancel(r.Context())); err != nil {
 			s.logger.Warn("port forwards: sync failed", "error", err)
 		}
+	}
+	if action == "unblock_address" && lists.contain(networkText(network)) {
+		writeError(w, stdhttp.StatusConflict, "still_blocked", "a larger blocked network contains this address")
+		return
 	}
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"address": networkText(network), "blocked": lists.contain(networkText(network))})
 }

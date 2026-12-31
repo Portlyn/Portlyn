@@ -1273,6 +1273,7 @@ paths:
         - { in: query, name: address, required: true, schema: { type: string } }
       responses:
         "200": { description: No longer blocked }
+        "409": { description: "A larger blocked network contains the address, or nothing to protect" }
 
   /settings/request-log:
     get:

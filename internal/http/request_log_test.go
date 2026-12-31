@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -194,10 +196,31 @@ func TestBlockingAnAddressEverywhere(t *testing.T) {
 		"127.0.0.1":       http.StatusBadRequest,
 		"example.com":     http.StatusBadRequest,
 		"198.51.100.0/24": http.StatusOK,
+
+		"::ffff:203.0.113.0/120": http.StatusBadRequest,
 	} {
 		if status := g.send("POST", "/blocked-addresses", `{"address":"`+address+`"}`, nil); status != want {
 			t.Errorf("%s: %d, want %d", address, status, want)
 		}
+	}
+	if status := g.send("DELETE", "/blocked-addresses?address=198.51.100.1", "", nil); status != http.StatusConflict {
+		t.Errorf("still blocked by the network, but %d", status)
+	}
+}
+
+func TestBlockingSeveralAddressesAtOnce(t *testing.T) {
+	g := newGeoServer(t)
+	item := g.service("photos")
+	var running sync.WaitGroup
+	for i := range 8 {
+		running.Go(func() {
+			g.send("POST", "/blocked-addresses", fmt.Sprintf(`{"address":"198.51.100.%d"}`, i+1), nil)
+		})
+	}
+	running.Wait()
+	site, err := g.domains.GetByID(context.Background(), item.DomainID)
+	if err != nil || len(site.IPBlocklist) != 8 {
+		t.Fatalf("%v %v", site.IPBlocklist, err)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -84,6 +85,7 @@ type Server struct {
 	nodePolls        nodePolls
 	monitoring       *store.MonitorStore
 	traffic          *store.TrafficStore
+	blocking         sync.Mutex
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
