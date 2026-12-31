@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"errors"
+	"fmt"
 	stdhttp "net/http"
 	"strings"
 
@@ -201,7 +202,9 @@ func (s *Server) handleSendTestEmail(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		case errors.Is(err, auth.ErrSMTPNotConfigured):
 			writeError(w, stdhttp.StatusConflict, "smtp_not_configured", "smtp is not configured")
 		default:
-			writeError(w, stdhttp.StatusBadGateway, "smtp_delivery_failed", "test email could not be delivered")
+			reason := strings.TrimPrefix(err.Error(), auth.ErrSMTPDeliveryFailed.Error()+": ")
+			reason = strings.Join(strings.Fields(strings.ToValidUTF8(reason, "")), " ")
+			writeError(w, stdhttp.StatusBadGateway, "smtp_delivery_failed", fmt.Sprintf("The email could not be sent. %.300s", reason))
 		}
 		return
 	}
