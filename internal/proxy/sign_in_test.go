@@ -410,3 +410,23 @@ func TestDashboardHSTSLeavesOtherSubdomainsAlone(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestVisitorsCannotPickTheirAddress(t *testing.T) {
+	route := protectedRoute(echo(t))
+	route.EffectivePolicy.AccessMode = domain.AccessModePublic
+	route.AllowCIDRs = []string{"192.168.0.0/16"}
+	gate := newGate(t, ManagerOptions{TrustedProxyCIDRs: []string{"203.0.113.5/32"}}, route)
+	for name, tt := range map[string]struct {
+		chain []string
+		want  int
+	}{
+		"at home":                       {[]string{"192.168.1.7"}, http.StatusOK},
+		"elsewhere":                     {[]string{"198.51.100.7"}, http.StatusForbidden},
+		"faked in front of the address": {[]string{"192.168.1.7, 198.51.100.7"}, http.StatusForbidden},
+		"faked in a line of its own":    {[]string{"192.168.1.7", "198.51.100.7"}, http.StatusForbidden},
+	} {
+		if rec := gate.serve(http.MethodGet, "https://wiki.other.test/", http.Header{"X-Forwarded-For": tt.chain}); rec.Code != tt.want {
+			t.Errorf("%s: %d", name, rec.Code)
+		}
+	}
+}

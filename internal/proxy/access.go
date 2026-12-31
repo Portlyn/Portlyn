@@ -415,7 +415,9 @@ func (m *Manager) forwardedClientIP(r *http.Request) (netip.Addr, bool) {
 	if !m.requestFromTrustedProxy(r) {
 		return netip.Addr{}, false
 	}
-	if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), m.trustedProxyCIDRs); ok {
+	// HAProxy adds a line of its own after the one the visitor sent.
+	chain := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	if addr, ok := clientIPFromForwardedChain(chain, m.trustedProxyCIDRs); ok {
 		return addr, true
 	}
 	addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-Ip")))
