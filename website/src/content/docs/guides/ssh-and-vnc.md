@@ -27,6 +27,8 @@ The first admin who connects compares the fingerprint and confirms it. Until the
 for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$key"; done
 ```
 
+Host certificates are not used, only the key itself counts.
+
 If the machine later shows another key, all connections are refused, before a password is sent. After a reinstall, open the service in the dashboard and choose **Forget** next to the key, then connect again as an admin.
 
 ## Sessions
@@ -36,6 +38,8 @@ The page of the service lists the open sessions, and an admin can end them. A se
 - within a few seconds when the account, its group, the session or a rule no longer allows it
 - after 30 minutes without input
 - when the hub restarts
+
+With several hubs that do not share Redis, a change to the service itself can take half a minute on the other hubs.
 
 A user can have 10 sessions at a time, a hub 200. The audit log has the start and end of each session with user, target and account on the machine, and sign-ins that failed. It never has what was typed or shown.
 
