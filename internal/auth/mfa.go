@@ -241,6 +241,7 @@ func (s *Service) beginMFAChallenge(ctx context.Context, user *domain.User, meta
 	}, nil
 }
 
+// CompleteMFA also names the user when the code is wrong.
 func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta RequestMetadata) (*LoginResult, error) {
 	now := time.Now().UTC()
 	if s.isRateLimited(ctx, "mfa-ip:"+rateLimitRemoteAddr(meta.RemoteAddr), now) {
@@ -284,7 +285,7 @@ func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta R
 			_ = s.loginTokens.MarkUsed(ctx, item.ID, now)
 		}
 		s.observeAuth("mfa", "invalid_code")
-		return nil, ErrMFACodeInvalid
+		return &LoginResult{User: user}, ErrMFACodeInvalid
 	}
 	if err := s.loginTokens.MarkUsed(ctx, item.ID, now); err != nil {
 		return nil, err
@@ -295,7 +296,7 @@ func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta R
 		if err := s.users.UpdateFieldsIf(ctx, user, guard, "mfa_recovery_codes", "mfa_last_totp_counter"); err != nil {
 			if errors.Is(err, store.ErrStale) {
 				s.observeAuth("mfa", "invalid_code")
-				return nil, ErrMFACodeInvalid
+				return &LoginResult{User: user}, ErrMFACodeInvalid
 			}
 			return nil, err
 		}

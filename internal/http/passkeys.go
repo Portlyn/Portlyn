@@ -165,6 +165,7 @@ func (s *Server) handleFinishPasskeyLogin(w stdhttp.ResponseWriter, r *stdhttp.R
 	}
 	userID, err := s.webauthn.FinishLogin(r.Context(), sessionID, r)
 	if err != nil {
+		_ = s.audit.LogRequest(r.Context(), r, nil, "login_failed", "auth", nil, map[string]any{"method": "passkey"})
 		writeError(w, stdhttp.StatusUnauthorized, "passkey_failed", err.Error())
 		return
 	}

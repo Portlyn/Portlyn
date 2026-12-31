@@ -312,7 +312,11 @@ func (s *Service) RevokeAllUserSessions(ctx context.Context, userID uint) error 
 	if s.sessions == nil {
 		return nil
 	}
-	if err := s.sessions.RevokeByUser(ctx, userID, time.Now().UTC()); err != nil {
+	now := time.Now().UTC()
+	if err := s.loginTokens.InvalidateOutstandingByUserScope(ctx, userID, mfaLoginScope, now); err != nil {
+		return err
+	}
+	if err := s.sessions.RevokeByUser(ctx, userID, now); err != nil {
 		return err
 	}
 	s.InvalidateUser(userID)
@@ -323,7 +327,12 @@ func (s *Service) RevokeOtherUserSessions(ctx context.Context, userID uint, keep
 	if s.sessions == nil {
 		return nil
 	}
-	if err := s.sessions.RevokeByUserExcept(ctx, userID, keepSessionID, time.Now().UTC()); err != nil {
+	now := time.Now().UTC()
+	// Somebody can be between the password and the second factor.
+	if err := s.loginTokens.InvalidateOutstandingByUserScope(ctx, userID, mfaLoginScope, now); err != nil {
+		return err
+	}
+	if err := s.sessions.RevokeByUserExcept(ctx, userID, keepSessionID, now); err != nil {
 		return err
 	}
 	s.InvalidateUser(userID)
