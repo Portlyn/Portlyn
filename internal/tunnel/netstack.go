@@ -35,7 +35,7 @@ const (
 
 type DialFunc func(network, address string) (net.Conn, error)
 
-type PacketFilter func(src, dst netip.Addr) bool
+type PacketFilter func(Flow) bool
 
 type NetStack struct {
 	ep             *channel.Endpoint
@@ -187,13 +187,8 @@ func (n *NetStack) allowInbound(packet []byte) bool {
 	if filter == nil {
 		return true
 	}
-	if len(packet) < header.IPv4MinimumSize {
-		return false
-	}
-	ip := header.IPv4(packet)
-	src := netip.AddrFrom4(ip.SourceAddress().As4())
-	dst := netip.AddrFrom4(ip.DestinationAddress().As4())
-	return (*filter)(src, dst)
+	flow, ok := flowOf(packet)
+	return ok && (*filter)(flow)
 }
 
 func (n *NetStack) WriteNotify() {

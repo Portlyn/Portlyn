@@ -53,3 +53,15 @@ func (s *ClientStore) Delete(ctx context.Context, id uint) error {
 	}
 	return nil
 }
+
+func (s *ClientStore) GetByTunnelIP(ctx context.Context, address string) (*domain.Client, error) {
+	var client domain.Client
+	err := s.db.WithContext(ctx).Where("wg_tunnel_ip = ?", address).Order("id asc").First(&client).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &client, nil
+}

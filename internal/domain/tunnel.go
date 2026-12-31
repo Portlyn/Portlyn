@@ -28,5 +28,9 @@ func TunnelEndpoint(settings *AppSettings) string {
 // IssuedConfig sums up the parts of a device config that only the hub can
 // change. A device needs a new config once they differ.
 func IssuedConfig(settings *AppSettings, tunnelIP string) string {
-	return strings.Join([]string{TunnelEndpoint(settings), strings.TrimSpace(settings.TunnelServerPublicKey), strings.TrimSpace(tunnelIP)}, " ")
+	parts := []string{TunnelEndpoint(settings), strings.TrimSpace(settings.TunnelServerPublicKey), strings.TrimSpace(tunnelIP)}
+	if settings.TunnelDNSEnabled {
+		parts = append(parts, "dns="+strings.TrimSpace(settings.TunnelServerTunnelIP))
+	}
+	return strings.Join(parts, " ")
 }

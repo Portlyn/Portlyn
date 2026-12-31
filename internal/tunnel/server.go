@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"slices"
@@ -35,6 +36,8 @@ type Server struct {
 	config     serverConfig
 	forwarding atomic.Pointer[[]ForwardRule]
 	peers      map[string]PeerSpec
+	services   HubServices
+	listeners  []io.Closer
 }
 
 type serverConfig struct {
@@ -42,11 +45,6 @@ type serverConfig struct {
 	port   int
 	cidr   netip.Prefix
 	ip     netip.Addr
-}
-
-type ForwardRule struct {
-	Sources      []netip.Prefix
-	Destinations []netip.Prefix
 }
 
 func NewServer(opts ServerOptions) *Server {
@@ -131,8 +129,8 @@ func (s *Server) startLocked(cfg serverConfig) error {
 		}
 		return fmt.Errorf("tunnel: start: %w", err)
 	}
-	netStack.SetInboundFilter(func(src, dst netip.Addr) bool {
-		return dst == cfg.ip || s.forwardAllowed(src, dst)
+	netStack.SetInboundFilter(func(flow Flow) bool {
+		return flow.Dst == cfg.ip || s.forwardAllowed(flow)
 	})
 	netStack.EnableForwarding()
 
@@ -141,6 +139,10 @@ func (s *Server) startLocked(cfg serverConfig) error {
 	s.config = cfg
 	s.peers = map[string]PeerSpec{}
 	s.started = true
+	if err := s.openListenersLocked(); err != nil {
+		s.stopLocked()
+		return err
+	}
 	return nil
 }
 
@@ -154,6 +156,7 @@ func (s *Server) stopLocked() {
 	if !s.started {
 		return
 	}
+	s.closeListenersLocked()
 	s.device.Close()
 	s.device = nil
 	s.net = nil
@@ -246,13 +249,13 @@ func (s *Server) SetForwardRules(rules []ForwardRule) {
 	s.forwarding.Store(&copied)
 }
 
-func (s *Server) forwardAllowed(src, dst netip.Addr) bool {
+func (s *Server) forwardAllowed(flow Flow) bool {
 	rules := s.forwarding.Load()
 	if rules == nil {
 		return false
 	}
 	for _, rule := range *rules {
-		if prefixesContain(rule.Sources, src) && prefixesContain(rule.Destinations, dst) {
+		if rule.allows(flow) {
 			return true
 		}
 	}

@@ -380,6 +380,8 @@ type Client struct {
 	ID              uint       `gorm:"primaryKey" json:"id"`
 	Name            string     `gorm:"size:255;not null" json:"name"`
 	Description     string     `gorm:"type:text" json:"description"`
+	UserID          *uint      `gorm:"index" json:"user_id"`
+	Ports           string     `gorm:"size:512;not null;default:''" json:"ports"`
 	WGPublicKey     string     `gorm:"size:64;index" json:"wg_public_key"`
 	WGTunnelIP      string     `gorm:"size:64;index" json:"wg_tunnel_ip"`
 	WGAllowedIPs    string     `gorm:"size:512" json:"wg_allowed_ips"`
@@ -531,6 +533,8 @@ type Service struct {
 	AccessWindows        AccessWindowList `gorm:"type:text;not null;default:'[]'" json:"access_windows"`
 	AccessRules          AccessRuleList   `gorm:"type:text;not null;default:'[]'" json:"access_rules"`
 	LoginHosts           JSONStringSlice  `gorm:"type:text;not null;default:'[]'" json:"login_hosts"`
+	DevicesOnly          bool             `gorm:"not null;default:false" json:"devices_only"`
+	DeviceSignInDisabled bool             `gorm:"not null;default:false" json:"device_sign_in_disabled"`
 	LastDeployedAt       *time.Time       `json:"last_deployed_at"`
 	DeploymentRevision   uint64           `gorm:"not null;default:0" json:"deployment_revision"`
 	Enabled              bool             `gorm:"not null;default:true" json:"enabled"`
@@ -711,6 +715,9 @@ type AppSettings struct {
 	TunnelCIDR                string          `gorm:"size:64;not null;default:'10.42.0.0/16'" json:"tunnel_cidr"`
 	TunnelServerTunnelIP      string          `gorm:"size:64;not null;default:'10.42.0.1'" json:"tunnel_server_tunnel_ip"`
 	TunnelConfigPath          string          `gorm:"size:512" json:"tunnel_config_path"`
+	TunnelDNSEnabled          bool            `gorm:"column:tunnel_dns_enabled;not null;default:false" json:"tunnel_dns_enabled"`
+	TunnelDNSResolver         string          `gorm:"column:tunnel_dns_resolver;size:255;not null;default:''" json:"tunnel_dns_resolver"`
+	DevicesPerPerson          int             `gorm:"not null;default:0" json:"devices_per_person"`
 	GeoIPDBPath               string          `gorm:"size:512" json:"geoip_db_path"`
 	CountryDatabaseEnabled    bool            `gorm:"not null;default:false" json:"country_database_enabled"`
 	CrowdSecEnabled           bool            `gorm:"not null;default:false" json:"crowdsec_enabled"`
