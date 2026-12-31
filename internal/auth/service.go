@@ -657,6 +657,9 @@ func (s *Service) InvalidateUser(userID uint) {
 }
 
 func (s *Service) InvalidateAll() {
+	if s.settings != nil {
+		s.settings.Forget()
+	}
 	if s.distributedAuthCache != nil {
 		_ = s.distributedAuthCache.Flush(context.Background())
 	}

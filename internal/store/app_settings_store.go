@@ -78,6 +78,10 @@ func (s *AppSettingsStore) RequiresMFAForAdmins(ctx context.Context) (bool, erro
 	return settings.RequireMFAForAdmins, nil
 }
 
+// Forget reads the settings again at the next question, after another hub
+// changed something.
+func (s *AppSettingsStore) Forget() { s.adminMFA.Store(nil) }
+
 func (s *AppSettingsStore) Upsert(ctx context.Context, item *domain.AppSettings) error {
 	item.ID = appSettingsSingletonID
 	encrypted := *item
