@@ -1,4 +1,4 @@
-import { liveOnly, liveReason, signInExpectingSuccess } from "./helpers";
+import { chooseIn, liveOnly, liveReason, signInExpectingSuccess } from "./helpers";
 import { expect, test } from "./support/lab";
 
 test.describe("people", () => {
@@ -48,9 +48,7 @@ test.describe("people", () => {
     await admin.getByRole("button", { name: "Invite", exact: true }).click();
     const drawer = admin.getByRole("dialog", { name: "Invite somebody" });
     await drawer.getByLabel("Email", { exact: true }).fill(email);
-    await drawer.getByRole("combobox", { name: "Groups" }).click();
-    await admin.getByRole("option", { name: `Choir ${lab.tag}` }).click();
-    await admin.keyboard.press("Escape");
+    await chooseIn(admin, "Groups", `Choir ${lab.tag}`);
     await drawer.getByRole("button", { name: "Invite", exact: true }).click();
     await expect(admin.getByRole("dialog", { name: `Invitation for ${email}` })).toBeVisible();
     await expect.poll(() => mail.to(email).length).toBe(1);

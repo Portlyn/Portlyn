@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { chooseIn } from "./helpers";
 import { expect, liveOnly, liveReason, test } from "./support/lab";
 
 const FRANCE = "203.0.113.20";
@@ -20,11 +21,7 @@ test.describe("limits", () => {
     const service = await lab.service("Radio", await lab.app("On air"), "public");
     await admin.goto(`/services/detail?id=${service.id}`);
     await admin.locator("section").filter({ has: admin.getByRole("heading", { name: "Access", exact: true }) }).getByRole("button", { name: "Edit" }).click();
-    await admin.getByText("Limits and message", { exact: true }).click();
-    await admin.getByRole("combobox", { name: "Allowed countries" }).click();
-    await admin.keyboard.type("Germ");
-    await admin.getByRole("option", { name: "Germany" }).click();
-    await admin.keyboard.press("Escape");
+    await chooseIn(admin, "Allowed countries", "Germany", "Germ");
     await admin.getByRole("button", { name: "Save", exact: true }).click();
     await expect(admin.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
 

@@ -14,7 +14,12 @@ export async function startTools() {
   const folder = mkdtempSync(path.join(tmpdir(), "portlyn-e2e-"));
   const binary = path.join(folder, "tools");
   const countries = path.join(folder, "countries.mmdb");
-  execFileSync("go", ["build", "-o", binary, "./scripts/e2e-tools"], { cwd: root, stdio: "inherit" });
+  try {
+    execFileSync("go", ["build", "-o", binary, "./scripts/e2e-tools"], { cwd: root, stdio: "inherit" });
+  } catch (error) {
+    rmSync(folder, { recursive: true, force: true });
+    throw error;
+  }
   const server = spawn(binary, [countries, SSH_USER, SSH_PASSWORD], { stdio: ["ignore", "pipe", "inherit"] });
   const port = await new Promise<number>((resolve, reject) => {
     server.once("exit", (code) => reject(new Error(`the SSH server ended with ${code}`)));

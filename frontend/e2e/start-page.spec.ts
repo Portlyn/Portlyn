@@ -1,3 +1,4 @@
+import { chooseIn } from "./helpers";
 import { expect, liveOnly, liveReason, test } from "./support/lab";
 import { askGame, startGameServer } from "./support/game";
 
@@ -44,9 +45,7 @@ test.describe("start page and game servers", () => {
     await admin.getByRole("button", { name: "New link" }).click();
     const form = admin.getByRole("dialog", { name: "New link" });
     await form.getByLabel("Name", { exact: true }).fill("Friday");
-    await form.getByRole("combobox", { name: "Ports" }).click();
-    await admin.getByRole("option", { name: "Castle" }).click();
-    await admin.keyboard.press("Escape");
+    await chooseIn(admin, "Ports", "Castle");
     await form.getByRole("button", { name: "Create link" }).click();
     const created = admin.getByRole("dialog", { name: "Friday" });
     const link = await created.locator("code").innerText();
