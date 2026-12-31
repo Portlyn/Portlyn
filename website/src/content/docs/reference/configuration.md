@@ -52,9 +52,17 @@ DATABASE_PATH=/var/lib/portlyn/portlyn.db
 - `BOOTSTRAP_ADMIN_ENABLED` serves the dashboard on the raw IP or loopback before a domain exists. `init` and the Docker Compose file both set it to `true`. With it on but remote access off, hitting the server by IP returns a short page telling you how to get in, instead of a bare 404.
 - `BOOTSTRAP_ADMIN_ALLOW_REMOTE` drops the local-only guard so a remote browser can reach that bootstrap dashboard. Off by default. See [First boot and TLS](/guides/tls/).
 
+## Signing in
+
+- `REFRESH_TOKEN_TTL` is how long people stay signed in without using Portlyn, on the dashboard and on services. Default `720h` (30 days), every use starts it again.
+- `TOKEN_TTL` is the life of the access token the dashboard renews in the background. Default `30m`.
+- `ROUTE_AUTH_TTL` is how long a PIN or an email code opens a service. Default `12h`.
+- `AUTH_RATE_LIMIT_ATTEMPTS` is the number of wrong passwords per address and account within `AUTH_RATE_LIMIT_WINDOW`. Default `10` in `10m`. One account over all addresses and one address over all accounts get ten times as many.
+- `OIDC_MANAGE_ROLES` lets the provider give and take admin rights at each sign-in. It only applies once an admin value is set for the role claim, and the last admin always stays one. Default `true`.
+
 ## Behind a proxy
 
-- `TRUSTED_PROXY_CIDRS` lists the CIDRs of a fronting proxy you trust for `X-Forwarded-*`. Required if you set `NODE_TRUST_FORWARDED_PROTO=true`.
+- `TRUSTED_PROXY_CIDRS` lists the CIDRs of a fronting proxy you trust for `X-Forwarded-*`. Required if you set `NODE_TRUST_FORWARDED_PROTO=true`. The proxy has to send `X-Forwarded-For` and `X-Forwarded-Proto`, for services as well as for the dashboard and its nodes.
 
 ## Reaching internal services
 
