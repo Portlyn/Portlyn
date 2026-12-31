@@ -31,7 +31,7 @@ export function RescueForm() {
   }
   if (!token) {
     return (
-      <AuthFrame ui={config.ui} title={t("invite.incomplete")}>
+      <AuthFrame ui={config.ui} title={t("rescue.incomplete")}>
         <Notice>{t("rescue.copyAll")}</Notice>
       </AuthFrame>
     );

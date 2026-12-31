@@ -217,6 +217,7 @@
   "recovery.title": "Wiederherstellungscodes",
 
   "rescue.copyAll": "Kopiere den ganzen Link, den portlyn rescue ausgegeben hat.",
+  "rescue.incomplete": "Dieser Link ist unvollständig",
   "rescue.save": "Speichern und anmelden",
   "rescue.saveFailed": "Das Passwort konnte nicht gespeichert werden.",
   "rescue.title": "Lege ein neues Passwort fest",

@@ -217,6 +217,7 @@
   "recovery.title": "Códigos de recuperação",
 
   "rescue.copyAll": "Copie o link inteiro que o portlyn rescue mostrou.",
+  "rescue.incomplete": "Este link está incompleto",
   "rescue.save": "Salvar e entrar",
   "rescue.saveFailed": "Não foi possível salvar a senha.",
   "rescue.title": "Defina uma nova senha",

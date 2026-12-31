@@ -217,6 +217,7 @@
   "recovery.title": "Recovery codes",
 
   "rescue.copyAll": "Copy the whole link that portlyn rescue printed.",
+  "rescue.incomplete": "This link is incomplete",
   "rescue.save": "Save and sign in",
   "rescue.saveFailed": "The password could not be saved.",
   "rescue.title": "Set a new password",

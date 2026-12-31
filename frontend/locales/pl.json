@@ -217,6 +217,7 @@
   "recovery.title": "Kody zapasowe",
 
   "rescue.copyAll": "Skopiuj cały link, który wypisało polecenie portlyn rescue.",
+  "rescue.incomplete": "Ten link jest niepełny",
   "rescue.save": "Zapisz i zaloguj się",
   "rescue.saveFailed": "Nie udało się zapisać hasła.",
   "rescue.title": "Ustaw nowe hasło",

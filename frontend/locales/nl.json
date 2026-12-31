@@ -217,6 +217,7 @@
   "recovery.title": "Herstelcodes",
 
   "rescue.copyAll": "Kopieer de hele link die portlyn rescue heeft getoond.",
+  "rescue.incomplete": "Deze link is onvolledig",
   "rescue.save": "Opslaan en inloggen",
   "rescue.saveFailed": "Het wachtwoord kon niet worden opgeslagen.",
   "rescue.title": "Stel een nieuw wachtwoord in",

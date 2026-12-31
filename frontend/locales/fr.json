@@ -217,6 +217,7 @@
   "recovery.title": "Codes de secours",
 
   "rescue.copyAll": "Copiez en entier le lien affiché par portlyn rescue.",
+  "rescue.incomplete": "Ce lien est incomplet",
   "rescue.save": "Enregistrer et se connecter",
   "rescue.saveFailed": "Le mot de passe n'a pas pu être enregistré.",
   "rescue.title": "Choisissez un nouveau mot de passe",
