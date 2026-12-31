@@ -48,6 +48,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 ### Routing and access control
 
 - Per service routes by domain and path
+- Several targets per service with failover or spreading, and Wake on LAN for machines that sleep
 - Raw TCP and UDP port forwards for game servers, SSH and the like, directly or through a node
 - Access modes: `public`, `authenticated`, `restricted`
 - Access methods per route: session, OIDC SSO, PIN, email code, magic link

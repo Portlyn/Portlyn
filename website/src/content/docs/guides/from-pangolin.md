@@ -15,7 +15,7 @@ Pangolin and Portlyn solve the same problem in a similar way: a hub on a VPS, an
 | Site (Newt connector) | [Node](/guides/expose-a-service/#steps) running `portlyn-nodeagent` |
 | Resource | Service (a host, a target URL, an access policy) |
 | Resource domain / subdomain | Service **Subdomain** and **Domain** |
-| Resource target | Service **Host** and **Port**, with **Runs on** set to the node |
+| Resource target | [Target](/guides/targets/) of the service: **Host** and **Port**, with **Runs on** set to the node |
 | Password / PIN on a resource | **Who gets in**: people who know a PIN |
 | Email whitelist | **Who gets in**: people with a code by email, limited to addresses or a domain |
 | SSO / IdP | [OIDC](/reference/configuration/) plus Portlyn users |
