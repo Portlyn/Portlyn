@@ -47,7 +47,11 @@ export class Api {
   post = <T = any>(path: string, data?: unknown) => this.call<T>("POST", path, data);
   patch = <T = any>(path: string, data: unknown) => this.call<T>("PATCH", path, data);
   put = <T = any>(path: string, data?: unknown) => this.call<T>("PUT", path, data);
-  delete = (path: string) => this.send("DELETE", path);
+  /** Something that a test already removed is fine. */
+  async delete(path: string) {
+    const answer = await this.send("DELETE", path);
+    expect(answer.ok() || answer.status() === 404, `DELETE ${path}: ${answer.status()} ${await answer.text()}`).toBe(true);
+  }
 }
 
 let counter = 0;

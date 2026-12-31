@@ -12,7 +12,7 @@ test.describe("log, files and alerts", () => {
     await lab.fetch(service, "/tulips", { method: "POST", data: "x" });
     await lab.fetch(other, "/wine");
     await admin.goto("/access-log");
-    const rows = admin.getByRole("button", { name: /(GET|POST) (garden|cellar)\./ });
+    const rows = admin.getByRole("button", { name: new RegExp(`(GET|POST) (garden|cellar)\\.${lab.tag}\\.`) });
     await expect(rows.filter({ hasText: "/wine" })).toBeVisible();
 
     await admin.getByRole("searchbox", { name: "Search requests" }).fill(`roses ${lab.tag}`);
