@@ -20,7 +20,7 @@ export function ServiceTitle({
   onDelete
 }: {
   service: Service;
-  onEdit: () => void;
+  onEdit?: () => void;
   onShare: () => void;
   onToggle: () => void;
   onApply: () => void;
@@ -44,7 +44,7 @@ export function ServiceTitle({
           <RowMenu
             label={`Actions for ${service.name}`}
             entries={[
-              { label: "Name and address", icon: <IconPencil />, onSelect: onEdit },
+              onEdit ? { label: "Name and address", icon: <IconPencil />, onSelect: onEdit } : null,
               { label: "Test access", icon: <IconUserCheck />, href: `/access-tester?service=${service.id}` },
               { label: "Apply again", icon: <IconRefresh />, onSelect: onApply },
               {

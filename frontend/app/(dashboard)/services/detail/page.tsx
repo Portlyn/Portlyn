@@ -6,6 +6,7 @@ import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { AccessForm } from "@/components/services/access-form";
 import { AccessPanel } from "@/components/services/access-panel";
 import { CertificatePanel } from "@/components/services/certificate-panel";
+import { ContainerNote } from "@/components/services/container-note";
 import { AddressForm, TargetForm } from "@/components/services/edit-forms";
 import { ExposurePanel } from "@/components/services/exposure-panel";
 import { RecentRequests } from "@/components/services/recent-requests";
@@ -16,6 +17,7 @@ import { ServiceTitle } from "@/components/services/service-title";
 import { ShareDialog } from "@/components/services/share-dialog";
 import { TargetPanel } from "@/components/services/target-panel";
 import { UptimePanel } from "@/components/services/uptime-panel";
+import { useContainerOf } from "@/components/services/use-containers";
 import { Crumbs } from "@/components/shell/crumbs";
 import { ConfirmDialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
 import { LoadingPage } from "@/components/ui/empty";
@@ -58,6 +60,8 @@ function ServiceDetail({ id }: { id: number }) {
       ]),
     "Some details could not be loaded."
   );
+  const container = useContainerOf(id);
+  const labelled = container?.by_label ? container : null;
   const layer = useLayer<Layer>();
   const { busy, run } = useAction();
 
@@ -103,10 +107,10 @@ function ServiceDetail({ id }: { id: number }) {
   };
 
   const forms: Partial<Record<Layer, ReactNode>> = {
-    address: <AddressForm id={FORM} service={item} domains={domains} onSubmit={(payload) => void save(payload)} />,
+    address: <AddressForm id={FORM} service={item} domains={domains} locked={labelled !== null} onSubmit={(payload) => void save(payload)} />,
     access: <AccessForm id={FORM} service={item} groups={groups} onSubmit={(payload) => void save(payload)} />,
     rules: <RulesForm id={FORM} rules={item.access_rules ?? []} onSubmit={(rules) => void save({ access_rules: rules })} />,
-    target: <TargetForm id={FORM} service={item} nodes={nodes} onSubmit={(payload) => void save(payload)} />
+    target: <TargetForm id={FORM} service={item} nodes={nodes} locked={labelled !== null} onSubmit={(payload) => void save(payload)} />
   };
   const form = layer.item ? forms[layer.item] : undefined;
 
@@ -129,13 +133,14 @@ function ServiceDetail({ id }: { id: number }) {
         {service.error ? <LoadError message={service.error} onRetry={service.reload} /> : null}
         <ServiceTitle
           service={item}
-          onEdit={() => layer.show("address")}
+          onEdit={labelled?.fixed.includes("name") ? undefined : () => layer.show("address")}
           onShare={() => layer.show("share")}
           onToggle={() => void save({ enabled: !item.enabled })}
           onApply={() => void apply()}
           onDelete={() => layer.show("delete")}
         />
-        <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={() => layer.show("access")} />
+        <ContainerNote link={container} />
+        <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={labelled?.fixed.includes("access") ? undefined : () => layer.show("access")} />
         <RulesPanel rules={item.access_rules ?? []} onEdit={() => layer.show("rules")} />
         <UptimePanel serviceID={item.id} />
         <RecentRequests serviceID={item.id} />

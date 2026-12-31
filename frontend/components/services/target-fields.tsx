@@ -16,7 +16,8 @@ export function TargetFields({
   onChange,
   nodes,
   checked,
-  short
+  short,
+  locked
 }: {
   draft: TargetDraft;
   onChange: (next: Partial<TargetDraft>) => void;
@@ -24,9 +25,36 @@ export function TargetFields({
   checked: boolean;
   /** Leaves out what hardly anyone needs when creating a service. */
   short?: boolean;
+  /** Leaves out what the labels of a container decide. */
+  locked?: boolean;
 }) {
   const problems = targetProblem(draft);
   const reachable = nodes.filter((node) => node.wg_tunnel_ip || String(node.id) === draft.nodeID);
+  const certificate =
+    draft.scheme === "https" ? (
+      <Switch
+        label="Accept any certificate"
+        hint="For targets with a self-signed certificate"
+        checked={draft.skipVerify}
+        onChange={(skipVerify) => onChange({ skipVerify })}
+      />
+    ) : null;
+  const hostName = (
+    <Switch
+      label="Pass on the public host name"
+      hint="For apps that build links from it or serve several sites"
+      checked={draft.passHost}
+      onChange={(passHost) => onChange({ passHost })}
+    />
+  );
+  if (locked) {
+    return (
+      <>
+        {certificate}
+        {hostName}
+      </>
+    );
+  }
   return (
     <>
       {reachable.length > 0 ? (
@@ -67,23 +95,11 @@ export function TargetFields({
           { value: "https", label: "HTTPS" }
         ]}
       />
-      {draft.scheme === "https" ? (
-        <Switch
-          label="Accept any certificate"
-          hint="For targets with a self-signed certificate"
-          checked={draft.skipVerify}
-          onChange={(skipVerify) => onChange({ skipVerify })}
-        />
-      ) : null}
+      {certificate}
       {short ? null : (
         <>
           <TextField label="Path on the target" placeholder="/" value={draft.path} onChange={(path) => onChange({ path })} />
-          <Switch
-            label="Pass on the public host name"
-            hint="For apps that build links from it or serve several sites"
-            checked={draft.passHost}
-            onChange={(passHost) => onChange({ passHost })}
-          />
+          {hostName}
         </>
       )}
     </>

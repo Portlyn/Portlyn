@@ -5,8 +5,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { useAuth } from "@/components/providers";
+import { FoundContainers } from "@/components/services/found-containers";
+import { LabelledName } from "@/components/services/labelled-name";
 import { NewServiceForm } from "@/components/services/new-service-form";
 import { answerProblem, serviceState, splitTarget } from "@/components/services/service-state";
+import { useContainers } from "@/components/services/use-containers";
 import { ViewerServices } from "@/components/services/viewer-services";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button, LinkButton } from "@/components/ui/button";
@@ -19,6 +22,7 @@ import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import { type Column, DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
+import { type Container, containerKey } from "@/lib/containers";
 import { effectiveSource, whoText } from "@/lib/service-access";
 import { serviceHostname, servicePublicURL } from "@/lib/service-host";
 import type { Domain, Group, Node, Service } from "@/lib/types";
@@ -48,13 +52,16 @@ function AdminServices() {
   );
   const [services, domains, nodes, groups] = data ?? [null, [], [], []];
   const [search, setSearch] = useState("");
-  const create = useLayer<true>();
+  const create = useLayer<Container>();
+  const containers = useContainers();
   const remove = useLayer<Service>();
   const { busy, run } = useAction();
 
   const nodeNames = new Map(nodes.map((node) => [node.id, node.name]));
   const groupNames = new Map(groups.map((group) => [group.id, group.name]));
-  const place = (service: Service) => (service.node_id ? (nodeNames.get(service.node_id) ?? "Unknown node") : "This server");
+  const serverName = (nodeID?: number | null) => (nodeID ? (nodeNames.get(nodeID) ?? "Unknown node") : "This server");
+  const place = (service: Service) => serverName(service.node_id);
+  const byLabel = new Map(containers.list.services.filter((item) => item.by_label).map((item) => [item.service_id, item]));
   const access = (service: Service) => {
     const networks = service.ip_allowlist?.length ?? 0;
     return `${whoText(effectiveSource(service), groupNames)}${networks ? `, ${networks} ${networks === 1 ? "network" : "networks"}` : ""}`;
@@ -90,8 +97,9 @@ function AdminServices() {
       width: "150px",
       render: (service) => {
         const state = serviceState(service);
+        const problem = byLabel.get(service.id)?.problem || (state.tone === "bad" ? answerProblem(service.service_status_error) : undefined);
         return (
-          <Status tone={state.tone} title={state.tone === "bad" ? answerProblem(service.service_status_error) : undefined}>
+          <Status tone={state.tone} title={problem}>
             {state.label}
           </Status>
         );
@@ -129,7 +137,7 @@ function AdminServices() {
         <PanelHead title="Services">
           {services?.length ? <SearchInput value={search} onChange={setSearch} label="Search services" /> : null}
           {domains.length > 0 ? (
-            <Button variant="primary" onClick={() => create.show(true)}>
+            <Button variant="primary" onClick={() => create.show(null)}>
               New service
             </Button>
           ) : null}
@@ -150,7 +158,7 @@ function AdminServices() {
             items={shown}
             rowKey={(service) => service.id}
             main={(service) => ({
-              title: service.name,
+              title: byLabel.has(service.id) ? <LabelledName>{service.name}</LabelledName> : service.name,
               sub: `${serviceHostname(service)}${service.path === "/" ? "" : service.path}`,
               icon: <AppIcon hints={[service.name, serviceHostname(service)]} />,
               href: `/services/detail?id=${service.id}`
@@ -178,6 +186,7 @@ function AdminServices() {
           />
         )}
       </Panel>
+      {domains.length > 0 ? <FoundContainers containers={containers} serverName={serverName} onPublish={create.show} /> : null}
 
       <Drawer
         open={create.open}
@@ -185,7 +194,16 @@ function AdminServices() {
         title="New service"
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={create.close} submitLabel="Create" />}
       >
-        <NewServiceForm id={FORM} domains={domains} nodes={nodes} groups={groups} onSubmit={(payload) => void add(payload)} />
+        <NewServiceForm
+          key={create.item ? containerKey(create.item) : "new"}
+          id={FORM}
+          domains={domains}
+          nodes={nodes}
+          groups={groups}
+          containers={containers.list.containers}
+          start={create.item}
+          onSubmit={(payload) => void add(payload)}
+        />
       </Drawer>
 
       <ConfirmDialog
