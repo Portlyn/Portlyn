@@ -50,7 +50,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Per service routes by domain and path
 - Raw TCP and UDP port forwards for game servers, SSH and the like, directly or through a node
 - Access modes: `public`, `authenticated`, `restricted`
-- Access methods per route: session, OIDC SSO, PIN, email code, magic link
+- Access methods per route: session, OIDC SSO, PIN, email code, shared link
 - User groups and service groups for reusable policy
 - Access windows with timezone aware weekday and time ranges
 - IP allow and block lists, country allow and block lists and blocked network operators, per service and port. The country database loads and updates itself
@@ -62,7 +62,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - OIDC SSO with role claim mapping and allowed email domains
 - TOTP MFA with recovery codes
 - WebAuthn passkeys parallel to TOTP, registration and login
-- Magic link sharing per service for one off access without an account
+- Shared links per service with an end and a number of people, and a list of who is in
 - Email code based one time passwords for routes that do not require accounts
 - Optional mandatory MFA for admins with a bootstrap wizard that cannot be skipped before enrollment
 

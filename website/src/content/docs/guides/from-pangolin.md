@@ -18,6 +18,8 @@ Pangolin and Portlyn solve the same problem in a similar way: a hub on a VPS, an
 | Resource target | Service **Host** and **Port**, with **Runs on** set to the node |
 | Password / PIN on a resource | **Who gets in**: people who know a PIN |
 | Email whitelist | **Who gets in**: people with a code by email, limited to addresses or a domain |
+| Shareable link | [**Share**](/guides/share-a-service/) on the page of the service |
+| Resource sessions | **Who is in** on the page of the service |
 | SSO / IdP | [OIDC](/reference/configuration/) plus Portlyn users |
 | Gerbil + Traefik internals | Built in. Nothing to move. |
 
