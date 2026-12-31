@@ -1,5 +1,6 @@
 import { type Game, sidePorts } from "@/lib/games";
 import { limitFields, type Limits, limitsOf } from "@/lib/limits";
+import { type StartPageDraft, startPageFields, startPageOf } from "@/lib/start-page";
 import type { PortForward, PortForwardPayload, PortProtocol } from "@/lib/types";
 
 export const MAX_PORTS = 100;
@@ -56,6 +57,7 @@ export interface PortForwardDraft {
   hostname: string;
   /** Missing while the port is open to others, a link may close it before the form is saved. */
   joinRequired?: boolean;
+  startPage: StartPageDraft;
   limits: Limits;
   staysOpen: boolean;
 }
@@ -72,6 +74,7 @@ export function draftFrom(item?: PortForward | null): PortForwardDraft {
     game: item?.game || null,
     hostname: item?.hostname ?? "",
     joinRequired: item?.join_required || undefined,
+    startPage: startPageOf(item),
     limits: limitsOf(item),
     staysOpen: item?.stays_open ?? false
   };
@@ -96,6 +99,7 @@ export function payloadFrom(draft: PortForwardDraft, isEdit: boolean): PortForwa
     game: draft.game ?? "",
     hostname: draft.game === MINECRAFT ? draft.hostname.trim() : "",
     join_required: draft.joinRequired,
+    ...startPageFields(draft.startPage),
     ...limitFields(draft.limits),
     stays_open: draft.staysOpen
   };
@@ -118,7 +122,8 @@ export function payloadsFrom(draft: PortForwardDraft, games: Game[], isEdit: boo
       listen_port: ports.first,
       port_count: ports.count,
       target_port: ports.first,
-      proxy_protocol: ports.protocol !== "udp" && main.proxy_protocol
+      proxy_protocol: ports.protocol !== "udp" && main.proxy_protocol,
+      ...startPageFields(startPageOf())
     }))
   ];
 }
