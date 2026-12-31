@@ -43,6 +43,7 @@ type Client struct {
 	proxy    *SubnetProxy
 	tunnelIP netip.Addr
 	started  bool
+	release  func() bool
 	silence  time.Duration
 }
 
@@ -149,10 +150,7 @@ func (c *Client) Start(ctx context.Context) error {
 	c.started = true
 
 	go c.watchHub(ctx, dev, pubHex)
-	go func() {
-		<-ctx.Done()
-		c.Stop()
-	}()
+	c.release = context.AfterFunc(ctx, c.Stop)
 	return nil
 }
 
@@ -277,9 +275,8 @@ func (c *Client) Stop() {
 	if !c.started {
 		return
 	}
-	if c.device != nil {
-		c.device.Close()
-	}
+	c.release()
+	c.device.Close()
 	c.device = nil
 	c.net = nil
 	c.proxy = nil
