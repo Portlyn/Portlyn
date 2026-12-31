@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +24,8 @@ type OwnCertificate struct {
 	certPEM []byte
 	keyPEM  []byte
 }
+
+var hostPattern = regexp.MustCompile(`^(\*\.)?([a-z0-9_-]+\.)+[a-z0-9-]*[a-z][a-z0-9-]*$`)
 
 // ReadOwnCertificate checks a certificate and its key and reads the names. The
 // chain may come in any order.
@@ -68,7 +71,7 @@ func ReadOwnCertificate(certPEM, keyPEM string) (*OwnCertificate, error) {
 	}
 	for _, name := range names {
 		name = normalizeDomain(name)
-		if strings.Contains(name, ".") && !strings.ContainsAny(name, " /:@") && !slices.Contains(out.Names, name) {
+		if hostPattern.MatchString(name) && !slices.Contains(out.Names, name) {
 			out.Names = append(out.Names, name)
 		}
 	}

@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,6 +14,9 @@ import (
 // open: the domain, the kind and the way the names are proven.
 func (s *Server) validateAndHydrateCertificate(ctx context.Context, item *domain.Certificate) error {
 	if item.DomainID == 0 {
+		if len(certificateDomainNames(item)) == 0 {
+			return errors.New("enter at least one name")
+		}
 		domains, err := s.domains.List(ctx)
 		if err != nil {
 			return err

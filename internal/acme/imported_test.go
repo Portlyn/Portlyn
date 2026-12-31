@@ -41,6 +41,14 @@ func TestOwnCertificateIsRead(t *testing.T) {
 	}
 }
 
+func TestOnlyHostNamesAreReadFromAFile(t *testing.T) {
+	certPEM, keyPEM := mustSelfSignedCertPEM(t, []string{"<b>.example.com", "a..example.com", "10.0.0.1", "nas", "my_nas.example.com"})
+	own, err := ReadOwnCertificate(string(certPEM), string(keyPEM))
+	if err != nil || !slices.Equal(own.Names, []string{"my_nas.example.com"}) {
+		t.Fatalf("got %v %v", own, err)
+	}
+}
+
 func served(t *testing.T, hub *testHub, host string) *x509.Certificate {
 	t.Helper()
 	cert, err := hub.GetCertificate(&tls.ClientHelloInfo{ServerName: host})

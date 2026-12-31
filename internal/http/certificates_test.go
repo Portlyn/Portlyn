@@ -248,6 +248,10 @@ func TestNewCertificateNeedsOnlyNames(t *testing.T) {
 	if several["type"] != "multi_san" || several["challenge_type"] != "dns-01" || several["dns_provider_id"] == nil {
 		t.Errorf("got %v", several)
 	}
+	refused = server.call(t, "POST", "/certificates", map[string]any{"names": []string{}}, 400)
+	if message := refused["error"].(map[string]any)["message"].(string); message != "Enter at least one name" {
+		t.Errorf("got %q", message)
+	}
 }
 
 func TestDNSProviderIsCheckedWhenSaved(t *testing.T) {
@@ -462,4 +466,5 @@ func TestHTTPSSettings(t *testing.T) {
 	if got := fixed.call(t, "GET", "/settings/https", nil, 200); got["redirect_http_to_https_fixed"] != true || got["acme_email"] != "fixed@example.com" {
 		t.Errorf("got %v", got)
 	}
+	server.call(t, "PATCH", "/settings/https", map[string]any{"public_addresses": []string{"104.16.1.1"}}, 400)
 }
