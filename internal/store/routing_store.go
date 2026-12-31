@@ -289,6 +289,8 @@ func normalizedAccessMethod(value string) string {
 		return domain.AccessMethodPIN
 	case domain.AccessMethodEmailCode:
 		return domain.AccessMethodEmailCode
+	case domain.AccessMethodClientCert:
+		return domain.AccessMethodClientCert
 	default:
 		return domain.AccessMethodSession
 	}

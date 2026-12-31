@@ -232,6 +232,7 @@ var migrations = []Migration{
 		},
 	},
 	appShortcuts,
+	clientCertificates,
 }
 
 var countryDatabaseColumns = []struct {

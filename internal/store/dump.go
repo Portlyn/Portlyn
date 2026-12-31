@@ -50,6 +50,8 @@ func models() []any {
 		&domain.MonitorState{},
 		&domain.UptimeHour{},
 		&domain.AppShortcut{},
+		&domain.ClientAuthority{},
+		&domain.ClientCertificate{},
 	}
 }
 
