@@ -187,22 +187,6 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		options.LocalCacheCapacity = 1024
 	}
 
-	var adminUIHandler http.Handler
-	if options.EmbeddedAdminUI != nil {
-		adminUIHandler = withStaticSecurityHeaders(options.EmbeddedAdminUI, options.EmbeddedAdminUIScriptHashes)
-	} else if strings.TrimSpace(options.AdminUITargetURL) != "" {
-		if target, err := url.Parse(strings.TrimSpace(options.AdminUITargetURL)); err == nil {
-			adminUIHandler = reverseProxyForTarget(target, transport, "/", directProto, nil, false)
-		}
-	}
-
-	var adminAPIHandler http.Handler
-	if strings.TrimSpace(options.AdminAPITargetURL) != "" {
-		if target, err := url.Parse(strings.TrimSpace(options.AdminAPITargetURL)); err == nil {
-			adminAPIHandler = reverseProxyForTarget(target, ownAPITransport(), "/", directProto, nil, false)
-		}
-	}
-
 	var tunnelTransport *http.Transport
 	if options.TunnelDialer != nil {
 		dialer := options.TunnelDialer
@@ -217,7 +201,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		}
 	}
 
-	return &Manager{
+	manager := &Manager{
 		forwarders:                newForwarderDetector(),
 		routes:                    routingStore,
 		services:                  options.ServiceDeploymentStore,
@@ -234,8 +218,6 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		trustedProxyCIDRs:         append([]string(nil), options.TrustedProxyCIDRs...),
 		bootstrapAdminEnabled:     options.BootstrapAdminEnabled,
 		bootstrapAdminAllowRemote: options.BootstrapAdminAllowRemote,
-		adminUI:                   adminUIHandler,
-		adminAPI:                  adminAPIHandler,
 		tunnelTransport:           tunnelTransport,
 		tunnelDialer:              options.TunnelDialer,
 		countryLookup:             options.CountryLookup,
@@ -246,6 +228,21 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		accessLog:                 options.AccessLog,
 		deniedAudit:               newDenialThrottle(time.Minute, 60),
 	}
+	if options.EmbeddedAdminUI != nil {
+		manager.adminUI = withStaticSecurityHeaders(options.EmbeddedAdminUI, options.EmbeddedAdminUIScriptHashes)
+	} else {
+		manager.adminUI = manager.adminProxy(options.AdminUITargetURL, transport)
+	}
+	manager.adminAPI = manager.adminProxy(options.AdminAPITargetURL, ownAPITransport())
+	return manager
+}
+
+func (m *Manager) adminProxy(rawURL string, transport *http.Transport) http.Handler {
+	target, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || target.Host == "" {
+		return nil
+	}
+	return reverseProxyForTarget(target, transport, "/", m.forwardedProto, m.adminClientIP, false)
 }
 
 func (m *Manager) Start(ctx context.Context) {

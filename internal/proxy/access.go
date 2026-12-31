@@ -392,15 +392,33 @@ func (m *Manager) authoritativeClientIP(r *http.Request) string {
 }
 
 func (m *Manager) realClientIP(r *http.Request) (netip.Addr, error) {
-	if m.requestFromTrustedProxy(r) {
-		if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), m.trustedProxyCIDRs); ok {
-			return addr, nil
-		}
-		if realIP := strings.TrimSpace(r.Header.Get("X-Real-Ip")); realIP != "" {
-			if addr, err := netip.ParseAddr(realIP); err == nil {
-				return addr, nil
-			}
-		}
+	if addr, ok := m.forwardedClientIP(r); ok {
+		return addr, nil
 	}
 	return parseClientIP(r.RemoteAddr)
+}
+
+func (m *Manager) forwardedClientIP(r *http.Request) (netip.Addr, bool) {
+	if !m.requestFromTrustedProxy(r) {
+		return netip.Addr{}, false
+	}
+	if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), m.trustedProxyCIDRs); ok {
+		return addr, true
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-Ip")))
+	return addr, err == nil
+}
+
+// adminClientIP is empty when a front proxy does not say who is behind it, or
+// says it is this machine. The emergency sign-in opens for loopback, so the API
+// must be able to tell a local request from an unknown one.
+func (m *Manager) adminClientIP(r *http.Request) string {
+	addr, known := m.forwardedClientIP(r)
+	if known && !addr.Unmap().IsLoopback() {
+		return addr.String()
+	}
+	if known || (m.requestFromTrustedProxy(r) && (forwardingHeader(r) != "" || r.Header.Get("X-Forwarded-Proto") != "")) {
+		return ""
+	}
+	return m.authoritativeClientIP(r)
 }

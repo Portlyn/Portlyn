@@ -1,7 +1,6 @@
 package http
 
 import (
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -33,7 +32,7 @@ func (s *Server) enforceNodeRateLimit(w http.ResponseWriter, r *http.Request, bu
 	if s.nodeRateLimiter == nil || limit <= 0 || window <= 0 {
 		return true
 	}
-	key := bucket + ":" + nodeRateLimitClientKey(r, s.cfg.NodeTrustForwardedProto && s.requestFromTrustedProxy(r), s.cfg.TrustedProxyCIDRs)
+	key := bucket + ":" + s.clientIPForRequest(r)
 	allowed, _, reset, err := s.nodeRateLimiter.Allow(r.Context(), key, limit, window)
 	if err != nil {
 		s.logger.Error("node rate limit check failed", "bucket", bucket, "error", err)
@@ -58,17 +57,4 @@ func forwardedProtoHeader(r *http.Request) string {
 	}
 	parts := strings.Split(value, ",")
 	return strings.ToLower(strings.TrimSpace(parts[0]))
-}
-
-func nodeRateLimitClientKey(r *http.Request, trustForwarded bool, trustedCIDRs []string) string {
-	if trustForwarded {
-		if addr, ok := clientIPFromForwardedChain(r.Header.Get("X-Forwarded-For"), trustedCIDRs); ok {
-			return addr.String()
-		}
-	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		return host
-	}
-	return strings.TrimSpace(r.RemoteAddr)
 }
