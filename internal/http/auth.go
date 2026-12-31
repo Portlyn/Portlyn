@@ -71,7 +71,7 @@ func (s *Server) handleVerifyOTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 }
 
 func (s *Server) handleOIDCStart(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	startURL, err := s.auth.StartOIDC(r.Context(), r.URL.Query().Get("next"))
+	startURL, err := s.auth.StartOIDC(w, r, r.URL.Query().Get("next"), s.requestSecure(r))
 	if err != nil {
 		if errors.Is(err, auth.ErrOIDCDisabled) {
 			writeError(w, stdhttp.StatusNotFound, "oidc_disabled", "sso is disabled")
@@ -91,7 +91,8 @@ func (s *Server) handleOIDCCallback(w stdhttp.ResponseWriter, r *stdhttp.Request
 		return
 	}
 
-	result, details, next, err := s.auth.CompleteOIDC(r.Context(), code, state)
+	secure := s.requestSecure(r)
+	result, details, next, err := s.auth.CompleteOIDC(r, code, state, s.requestMeta(r), secure)
 	if err != nil {
 		_ = s.audit.LogRequest(r.Context(), r, nil, "sso_login_failed", "auth", nil, details)
 		switch {
@@ -111,6 +112,8 @@ func (s *Server) handleOIDCCallback(w stdhttp.ResponseWriter, r *stdhttp.Request
 			writeError(w, stdhttp.StatusUnauthorized, "oidc_failed", "sso login failed")
 		}
 		return
+		case errors.Is(err, auth.ErrOIDCStateRejected):
+			writeError(w, stdhttp.StatusUnauthorized, "oidc_state_rejected", "this sign-in took too long or was started in another browser, start it again")
 	}
 
 	_ = s.audit.LogRequest(r.Context(), r, &result.User.ID, "sso_login_succeeded", "auth", nil, details)
@@ -146,7 +149,6 @@ func (s *Server) handleRefreshSession(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		}
 		return
 	}
-	secure := s.requestSecure(r)
 	s.auth.SetSessionCookie(w, result.Token, secure)
 	s.auth.SetRefreshCookie(w, result.RefreshToken, secure)
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"token": s.responseAuthToken(result.Token), "user": result.User})
