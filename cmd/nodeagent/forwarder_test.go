@@ -3,6 +3,9 @@ package main
 import (
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -71,8 +74,53 @@ func TestForwarderReconcileKeepsTheTunnelPortWhenTheLocalAddrChanges(t *testing.
 	if first.closed || len(client.opened) != 1 {
 		t.Fatal("a tunnel port that was just closed cannot be opened again right away")
 	}
-	if got := *f.listeners[3000].localAddr.Load(); got != "127.0.0.1:4000" {
+	if got := f.listeners[3000].target(); got != "127.0.0.1:4000" {
 		t.Fatalf("expected updated local addr, got %s", got)
+	}
+}
+
+type localClient struct{}
+
+func (localClient) ListenTCP(port int) (net.Listener, error) {
+	return net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+}
+
+func TestForwarderLeavesTheOldTargetOnOpenConnections(t *testing.T) {
+	backend := func(name string) string {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, name) }))
+		t.Cleanup(server.Close)
+		return server.Listener.Addr().String()
+	}
+	before, after := backend("before"), backend("after")
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := free.Addr().(*net.TCPAddr).Port
+	free.Close()
+
+	peers := &peerPolicy{}
+	peers.setHub("127.0.0.1")
+	f := newForwarder(localClient{}, peers)
+	defer f.stop()
+	client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
+	get := func() string {
+		t.Helper()
+		resp, err := client.Get("http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return string(raw)
+	}
+	f.reconcile([]targetSpec{{ListenPort: port, LocalAddr: before}})
+	if got := get(); got != "before" {
+		t.Fatal(got)
+	}
+	f.reconcile([]targetSpec{{ListenPort: port, LocalAddr: after}})
+	if got := get(); got != "after" {
+		t.Fatalf("the kept connection still leads to %q", got)
 	}
 }
 
