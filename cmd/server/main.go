@@ -376,18 +376,10 @@ func main() {
 	}
 
 	tunnelManager := tunnel.NewManager(nodeStore, clientStore, appSettingsStore)
-	tunnelServer := tunnel.NewServer(tunnel.ServerOptions{MTU: 1420})
+	tunnelServer := tunnel.NewServer(tunnel.ServerOptions{})
 	tunnelManager.AttachServer(tunnelServer)
-	if startSettings, err := appSettingsStore.Get(context.Background()); err == nil && startSettings.TunnelEnabled {
-		if _, ensureErr := tunnelManager.EnsureServerKey(context.Background()); ensureErr != nil {
-			logger.Warn("tunnel: ensure server key", "error", ensureErr)
-		} else if refreshed, refreshErr := appSettingsStore.Get(context.Background()); refreshErr != nil {
-			logger.Warn("tunnel: reload settings", "error", refreshErr)
-		} else if startErr := tunnelServer.Start(context.Background(), refreshed); startErr != nil {
-			logger.Warn("tunnel: start server", "error", startErr)
-		} else if err := tunnelManager.ApplyPeers(context.Background()); err != nil {
-			logger.Warn("tunnel: apply peers", "error", err)
-		}
+	if err := tunnelManager.Sync(context.Background()); err != nil {
+		logger.Warn("tunnel: start server", "error", err)
 	}
 
 	accessLog, err := accesslog.New(accesslog.Options{
@@ -523,6 +515,7 @@ func main() {
 	server.SetPortForwards(portForwards)
 	portForwards.Start(rootCtx)
 	proxyManager.Start(rootCtx)
+	go server.RunNodeSync(rootCtx)
 	updateChecker := updatecheck.New(updatecheck.Options{
 		Repo:           updateRepo,
 		CurrentVersion: cfg.AppVersion,

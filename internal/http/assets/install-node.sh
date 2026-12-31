@@ -2,6 +2,7 @@
 # Portlyn node agent installer.
 # Usage:
 #   curl -fsSL https://<portlyn-host>/install.sh | sudo sh -s -- --token <ENROLLMENT_TOKEN>
+#   curl -fsSL https://<portlyn-host>/install.sh | sudo sh -s -- --uninstall
 set -eu
 
 PATH="${PATH}:/usr/local/bin:/usr/bin:/bin"
@@ -12,10 +13,17 @@ DOWNLOAD_BASE="__DOWNLOAD_BASE__"
 VERSION="__VERSION__"
 TOKEN=""
 NAME=""
+UNINSTALL="0"
 INSTALL_DIR="/usr/local/bin"
 BIN_NAME="portlyn-nodeagent"
 STATE_DIR="/var/lib/portlyn-nodeagent"
+PRIVATE_STATE_DIR="/var/lib/private/portlyn-nodeagent"
+CONFIG_DIR="/etc/portlyn-nodeagent"
+UNIT_DIR="/etc/systemd/system"
+PLIST_DIR="/Library/LaunchDaemons"
+MAC_LOG="/var/log/portlyn-nodeagent.log"
 SERVICE_NAME="portlyn-nodeagent"
+LABEL="dev.portlyn.nodeagent"
 REQUIRE_SIGNATURE="1"
 ALLOW_UNSIGNED="${ALLOW_UNSIGNED:-0}"
 SAN_REGEXP='^https://github\.com/Portlyn/Portlyn/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
@@ -41,21 +49,42 @@ while [ $# -gt 0 ]; do
     --download-base=*) DOWNLOAD_BASE="${1#*=}"; shift ;;
     --require-signature) REQUIRE_SIGNATURE="1"; shift ;;
     --allow-unsigned) ALLOW_UNSIGNED="1"; shift ;;
+    --uninstall) UNINSTALL="1"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
 
 err() { echo "error: $*" >&2; exit 1; }
 
-[ -n "$TOKEN" ] || err "missing --token. Generate one in Portlyn under Nodes -> Install Node."
-[ -n "$API_BASE" ] || err "missing --api (Portlyn base URL)."
-[ -n "$NAME" ] || NAME="$(hostname 2>/dev/null || echo portlyn-node)"
-
 os="$(uname -s | tr '[:upper:]' '[:lower:]')"
 case "$os" in
   linux|darwin) ;;
   *) err "unsupported OS: $os" ;;
 esac
+
+SUDO=""
+if [ "$(id -u)" -ne 0 ]; then
+  if command -v sudo >/dev/null 2>&1; then SUDO="sudo"; else err "run as root or install sudo."; fi
+fi
+
+if [ "$UNINSTALL" = "1" ]; then
+  if [ "$os" = "darwin" ]; then
+    $SUDO launchctl bootout "system/${LABEL}" 2>/dev/null || true
+    $SUDO rm -f "${PLIST_DIR}/${LABEL}.plist" "$MAC_LOG"
+  elif command -v systemctl >/dev/null 2>&1; then
+    $SUDO systemctl disable --now "${SERVICE_NAME}.service" 2>/dev/null || true
+    $SUDO rm -f "${UNIT_DIR}/${SERVICE_NAME}.service"
+    $SUDO systemctl daemon-reload
+  fi
+  $SUDO rm -f "${INSTALL_DIR}/${BIN_NAME}"
+  $SUDO rm -rf "$CONFIG_DIR" "$STATE_DIR" "$PRIVATE_STATE_DIR"
+  echo "The Portlyn node agent is removed from this machine."
+  exit 0
+fi
+
+[ -n "$TOKEN" ] || err "missing --token. Create an install command in Portlyn under Nodes."
+[ -n "$API_BASE" ] || err "missing --api (Portlyn base URL)."
+[ -n "$NAME" ] || NAME="$(hostname 2>/dev/null || echo portlyn-node)"
 
 arch="$(uname -m)"
 case "$arch" in
@@ -175,37 +204,74 @@ fi
 
 chmod +x "$tmp"
 
-SUDO=""
-if [ "$(id -u)" -ne 0 ]; then
-  if command -v sudo >/dev/null 2>&1; then SUDO="sudo"; else err "run as root or install sudo."; fi
-fi
-
 $SUDO mkdir -p "$INSTALL_DIR"
 $SUDO mv "$tmp" "${INSTALL_DIR}/${BIN_NAME}"
 echo "Installed ${INSTALL_DIR}/${BIN_NAME}"
 
-if command -v systemctl >/dev/null 2>&1; then
-  # The token goes into a 0600 file that systemd passes as a credential, so it
-  # stays out of the unit file and out of the process list.
-  cred_dir="/etc/portlyn-nodeagent"
-  cred_file="${cred_dir}/enrollment-token"
-  $SUDO mkdir -p "$cred_dir"
-  $SUDO chmod 0700 "$cred_dir"
+# The token stays out of the service definition and out of the process list.
+write_token() {
   umask 077
-  printf '%s' "$TOKEN" | $SUDO tee "$cred_file" >/dev/null
-  $SUDO chmod 0600 "$cred_file"
+  printf '%s' "$TOKEN" | $SUDO tee "$1" >/dev/null
+  $SUDO chmod 0600 "$1"
+}
 
-  unit="/etc/systemd/system/${SERVICE_NAME}.service"
-  echo "Installing systemd service ${SERVICE_NAME} ..."
-  $SUDO sh -c "cat > '$unit'" <<EOF
+xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+
+# Quotes a value for ExecStart, where % and $ have a meaning of their own.
+unit() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g; s/\$/$$/g')"; }
+
+if [ "$os" = "darwin" ]; then
+  $SUDO mkdir -p "$STATE_DIR"
+  $SUDO chmod 0700 "$STATE_DIR"
+  write_token "${STATE_DIR}/enrollment-token"
+  $SUDO touch "$MAC_LOG"
+  $SUDO chown -R daemon "$STATE_DIR" "$MAC_LOG"
+  plist="${PLIST_DIR}/${LABEL}.plist"
+  $SUDO tee "$plist" >/dev/null <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${INSTALL_DIR}/${BIN_NAME}</string>
+    <string>--api</string><string>$(xml "$API_BASE")</string>
+    <string>--name</string><string>$(xml "$NAME")</string>
+    <string>--state</string><string>${STATE_DIR}/state.json</string>
+    <string>--token-file</string><string>${STATE_DIR}/enrollment-token</string>
+  </array>
+  <key>UserName</key><string>daemon</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>${MAC_LOG}</string>
+</dict>
+</plist>
+EOF
+  $SUDO chown root:wheel "$plist"
+  $SUDO chmod 0644 "$plist"
+  $SUDO launchctl bootout "system/${LABEL}" 2>/dev/null || true
+  # launchd needs a moment to let go of the old service.
+  tries=0
+  until $SUDO launchctl bootstrap system "$plist" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 10 ] || err "launchd did not start the service ${LABEL}"
+    sleep 1
+  done
+  echo "The node agent is running. Its log is in ${MAC_LOG}"
+elif command -v systemctl >/dev/null 2>&1; then
+  $SUDO mkdir -p "$CONFIG_DIR"
+  $SUDO chmod 0700 "$CONFIG_DIR"
+  write_token "${CONFIG_DIR}/enrollment-token"
+  $SUDO tee "${UNIT_DIR}/${SERVICE_NAME}.service" >/dev/null <<EOF
 [Unit]
 Description=Portlyn node agent
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=${INSTALL_DIR}/${BIN_NAME} --api "${API_BASE}" --name "${NAME}" --state "${STATE_DIR}/state.json"
-LoadCredential=enrollment-token:${cred_file}
+ExecStart=${INSTALL_DIR}/${BIN_NAME} --api $(unit "$API_BASE") --name $(unit "$NAME") --state "${STATE_DIR}/state.json"
+LoadCredential=enrollment-token:${CONFIG_DIR}/enrollment-token
 Restart=always
 RestartSec=5
 DynamicUser=yes
@@ -218,16 +284,14 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 EOF
+  $SUDO chmod 0644 "${UNIT_DIR}/${SERVICE_NAME}.service"
   $SUDO systemctl daemon-reload
-  $SUDO systemctl enable --now "${SERVICE_NAME}.service"
-  echo "Service started. Check status with: systemctl status ${SERVICE_NAME}"
-  echo "The enrollment token is in ${cred_file} (0600). Delete it once the node is enrolled."
+  $SUDO systemctl enable "${SERVICE_NAME}.service"
+  $SUDO systemctl restart "${SERVICE_NAME}.service"
+  echo "The node agent is running. Its log: journalctl -u ${SERVICE_NAME}"
 else
   $SUDO mkdir -p "$STATE_DIR"
-  cred_file="${STATE_DIR}/enrollment-token"
-  umask 077
-  printf '%s' "$TOKEN" | $SUDO tee "$cred_file" >/dev/null
-  $SUDO chmod 0600 "$cred_file"
-  echo "systemd not found. Start the agent manually (or add it to your init system):"
-  echo "  ${INSTALL_DIR}/${BIN_NAME} --api \"${API_BASE}\" --name \"${NAME}\" --state \"${STATE_DIR}/state.json\" --token-file \"${cred_file}\""
+  write_token "${STATE_DIR}/enrollment-token"
+  echo "systemd not found. Start the agent with your init system:"
+  echo "  ${INSTALL_DIR}/${BIN_NAME} --api \"${API_BASE}\" --name \"${NAME}\" --state \"${STATE_DIR}/state.json\" --token-file \"${STATE_DIR}/enrollment-token\""
 fi

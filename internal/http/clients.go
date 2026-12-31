@@ -11,9 +11,17 @@ import (
 )
 
 type createClientRequest struct {
-	Name           string `json:"name" validate:"required,max=255"`
-	Description    string `json:"description,omitempty" validate:"omitempty,max=1024"`
-	AllowedNodeIDs []uint `json:"allowed_node_ids,omitempty"`
+	Name           string   `json:"name" validate:"required,max=255"`
+	Description    string   `json:"description,omitempty" validate:"omitempty,max=1024"`
+	AllowedNodeIDs []uint   `json:"allowed_node_ids,omitempty" validate:"max=64"`
+	Networks       []string `json:"networks,omitempty" validate:"max=64"`
+}
+
+type updateClientRequest struct {
+	Name           *string   `json:"name" validate:"omitempty,min=1,max=255"`
+	Description    *string   `json:"description" validate:"omitempty,max=1024"`
+	AllowedNodeIDs *[]uint   `json:"allowed_node_ids" validate:"omitempty,max=64"`
+	Networks       *[]string `json:"networks" validate:"omitempty,max=64"`
 }
 
 type clientConfigResponse struct {
@@ -34,6 +42,10 @@ func (s *Server) handleListClients(w stdhttp.ResponseWriter, r *stdhttp.Request)
 		return
 	}
 	if s.tunnel != nil {
+		if err := s.tunnel.MarkOutdated(r.Context(), items); err != nil {
+			s.internalError(w, err)
+			return
+		}
 		handshakes := s.tunnel.PeerHandshakes()
 		for i := range items {
 			if at, ok := handshakes[items[i].WGPublicKey]; ok {
@@ -53,8 +65,15 @@ func (s *Server) handleCreateClient(w stdhttp.ResponseWriter, r *stdhttp.Request
 	if !s.decodeAndValidate(w, r, &req) {
 		return
 	}
-	bundle, client, err := s.tunnel.ProvisionClient(r.Context(), req.Name, req.Description, req.AllowedNodeIDs)
+	if !s.ensureTunnel(w, r) {
+		return
+	}
+	bundle, client, err := s.tunnel.ProvisionClient(r.Context(), req.Name, req.Description, tunnel.DeviceAccess{NodeIDs: req.AllowedNodeIDs, Networks: req.Networks})
 	if err != nil {
+		if errors.Is(err, tunnel.ErrNetworkNotOffered) {
+			writeError(w, stdhttp.StatusBadRequest, "network_not_offered", err.Error())
+			return
+		}
 		if errors.Is(err, tunnel.ErrInvalidServerSettings) {
 			writeError(w, stdhttp.StatusPreconditionFailed, "tunnel_not_configured", "enable and configure the tunnel server first")
 			return
@@ -76,6 +95,51 @@ func (s *Server) handleCreateClient(w stdhttp.ResponseWriter, r *stdhttp.Request
 		Address:    bundle.Address,
 		AllowedIPs: bundle.AllowedIPs,
 	})
+}
+
+func (s *Server) handleUpdateClient(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	if s.tunnel == nil {
+		writeError(w, stdhttp.StatusServiceUnavailable, "tunnel_unavailable", "tunnel manager is not configured")
+		return
+	}
+	id, ok := s.parseIDParam(w, r, "id")
+	if !ok {
+		return
+	}
+	var req updateClientRequest
+	if !s.decodeAndValidate(w, r, &req) {
+		return
+	}
+	change := tunnel.DeviceChange{Name: req.Name, Description: req.Description}
+	if req.AllowedNodeIDs != nil {
+		change.Access = &tunnel.DeviceAccess{NodeIDs: *req.AllowedNodeIDs}
+		if req.Networks != nil {
+			change.Access.Networks = *req.Networks
+		}
+	} else if req.Networks != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", "networks need allowed_node_ids")
+		return
+	}
+	client, err := s.tunnel.UpdateClient(r.Context(), id, change)
+	if errors.Is(err, tunnel.ErrNetworkNotOffered) {
+		writeError(w, stdhttp.StatusBadRequest, "network_not_offered", err.Error())
+		return
+	}
+	if err != nil {
+		s.handleStoreError(w, err)
+		return
+	}
+	items := []domain.Client{*client}
+	if err := s.tunnel.MarkOutdated(r.Context(), items); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "client", &client.ID, map[string]any{
+		"name":             client.Name,
+		"allowed_node_ids": client.AllowedNodeIDs,
+		"networks":         client.Networks,
+	})
+	writeJSON(w, stdhttp.StatusOK, items[0])
 }
 
 func (s *Server) handleRotateClient(w stdhttp.ResponseWriter, r *stdhttp.Request) {

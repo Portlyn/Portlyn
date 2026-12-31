@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	stdhttp "net/http"
-	"portlyn/internal/clientcert"
-	"portlyn/internal/domain"
 	"strings"
 	"time"
+
+	"portlyn/internal/clientcert"
+	"portlyn/internal/domain"
+	"portlyn/internal/tunnel"
 )
 
 func (s *Server) handleListNodes(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -18,8 +20,9 @@ func (s *Server) handleListNodes(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		s.internalError(w, err)
 		return
 	}
+	view := s.tunnelView(r.Context())
 	for i := range items {
-		s.evaluateNodeStatus(&items[i])
+		s.evaluateNodeStatus(&items[i], view)
 	}
 	writeJSON(w, stdhttp.StatusOK, items)
 }
@@ -46,13 +49,8 @@ func (s *Server) handleCreateNode(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", "mtls_cert_sha256 is required when heartbeat_auth_mode is mtls")
 		return
 	}
-	if req.AdvertisedSubnets != nil {
-		normalized, err := normalizeSubnetCSV(*req.AdvertisedSubnets)
-		if err != nil {
-			writeError(w, stdhttp.StatusBadRequest, "validation_error", "advertised_subnets must be valid CIDRs")
-			return
-		}
-		item.AdvertisedSubnets = normalized
+	if req.AdvertisedSubnets != nil && !s.setSubnets(w, r, item, *req.AdvertisedSubnets) {
+		return
 	}
 	if err := s.nodes.Create(r.Context(), item); err != nil {
 		s.internalError(w, err)
@@ -70,7 +68,7 @@ func (s *Server) handleGetNode(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	if !ok {
 		return
 	}
-	s.evaluateNodeStatus(item)
+	s.evaluateNodeStatus(item, s.tunnelView(r.Context()))
 	writeJSON(w, stdhttp.StatusOK, item)
 }
 
@@ -109,13 +107,8 @@ func (s *Server) handleUpdateNode(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", "mtls_cert_sha256 is required when heartbeat_auth_mode is mtls")
 		return
 	}
-	if req.AdvertisedSubnets != nil {
-		normalized, err := normalizeSubnetCSV(*req.AdvertisedSubnets)
-		if err != nil {
-			writeError(w, stdhttp.StatusBadRequest, "validation_error", "advertised_subnets must be valid CIDRs")
-			return
-		}
-		item.AdvertisedSubnets = normalized
+	if req.AdvertisedSubnets != nil && !s.setSubnets(w, r, item, *req.AdvertisedSubnets) {
+		return
 	}
 
 	if err := s.nodes.Update(r.Context(), item); err != nil {
@@ -129,22 +122,49 @@ func (s *Server) handleUpdateNode(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	writeJSON(w, stdhttp.StatusOK, item)
 }
 
+func (s *Server) setSubnets(w stdhttp.ResponseWriter, r *stdhttp.Request, node *domain.Node, subnets string) bool {
+	normalized, err := normalizeSubnetCSV(subnets)
+	if err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", "advertised_subnets must be valid CIDRs")
+		return false
+	}
+	if normalized == node.AdvertisedSubnets {
+		return true
+	}
+	settings, err := s.appSettings.Get(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return false
+	}
+	if err := tunnel.CheckSubnets(normalized, settings.TunnelCIDR); err != nil {
+		s.tunnelError(w, err)
+		return false
+	}
+	node.AdvertisedSubnets = normalized
+	return true
+}
+
 func (s *Server) handleDeleteNode(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	id, ok := s.parseIDParam(w, r, "id")
+	node, ok := s.loadNode(w, r)
 	if !ok {
 		return
 	}
-	if err := s.nodes.Delete(r.Context(), id); err != nil {
+	if err := s.nodes.Delete(r.Context(), node.ID); err != nil {
 		s.handleStoreError(w, err)
 		return
 	}
-	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "node", &id, map[string]any{"id": id})
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "node", &node.ID, map[string]any{"id": node.ID})
 	if s.tunnel != nil {
+		if at := s.tunnel.PeerHandshakes()[node.WGPublicKey]; time.Since(at) < tunnelAliveFor {
+			if err := s.tunnel.Tell(r.Context(), node.WGTunnelIP, tunnel.CommandRemoved); err != nil {
+				s.logger.Info("deleted node could not be told to stop", "node_id", node.ID, "error", err)
+			}
+		}
 		if err := s.tunnel.WriteServerConfig(r.Context()); err != nil {
 			s.logger.Warn("failed to write tunnel server config", "error", err)
 		}
 		if err := s.tunnel.ApplyPeers(r.Context()); err != nil {
-			s.logger.Warn("failed to apply tunnel peers after node delete", "node_id", id, "error", err)
+			s.logger.Warn("failed to apply tunnel peers after node delete", "node_id", node.ID, "error", err)
 		}
 	}
 	w.WriteHeader(stdhttp.StatusNoContent)
@@ -211,9 +231,15 @@ func (s *Server) handleHeartbeatNode(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if req.BandwidthOutKbps != nil {
 		node.BandwidthOutKbps = *req.BandwidthOutKbps
 	}
-	if req.WGLastHandshake != nil {
-		t := req.WGLastHandshake.UTC()
-		node.WGLastHandshake = &t
+	if req.WGHandshakeAge != nil {
+		at := now.Add(-time.Duration(*req.WGHandshakeAge) * time.Second)
+		node.WGLastHandshake = &at
+	} else if req.WGLastHandshake != nil {
+		at := req.WGLastHandshake.UTC()
+		if at.After(now) {
+			at = now
+		}
+		node.WGLastHandshake = &at
 	}
 	if req.WGRxBytes != nil {
 		node.WGRxBytes = *req.WGRxBytes
@@ -221,13 +247,13 @@ func (s *Server) handleHeartbeatNode(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if req.WGTxBytes != nil {
 		node.WGTxBytes = *req.WGTxBytes
 	}
-	if req.TunnelStatus != nil {
-		node.TunnelStatus = *req.TunnelStatus
-	} else if node.WGLastHandshake != nil && time.Since(*node.WGLastHandshake) < 3*time.Minute {
-		node.TunnelStatus = domain.TunnelStatusConnected
-	} else if node.WGPublicKey != "" && node.TunnelStatus != domain.TunnelStatusProvisioned {
-		node.TunnelStatus = domain.TunnelStatusStale
+	if req.LocalNetworks != nil {
+		node.LocalNetworks = reportedNetworks(*req.LocalNetworks)
 	}
+	if req.Platform != nil {
+		node.Platform = *req.Platform
+	}
+	node.TunnelStatus = tunnelStatus(node, now)
 
 	if err := s.nodes.UpdateHeartbeat(r.Context(), node); err != nil {
 		s.handleStoreError(w, err)

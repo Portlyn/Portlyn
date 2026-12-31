@@ -206,6 +206,7 @@ var migrations = []Migration{
 			return db.Migrator().DropColumn(&domain.Session{}, "RefreshedAt")
 		},
 	},
+	nodeTunnelMigration,
 	certificatesByThemselves,
 	{
 		ID: "0012_monitoring",

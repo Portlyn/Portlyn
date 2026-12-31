@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	stdhttp "net/http"
+	"net/netip"
 	"reflect"
 	"strconv"
 	"strings"
@@ -85,6 +87,9 @@ type Server struct {
 	nodePolls        nodePolls
 	monitoring       *store.MonitorStore
 	openDNSProvider  func(name string, config map[string]string) (dnsClient, error)
+	nodeChanges      nodeChanges
+	inContainer      bool
+	lookupHost       func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -185,6 +190,11 @@ func NewServer(
 		nodeRateLimiter:  rate.NewLocalLimiter(),
 		openDNSProvider:  openDNSProvider,
 		bootWarnings:     append([]StatusCondition(nil), bootWarnings...),
+		nodeChanges:      nodeChanges{trigger: make(chan struct{}, 1)},
+		inContainer:      updatecheck.InContainer(),
+		lookupHost: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		},
 		breakGlass: breakGlassState{
 			enabled:   cfg.BreakGlassEnabled,
 			token:     strings.TrimSpace(cfg.BreakGlassToken),
@@ -300,6 +310,7 @@ func (s *Server) Router() stdhttp.Handler {
 
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRole(domain.RoleAdmin))
+				r.Use(s.nodeChangeMiddleware)
 				r.Get("/nodes", s.handleListNodes)
 				r.Get("/nodes/{id}", s.handleGetNode)
 				r.Get("/domains", s.handleListDomains)
@@ -404,6 +415,7 @@ func (s *Server) Router() stdhttp.Handler {
 
 				r.Get("/clients", s.handleListClients)
 				r.Post("/clients", s.handleCreateClient)
+				r.Patch("/clients/{id}", s.handleUpdateClient)
 				r.Post("/clients/{id}/rotate", s.handleRotateClient)
 				r.Delete("/clients/{id}", s.handleDeleteClient)
 
@@ -699,15 +711,4 @@ func (s *Server) currentUserID(r *stdhttp.Request) *uint {
 		return nil
 	}
 	return &user.ID
-}
-
-func (s *Server) evaluateNodeStatus(node *domain.Node) {
-	if node.LastHeartbeatAt == nil || s.cfg.NodeOfflineAfter <= 0 {
-		return
-	}
-	if time.Since(*node.LastHeartbeatAt) > s.cfg.NodeOfflineAfter {
-		node.Status = domain.NodeStatusOffline
-		return
-	}
-	node.Status = domain.NodeStatusOnline
 }

@@ -5,7 +5,6 @@ import (
 	"io"
 	"log"
 	"net"
-	"time"
 
 	"portlyn/internal/relay"
 )
@@ -109,17 +108,7 @@ func (p *portForwards) acceptTCP(listener net.Listener, localAddr string) {
 			_ = conn.Close()
 			continue
 		}
-		go func() {
-			defer conn.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			local, err := dialLocal(ctx, "tcp", localAddr)
-			cancel()
-			if err != nil {
-				log.Printf("port forward: dial %s: %v", localAddr, err)
-				return
-			}
-			relay.TCP(conn, local, relay.TCPIdleTimeout, nil)
-		}()
+		go handleConn(conn, localAddr, relay.TCPIdleTimeout)
 	}
 }
 

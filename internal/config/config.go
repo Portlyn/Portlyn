@@ -62,6 +62,7 @@ type Config struct {
 	ACMEDNSConfig                   map[string]string
 	ACMEPollInterval                time.Duration
 	ACMERenewWithin                 time.Duration
+	TunnelPublicPort                int
 	NodeOfflineAfter                time.Duration
 	NodeRequireHTTPS                bool
 	NodeTrustForwardedProto         bool
@@ -211,6 +212,7 @@ func load(createKeys bool) (Config, error) {
 		ACMEDNSConfig:                   dnsProviderConfigFromEnv(strings.ToLower(strings.TrimSpace(os.Getenv("ACME_DNS_PROVIDER")))),
 		ACMEPollInterval:                getEnvDuration("ACME_POLL_INTERVAL", 1*time.Minute),
 		ACMERenewWithin:                 getEnvDuration("ACME_RENEW_WITHIN", 30*24*time.Hour),
+		TunnelPublicPort:                getEnvInt("TUNNEL_PUBLIC_PORT", 0),
 		NodeOfflineAfter:                getEnvDuration("NODE_OFFLINE_AFTER", 2*time.Minute),
 		NodeRequireHTTPS:                getEnvBool("NODE_REQUIRE_HTTPS", true),
 		NodeTrustForwardedProto:         getEnvBool("NODE_TRUST_FORWARDED_PROTO", true),

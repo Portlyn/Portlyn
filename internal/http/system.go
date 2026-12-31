@@ -170,7 +170,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	adminsWithoutMFA := countAdminsWithoutMFA(users)
-	onlineNodes, offlineNodes, offlineNodeItems := s.nodeStatusSummary(nodes)
+	onlineNodes, offlineNodes, offlineNodeItems := s.nodeStatusSummary(r.Context(), nodes)
 	expiring, failed := summarizeCertificates(certificates, now)
 	riskyServices := summarizeRiskyServices(services, settings)
 	countryWarnings, err := s.countryDatabaseWarnings(r.Context())
@@ -276,12 +276,13 @@ func overallDependencyLevel(items []StatusCondition, name string) string {
 	return HealthLevelOK
 }
 
-func (s *Server) nodeStatusSummary(nodes []domain.Node) (int, int, []domain.Node) {
+func (s *Server) nodeStatusSummary(ctx context.Context, nodes []domain.Node) (int, int, []domain.Node) {
 	online := 0
 	offline := 0
 	offlineNodes := make([]domain.Node, 0)
+	view := s.tunnelView(ctx)
 	for i := range nodes {
-		s.evaluateNodeStatus(&nodes[i])
+		s.evaluateNodeStatus(&nodes[i], view)
 		if nodes[i].Status == domain.NodeStatusOnline {
 			online++
 			continue

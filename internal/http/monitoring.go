@@ -90,8 +90,9 @@ func (s *Server) monitorChecks(ctx context.Context) ([]monitor.Check, error) {
 		check.Settling = !check.OK && time.Since(*item.LastDeployedAt) < settle
 		checks = append(checks, check)
 	}
+	view := s.tunnelView(ctx)
 	for i := range nodes {
-		s.evaluateNodeStatus(&nodes[i])
+		s.evaluateNodeStatus(&nodes[i], view)
 		if nodes[i].LastHeartbeatAt == nil {
 			continue
 		}

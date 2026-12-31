@@ -3,7 +3,6 @@ package tunnel
 import (
 	"context"
 	"fmt"
-	"log"
 	"net"
 	"net/netip"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
-	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
 	"gvisor.dev/gvisor/pkg/buffer"
@@ -25,10 +23,15 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/transport/icmp"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
-	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-const nicID = 1
+const (
+	nicID = 1
+
+	// DefaultMTU leaves room for the 60 bytes of WireGuard on DS-Lite lines
+	// behind PPPoE, which carry 1452 bytes.
+	DefaultMTU = 1380
+)
 
 type DialFunc func(network, address string) (net.Conn, error)
 
@@ -47,25 +50,6 @@ type NetStack struct {
 	forwarding     atomic.Bool
 }
 
-type SubnetProxy struct {
-	Subnets     []netip.Prefix
-	Dial        DialFunc
-	AllowSource func(netip.Addr) bool
-	current     atomic.Pointer[[]netip.Prefix]
-}
-
-func (proxy *SubnetProxy) SetSubnets(subnets []netip.Prefix) {
-	copied := append([]netip.Prefix(nil), subnets...)
-	proxy.current.Store(&copied)
-}
-
-func (proxy *SubnetProxy) subnets() []netip.Prefix {
-	if current := proxy.current.Load(); current != nil {
-		return *current
-	}
-	return proxy.Subnets
-}
-
 func CreateNetStack(localAddrs []netip.Addr, mtu int) (tun.Device, *NetStack, error) {
 	return CreateNetStackWithProxy(localAddrs, mtu, nil)
 }
@@ -80,13 +64,18 @@ func CreateNetStackWithProxy(localAddrs []netip.Addr, mtu int, proxy *SubnetProx
 		ep:             channel.New(1024, uint32(mtu), ""),
 		stack:          stack.New(opts),
 		events:         make(chan tun.Event, 10),
-		incomingPacket: make(chan *buffer.View),
+		incomingPacket: make(chan *buffer.View, 256),
 		closed:         make(chan struct{}),
 		mtu:            mtu,
 	}
 	sackEnabled := tcpip.TCPSACKEnabled(true)
 	if err := dev.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &sackEnabled); err != nil {
 		return nil, nil, fmt.Errorf("enable TCP SACK: %v", err)
+	}
+	// With RACK, transfers crawl for seconds after a short outage.
+	lossDetection := tcpip.TCPRecovery(0)
+	if err := dev.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &lossDetection); err != nil {
+		return nil, nil, fmt.Errorf("disable TCP RACK: %v", err)
 	}
 	if proxy != nil {
 		dev.registerSubnetProxyHandlers(proxy)
@@ -143,12 +132,23 @@ func (n *NetStack) Read(buf [][]byte, sizes []int, offset int) (int, error) {
 	case <-n.closed:
 		return 0, os.ErrClosed
 	}
-	count, err := view.Read(buf[0][offset:])
-	if err != nil {
-		return 0, err
+	for count := 0; ; {
+		size, err := view.Read(buf[count][offset:])
+		view.Release()
+		if err != nil {
+			return count, err
+		}
+		sizes[count] = size
+		count++
+		if count == len(buf) {
+			return count, nil
+		}
+		select {
+		case view = <-n.incomingPacket:
+		default:
+			return count, nil
+		}
 	}
-	sizes[0] = count
-	return 1, nil
 }
 
 func (n *NetStack) Write(buf [][]byte, offset int) (int, error) {
@@ -169,6 +169,7 @@ func (n *NetStack) Write(buf [][]byte, offset int) (int, error) {
 		}
 		pkb := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(packet)})
 		n.ep.InjectInbound(header.IPv4ProtocolNumber, pkb)
+		pkb.DecRef()
 	}
 	return len(buf), nil
 }
@@ -271,132 +272,4 @@ func (n *NetStack) forward(packet []byte) {
 	case <-n.closed:
 		view.Release()
 	}
-}
-
-func (proxy *SubnetProxy) permits(id stack.TransportEndpointID) bool {
-	dst := netip.AddrFrom4(id.LocalAddress.As4())
-	inSubnet := false
-	for _, subnet := range proxy.subnets() {
-		if subnet.Contains(dst) {
-			inSubnet = true
-			break
-		}
-	}
-	if !inSubnet {
-		return false
-	}
-	if proxy.AllowSource == nil {
-		return true
-	}
-	src := netip.AddrFrom4(id.RemoteAddress.As4())
-	if !proxy.AllowSource(src) {
-		log.Printf("subnet proxy: rejected %s -> %s:%d, source has no access to this node", src, dst, id.LocalPort)
-		return false
-	}
-	return true
-}
-
-func (n *NetStack) registerSubnetProxyHandlers(proxy *SubnetProxy) {
-	dial := proxy.Dial
-	if dial == nil {
-		dial = net.Dial
-	}
-	tcpFwd := tcp.NewForwarder(n.stack, 0, 2048, func(req *tcp.ForwarderRequest) {
-		id := req.ID()
-		if !proxy.permits(id) {
-			req.Complete(true)
-			return
-		}
-		target := net.JoinHostPort(addrToIP(id.LocalAddress), strconv.Itoa(int(id.LocalPort)))
-		var wq waiter.Queue
-		ep, tErr := req.CreateEndpoint(&wq)
-		if tErr != nil {
-			req.Complete(true)
-			return
-		}
-		req.Complete(false)
-		go proxyTCP(gonet.NewTCPConn(&wq, ep), target, dial)
-	})
-	n.stack.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpFwd.HandlePacket)
-
-	udpFwd := udp.NewForwarder(n.stack, func(req *udp.ForwarderRequest) {
-		id := req.ID()
-		if !proxy.permits(id) {
-			return
-		}
-		target := net.JoinHostPort(addrToIP(id.LocalAddress), strconv.Itoa(int(id.LocalPort)))
-		var wq waiter.Queue
-		ep, tErr := req.CreateEndpoint(&wq)
-		if tErr != nil {
-			return
-		}
-		go proxyUDP(gonet.NewUDPConn(&wq, ep), target, dial)
-	})
-	n.stack.SetTransportProtocolHandler(udp.ProtocolNumber, udpFwd.HandlePacket)
-}
-
-func addrToIP(addr tcpip.Address) string {
-	return net.IP(addr.AsSlice()).String()
-}
-
-func proxyTCP(tunnelConn net.Conn, target string, dial DialFunc) {
-	defer tunnelConn.Close()
-	remote, err := dial("tcp", target)
-	if err != nil {
-		log.Printf("subnet proxy: dial tcp %s: %v", target, err)
-		return
-	}
-	defer remote.Close()
-	const idle = 5 * time.Minute
-	done := make(chan struct{}, 2)
-	copyIdle := func(dst, src net.Conn) {
-		buf := make([]byte, 32*1024)
-		for {
-			_ = src.SetReadDeadline(time.Now().Add(idle))
-			count, readErr := src.Read(buf)
-			if count > 0 {
-				if _, writeErr := dst.Write(buf[:count]); writeErr != nil {
-					break
-				}
-			}
-			if readErr != nil {
-				break
-			}
-		}
-		done <- struct{}{}
-	}
-	go copyIdle(remote, tunnelConn)
-	go copyIdle(tunnelConn, remote)
-	<-done
-}
-
-func proxyUDP(tunnelConn net.Conn, target string, dial DialFunc) {
-	defer tunnelConn.Close()
-	remote, err := dial("udp", target)
-	if err != nil {
-		log.Printf("subnet proxy: dial udp %s: %v", target, err)
-		return
-	}
-	defer remote.Close()
-	const idle = 2 * time.Minute
-	done := make(chan struct{}, 2)
-	pump := func(dst, src net.Conn) {
-		buf := make([]byte, 65535)
-		for {
-			_ = src.SetReadDeadline(time.Now().Add(idle))
-			count, readErr := src.Read(buf)
-			if count > 0 {
-				if _, writeErr := dst.Write(buf[:count]); writeErr != nil {
-					break
-				}
-			}
-			if readErr != nil {
-				break
-			}
-		}
-		done <- struct{}{}
-	}
-	go pump(remote, tunnelConn)
-	go pump(tunnelConn, remote)
-	<-done
 }
