@@ -59,7 +59,8 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 ### Identity
 
 - Local password authentication with bcrypt
-- OIDC SSO with role claim mapping and allowed email domains
+- Single sign-on with several providers: Google, Microsoft Entra ID, GitHub, Authentik, Authelia, Keycloak, Pocket ID, Zitadel, Kanidm or any other with OpenID Connect
+- Test sign-in that shows the claims, groups and admin rights from claims, approval of new accounts
 - TOTP MFA with recovery codes
 - WebAuthn passkeys parallel to TOTP, registration and login
 - Magic link sharing per service for one off access without an account
