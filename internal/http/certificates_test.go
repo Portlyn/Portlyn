@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -128,7 +129,7 @@ func newCertificateServer(t *testing.T, mutate ...func(*config.Config)) *certifi
 	return out
 }
 
-func (s *certificateServer) call(t *testing.T, method, path string, body any, want int) map[string]any {
+func (s *certificateServer) request(t *testing.T, method, path string, body any) *http.Request {
 	t.Helper()
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -140,8 +141,13 @@ func (s *certificateServer) call(t *testing.T, method, path string, body any, wa
 	csrf := mustIssueCSRFToken(t, s.Server)
 	request.Header.Set("X-CSRF-Token", csrf)
 	request.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: csrf})
+	return request
+}
+
+func (s *certificateServer) call(t *testing.T, method, path string, body any, want int) map[string]any {
+	t.Helper()
 	recorder := httptest.NewRecorder()
-	s.Router().ServeHTTP(recorder, request)
+	s.Router().ServeHTTP(recorder, s.request(t, method, path, body))
 	if recorder.Code != want {
 		t.Fatalf("%s %s: got %d, want %d: %s", method, path, recorder.Code, want, recorder.Body.String())
 	}
@@ -241,6 +247,10 @@ func TestNewCertificateNeedsOnlyNames(t *testing.T) {
 	several := server.call(t, "POST", "/certificates", map[string]any{"names": []string{"a.example.com", "b.example.com"}}, 201)
 	if several["type"] != "multi_san" || several["challenge_type"] != "dns-01" || several["dns_provider_id"] == nil {
 		t.Errorf("got %v", several)
+	}
+	refused = server.call(t, "POST", "/certificates", map[string]any{"names": []string{}}, 400)
+	if message := refused["error"].(map[string]any)["message"].(string); message != "Enter at least one name" {
+		t.Errorf("got %q", message)
 	}
 }
 
@@ -382,6 +392,34 @@ func ownPEM(t *testing.T, names ...string) (string, string) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: raw}))
 }
 
+func TestPairsFromEarlierVersionsStayEditable(t *testing.T) {
+	server := newCertificateServer(t)
+	base := server.call(t, "POST", "/domains", map[string]any{"name": "example.com", "type": "root"}, 201)
+	server.call(t, "POST", "/services", serviceBody(base["id"], "one", "nas", "/"), 201)
+	twin := server.call(t, "POST", "/services", serviceBody(base["id"], "two", "other", "/"), 201)
+	if err := server.db.Model(&domain.Service{}).Where("name = ?", "two").Update("subdomain", "nas").Error; err != nil {
+		t.Fatal(err)
+	}
+	server.call(t, "PATCH", "/services/"+jsonID(twin), map[string]any{"name": "second", "domain_id": base["id"], "subdomain": "nas", "path": "/"}, 200)
+	server.call(t, "PUT", "/services", serviceBody(base["id"], "second", "nas", "/"), 200)
+}
+
+func TestOneRouteForManyRequestsAtOnce(t *testing.T) {
+	server := newCertificateServer(t)
+	base := server.call(t, "POST", "/domains", map[string]any{"name": "example.com", "type": "root"}, 201)
+	var group sync.WaitGroup
+	router := server.Router()
+	for i := range 10 {
+		request := server.request(t, "POST", "/services", serviceBody(base["id"], fmt.Sprintf("nas %d", i), "nas", "/"))
+		group.Go(func() { router.ServeHTTP(httptest.NewRecorder(), request) })
+	}
+	group.Wait()
+	var count int64
+	if err := server.db.Model(&domain.Service{}).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("%d services share a route: %v", count, err)
+	}
+}
+
 func TestImportReadsTheFile(t *testing.T) {
 	server := newCertificateServer(t)
 	certPEM, keyPEM := ownPEM(t, "*.home.lan", "home.lan")
@@ -428,4 +466,5 @@ func TestHTTPSSettings(t *testing.T) {
 	if got := fixed.call(t, "GET", "/settings/https", nil, 200); got["redirect_http_to_https_fixed"] != true || got["acme_email"] != "fixed@example.com" {
 		t.Errorf("got %v", got)
 	}
+	server.call(t, "PATCH", "/settings/https", map[string]any{"public_addresses": []string{"104.16.1.1"}}, 400)
 }

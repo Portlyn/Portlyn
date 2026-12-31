@@ -62,7 +62,7 @@ DATABASE_PATH=/var/lib/portlyn/portlyn.db
 
 Certificates need no variables. These change what the hub does by itself:
 
-- `ACME_ENABLED=false` turns automatic certificates off. `true` makes the hub refuse to start when it cannot listen on `PROXY_HTTPS_ADDR`, without a value it starts anyway and requests nothing.
+- `ACME_ENABLED=false` turns automatic certificates off. `true` makes the hub refuse to start when it cannot listen on `PROXY_HTTPS_ADDR`, without a value it starts anyway and requests nothing. It is also off while `TLS_CERT_FILE` names an own certificate, unless it is set to `true`.
 - `ACME_CA_URL` names an own ACME authority. The hub then requests names such as `nas.lan` too.
 - `ACME_RENEW_WITHIN` is the time before expiry from which certificates are renewed, 30 days by default.
 - `ACME_LEADER=false` keeps one instance of a [cluster](/operations/ha-deployment/) from renewing.

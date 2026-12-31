@@ -66,10 +66,10 @@ func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 		LogLevel:                  gormLogLevel(cfg.DatabaseLogLevel),
 		IgnoreRecordNotFoundError: true,
 	})
-	gormConfig := &gorm.Config{
-		PrepareStmt: true,
-		Logger:      dbLogger,
-	}
+	// Without PrepareStmt: its cache takes a lock that a query waiting for a
+	// connection keeps from the transaction holding it. With the single connection
+	// of SQLite the whole hub then stands still.
+	gormConfig := &gorm.Config{Logger: dbLogger}
 
 	var (
 		db  *gorm.DB

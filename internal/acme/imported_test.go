@@ -41,6 +41,14 @@ func TestOwnCertificateIsRead(t *testing.T) {
 	}
 }
 
+func TestOnlyHostNamesAreReadFromAFile(t *testing.T) {
+	certPEM, keyPEM := mustSelfSignedCertPEM(t, []string{"<b>.example.com", "a..example.com", "10.0.0.1", "nas", "my_nas.example.com"})
+	own, err := ReadOwnCertificate(string(certPEM), string(keyPEM))
+	if err != nil || !slices.Equal(own.Names, []string{"my_nas.example.com"}) {
+		t.Fatalf("got %v %v", own, err)
+	}
+}
+
 func served(t *testing.T, hub *testHub, host string) *x509.Certificate {
 	t.Helper()
 	cert, err := hub.GetCertificate(&tls.ClientHelloInfo{ServerName: host})
@@ -146,5 +154,67 @@ func TestRemovingAnImportedCertificateBringsBackTheIssuedOne(t *testing.T) {
 	hub.settle()
 	if served(t, hub, "example.com").Equal(own.Leaf) || hub.only(t).Status != domain.CertificateStatusIssued {
 		t.Fatal("the deleted certificate is still served")
+	}
+}
+
+func importInto(t *testing.T, hub *testHub, item *domain.Certificate, names ...string) *OwnCertificate {
+	t.Helper()
+	certPEM, keyPEM := mustSelfSignedCertPEM(t, names)
+	own, err := ReadOwnCertificate(string(certPEM), string(keyPEM))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hub.Import(context.Background(), item, own); err != nil {
+		t.Fatal(err)
+	}
+	return own
+}
+
+func removeCertificate(t *testing.T, hub *testHub, item *domain.Certificate) {
+	t.Helper()
+	if err := hub.certificates.Delete(context.Background(), item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := hub.Remove(context.Background(), item); err != nil {
+		t.Fatal(err)
+	}
+	hub.settle()
+}
+
+func TestRemovingAnotherCertificateKeepsTheImportedFile(t *testing.T) {
+	hub := newTestHub(t)
+	base := hub.domain(t, "example.com")
+	issued := &domain.Certificate{DomainID: base.ID, PrimaryDomain: "example.com", Type: "single", Status: "issued", ChallengeType: "http-01", IsAutoRenew: true}
+	if err := hub.certificates.Create(context.Background(), issued); err != nil {
+		t.Fatal(err)
+	}
+	old := &domain.Certificate{DomainID: base.ID, RenewalWindowDays: 30}
+	importInto(t, hub, old, "example.com", "www.example.com")
+	latest := importInto(t, hub, &domain.Certificate{DomainID: base.ID, RenewalWindowDays: 30}, "www.example.com", "example.com")
+
+	for _, item := range []*domain.Certificate{issued, old} {
+		removeCertificate(t, hub, item)
+		for _, host := range []string{"example.com", "www.example.com"} {
+			if !served(t, hub, host).Equal(latest.Leaf) {
+				t.Fatalf("the imported certificate for %s is gone", host)
+			}
+		}
+	}
+}
+
+func TestIssuedCertificateReturnsForNamesANewFileLacks(t *testing.T) {
+	hub := newTestHub(t)
+	base := hub.domain(t, "example.com")
+	hub.outside.set("www.example.com", dnscheck.StateHere, true)
+	issued := &domain.Certificate{DomainID: base.ID, PrimaryDomain: "www.example.com", Type: "single", Status: "issued", ChallengeType: "http-01", IsAutoRenew: true}
+	if err := hub.certificates.Create(context.Background(), issued); err != nil {
+		t.Fatal(err)
+	}
+	item := &domain.Certificate{DomainID: base.ID, RenewalWindowDays: 30}
+	importInto(t, hub, item, "example.com", "www.example.com")
+	importInto(t, hub, item, "example.com")
+	hub.settle()
+	if asked := hub.authority.names(); !slices.Equal(asked, []string{"www.example.com"}) {
+		t.Fatalf("asked for %v", asked)
 	}
 }

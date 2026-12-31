@@ -8,8 +8,13 @@ import (
 )
 
 // routeIsFree refuses a second service on the same host and path, only one of
-// the two would ever be reached.
-func (s *Server) routeIsFree(w stdhttp.ResponseWriter, r *stdhttp.Request, item domain.Service) bool {
+// the two would ever be reached. A service that stays where it was passes, pairs
+// from earlier versions have to stay editable. Callers hold s.routes until the
+// service is stored.
+func (s *Server) routeIsFree(w stdhttp.ResponseWriter, r *stdhttp.Request, item domain.Service, before *domain.Service) bool {
+	if before != nil && before.DomainID == item.DomainID && before.Subdomain == item.Subdomain && routePath(before.Path) == routePath(item.Path) {
+		return true
+	}
 	base, err := s.domains.GetByID(r.Context(), item.DomainID)
 	if err != nil {
 		s.handleStoreError(w, err)

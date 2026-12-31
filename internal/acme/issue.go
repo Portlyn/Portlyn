@@ -162,6 +162,11 @@ func (m *Manager) configForCertificate(ctx context.Context, item *domain.Certifi
 		CA:    certificateAuthorityURL(item.Issuer, m.cfg.ACMECAURL),
 		Email: m.email(ctx),
 	}
+	if template.Email == "" {
+		// Without an email the library asks for one on the terminal and waits. It
+		// trims the space afterwards.
+		template.Email = " "
+	}
 	if item.ChallengeType == domain.CertificateChallengeDNS01 {
 		provider, err := m.dnsProviders.GetByID(ctx, *item.DNSProviderID)
 		if err != nil {

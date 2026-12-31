@@ -290,7 +290,9 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 	item.LoginHosts = loginHosts
-	if !s.routeIsFree(w, r, *item) {
+	s.routes.Lock()
+	defer s.routes.Unlock()
+	if !s.routeIsFree(w, r, *item, nil) {
 		return
 	}
 	if err := s.services.Create(r.Context(), item); err != nil {
@@ -360,7 +362,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if !ok {
 		return
 	}
-	previousHost := domain.ServiceHost(*item)
+	previousHost, previous := domain.ServiceHost(*item), *item
 	before := placeRulesOf(*item)
 
 	var req updateServiceRequest
@@ -492,8 +494,9 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 
-	moved := req.DomainID != nil || req.Subdomain != nil || req.Path != nil
-	if moved && !s.routeIsFree(w, r, *item) {
+	s.routes.Lock()
+	defer s.routes.Unlock()
+	if !s.routeIsFree(w, r, *item, &previous) {
 		return
 	}
 	if err := s.services.Update(r.Context(), item); err != nil {

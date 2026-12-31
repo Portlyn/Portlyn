@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -86,6 +87,7 @@ type Server struct {
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
 	monitoring       *store.MonitorStore
+	routes           sync.Mutex
 	openDNSProvider  func(name string, config map[string]string) (dnsClient, error)
 	nodeChanges      nodeChanges
 	inContainer      bool

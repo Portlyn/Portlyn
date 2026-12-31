@@ -258,7 +258,7 @@ func (m *Manager) ProviderFor(ctx context.Context, base domain.Domain) (*domain.
 	if best >= 0 {
 		return &usable[best], nil
 	}
-	if len(usable) == 1 && len(usable[0].Zones) == 0 {
+	if len(usable) == 1 && len(usable[0].Zones) == 0 && dnsprovider.CouldHold(usable[0].Type, base.Name) {
 		return &usable[0], nil
 	}
 	return nil, nil

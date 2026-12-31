@@ -272,7 +272,7 @@ func (s *Server) handleCreateDomainRecords(w stdhttp.ResponseWriter, r *stdhttp.
 	if err := client.PointTo(ctx, zone, names, addresses, req.Replace); err != nil {
 		var conflict *dnsprovider.ConflictError
 		if errors.As(err, &conflict) {
-			writeError(w, stdhttp.StatusConflict, "record_exists", capitalized(conflict.Error()))
+			writeError(w, stdhttp.StatusConflict, "record_exists", conflict.Error())
 			return
 		}
 		writeError(w, stdhttp.StatusBadGateway, "dns_provider_failed", err.Error())

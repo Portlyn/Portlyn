@@ -221,7 +221,7 @@ ACME_DNS_CLOUDFLARE_API_TOKEN=...
 
 ### When certificates are requested
 
-- `ACME_ENABLED` is on unless it is set to `false`. With `true` the hub refuses to start when it cannot listen on `PROXY_HTTPS_ADDR`. Without a value it starts anyway and requests nothing.
+- `ACME_ENABLED` is on unless it is set to `false`. With `true` the hub refuses to start when it cannot listen on `PROXY_HTTPS_ADDR`. Without a value it starts anyway and requests nothing. It is also off while `TLS_CERT_FILE` names an own certificate, unless it is set to `true`.
 - Names that do not exist on the internet are left out: `localhost`, `.local`, `.lan`, `.internal`, `.home.arpa`, `.test`, `.example`, names without a dot and IP addresses. With an own authority in `ACME_CA_URL` they are requested too.
 - Over HTTP-01 the hub asks Let's Encrypt only for names that lead to it. It finds its public address on its network interfaces, by the address of the dashboard and by the endpoint of the tunnel. Behind NAT you can enter it under **Settings**, **HTTPS**.
 

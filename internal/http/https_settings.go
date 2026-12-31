@@ -84,6 +84,10 @@ func (s *Server) handleUpdateHTTPSSettings(w stdhttp.ResponseWriter, r *stdhttp.
 				writeError(w, stdhttp.StatusBadRequest, "validation_error", value+" is not an address on the internet")
 				return
 			}
+			if dnscheck.BehindCloudflare(address.Unmap()) {
+				writeError(w, stdhttp.StatusBadRequest, "validation_error", value+" belongs to Cloudflare. Enter the address of your server")
+				return
+			}
 			settings.PublicAddresses = append(settings.PublicAddresses, address.Unmap().String())
 		}
 	}

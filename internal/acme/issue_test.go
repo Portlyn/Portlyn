@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -230,5 +232,35 @@ func TestOwnAuthorityIsAskedForPrivateNames(t *testing.T) {
 		if got := hub.Certifiable(host); got != want {
 			t.Errorf("%s: %v", host, got)
 		}
+	}
+}
+
+func TestNoEmailDoesNotWaitForTheTerminal(t *testing.T) {
+	hub := newTestHub(t)
+	// The library keeps the terminal of the process, so another one has to run it.
+	if os.Getenv("PORTLYN_TEST_NO_EMAIL") == "" {
+		terminal, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer terminal.Close()
+		defer writer.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestNoEmailDoesNotWaitForTheTerminal$")
+		child.Env, child.Stdin = append(os.Environ(), "PORTLYN_TEST_NO_EMAIL=1"), terminal
+		if out, err := child.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+	item := &domain.Certificate{PrimaryDomain: "example.com", ChallengeType: domain.CertificateChallengeHTTP01}
+	_, issuer, stop, err := hub.configForCertificate(context.Background(), item, "example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	if err := issuer.PreCheck(context.Background(), []string{"example.com"}, true); err != nil {
+		t.Fatal(err)
 	}
 }
