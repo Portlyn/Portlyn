@@ -2,8 +2,6 @@ package auth
 
 import (
 	"net/http"
-
-	"portlyn/internal/domain"
 )
 
 func (s *Service) RequireAuth(next http.Handler) http.Handler {
@@ -115,8 +113,4 @@ func RequireRole(roles ...string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-func CanRead(role string) bool {
-	return role == domain.RoleAdmin || role == domain.RoleViewer
 }

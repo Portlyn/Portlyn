@@ -8,7 +8,6 @@ import (
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/mail"
-	"portlyn/internal/store"
 )
 
 func (s *Service) runtimeSettings(ctx context.Context) *domain.AppSettings {
@@ -112,8 +111,4 @@ func (s *Service) currentSMTPConfig(ctx context.Context) mail.SMTPConfig {
 		Encryption:         firstNonEmpty(strings.TrimSpace(settings.SMTPEncryption), "starttls"),
 		InsecureSkipVerify: settings.SMTPInsecureSkipVerify,
 	}
-}
-
-func (s *Service) settingsStore() *store.AppSettingsStore {
-	return s.settings
 }

@@ -321,7 +321,3 @@ func ParseCursor(raw string) (Cursor, bool) {
 	}
 	return Cursor{segment{parts[0], part}, at}, true
 }
-
-func (c Cursor) compare(other Cursor) int {
-	return cmp.Or(c.segment.compare(other.segment), cmp.Compare(c.at, other.at))
-}

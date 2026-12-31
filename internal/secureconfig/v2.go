@@ -145,10 +145,6 @@ func IsEncryptedValue(value string) bool {
 	return IsEncryptedValueV1(value) || IsEncryptedValueV2(value)
 }
 
-func EncryptStringLatest(secret []byte, value string) (string, error) {
-	return EncryptStringV2(secret, value)
-}
-
 func EncryptBytesV2(secret, value []byte) ([]byte, error) {
 	encoded, err := EncryptStringV2(secret, string(value))
 	if err != nil {
@@ -157,8 +153,7 @@ func EncryptBytesV2(secret, value []byte) ([]byte, error) {
 	return []byte(encoded), nil
 }
 
-func IsEncryptedBytesV2(value []byte) bool { return IsEncryptedValueV2(string(value)) }
-func IsEncryptedBytes(value []byte) bool   { return IsEncryptedValue(string(value)) }
+func IsEncryptedBytes(value []byte) bool { return IsEncryptedValue(string(value)) }
 
 func DecryptBytesAuto(secrets [][]byte, value []byte) ([]byte, error) {
 	plaintext, err := DecryptStringAuto(secrets, string(value))

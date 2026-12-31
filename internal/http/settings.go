@@ -270,35 +270,6 @@ func (s *Server) authSettingsResponse(item *domain.AppSettings) map[string]any {
 	}
 }
 
-func authUIResponse(item *domain.AppSettings) map[string]any {
-	return map[string]any{
-		"brand_name":               firstNonEmpty(strings.TrimSpace(item.AuthBrandName), "Portlyn"),
-		"logo_url":                 strings.TrimSpace(item.AuthLogoURL),
-		"background_color":         firstNonEmpty(strings.TrimSpace(item.AuthBackgroundColor), "#0a0d14"),
-		"background_accent":        firstNonEmpty(strings.TrimSpace(item.AuthBackgroundAccent), "#162033"),
-		"panel_color":              firstNonEmpty(strings.TrimSpace(item.AuthPanelColor), "#111826"),
-		"button_color":             firstNonEmpty(strings.TrimSpace(item.AuthButtonColor), "#2f6fed"),
-		"text_color":               firstNonEmpty(strings.TrimSpace(item.AuthTextColor), "#f8fafc"),
-		"muted_text_color":         firstNonEmpty(strings.TrimSpace(item.AuthMutedTextColor), "#94a3b8"),
-		"login_title":              firstNonEmpty(strings.TrimSpace(item.AuthLoginTitle), "Login"),
-		"login_subtitle":           strings.TrimSpace(item.AuthLoginSubtitle),
-		"route_login_title":        firstNonEmpty(strings.TrimSpace(item.AuthRouteLoginTitle), "Login"),
-		"route_login_subtitle":     strings.TrimSpace(item.AuthRouteLoginSubtitle),
-		"forbidden_title":          firstNonEmpty(strings.TrimSpace(item.AuthForbiddenTitle), "Access denied"),
-		"forbidden_subtitle":       firstNonEmpty(strings.TrimSpace(item.AuthForbiddenSubtitle), "You do not have permission to access this route."),
-		"login_password_label":     firstNonEmpty(strings.TrimSpace(item.AuthLoginPasswordLabel), "Login"),
-		"login_oidc_label":         firstNonEmpty(strings.TrimSpace(item.AuthLoginOIDCLabel), "Continue with SSO"),
-		"login_otp_request_label":  firstNonEmpty(strings.TrimSpace(item.AuthLoginOTPRequestLabel), "Request code"),
-		"login_otp_verify_label":   firstNonEmpty(strings.TrimSpace(item.AuthLoginOTPVerifyLabel), "Verify code"),
-		"route_continue_label":     firstNonEmpty(strings.TrimSpace(item.AuthRouteContinueLabel), "Continue"),
-		"route_oidc_label":         firstNonEmpty(strings.TrimSpace(item.AuthRouteOIDCLabel), "Continue with SSO"),
-		"route_pin_label":          firstNonEmpty(strings.TrimSpace(item.AuthRoutePINLabel), "Unlock"),
-		"route_email_send_label":   firstNonEmpty(strings.TrimSpace(item.AuthRouteEmailSendLabel), "Send code"),
-		"route_email_verify_label": firstNonEmpty(strings.TrimSpace(item.AuthRouteEmailVerifyLabel), "Verify code"),
-		"forbidden_retry_label":    firstNonEmpty(strings.TrimSpace(item.AuthForbiddenRetryLabel), "Try again"),
-	}
-}
-
 func (s *Server) validateAuthSettings(ctx context.Context, item *domain.AppSettings) string {
 	if item.LocalLoginDisabled && !s.auth.HasEnabledProvider(ctx) {
 		return "local login can only be disabled while a sign-in provider is enabled, otherwise nobody could sign in (break-glass still works)"
