@@ -47,7 +47,7 @@ func takeServiceKey(r *http.Request, serviceID uint) sentKey {
 	}
 
 	inAddress := takeKeyFromQuery(r.URL)
-	if strings.Contains(r.Header.Get("Referer"), serviceKeyParam+"=") {
+	if from, err := url.Parse(r.Header.Get("Referer")); err != nil || takeKeyFromQuery(from) != "" {
 		r.Header.Del("Referer")
 	}
 
@@ -63,14 +63,7 @@ func takeServiceKey(r *http.Request, serviceID uint) sentKey {
 }
 
 func keyInAuthorization(value string) string {
-	scheme, rest, _ := strings.Cut(strings.TrimSpace(value), " ")
-	rest = strings.TrimSpace(rest)
-	if strings.EqualFold(scheme, "Basic") {
-		decoded, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(rest, "="))
-		if err != nil {
-			return ""
-		}
-		user, password, _ := strings.Cut(string(decoded), ":")
+	if user, password, ok := basicCredentials(value); ok {
 		for _, part := range []string{password, user} {
 			if auth.LooksLikeServiceKey(part) {
 				return strings.TrimSpace(part)
@@ -78,12 +71,27 @@ func keyInAuthorization(value string) string {
 		}
 		return ""
 	}
+	scheme, rest, _ := strings.Cut(strings.TrimSpace(value), " ")
+	rest = strings.TrimSpace(rest)
 	for _, part := range []string{rest, scheme} {
 		if auth.LooksLikeServiceKey(part) {
 			return part
 		}
 	}
 	return ""
+}
+
+func basicCredentials(value string) (user, password string, ok bool) {
+	scheme, rest, _ := strings.Cut(strings.TrimSpace(value), " ")
+	if !strings.EqualFold(scheme, "Basic") {
+		return "", "", false
+	}
+	decoded, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(strings.TrimSpace(rest), "="))
+	if err != nil {
+		return "", "", false
+	}
+	user, password, _ = strings.Cut(string(decoded), ":")
+	return user, password, true
 }
 
 // takeKeyFromQuery leaves the other parameters exactly as they were sent.
