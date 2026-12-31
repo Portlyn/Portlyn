@@ -92,8 +92,12 @@
   line-height: 18px;
 }
 
-:is(.tile, .row) small.down {
+:is(.tile, .row) small.wrong {
   color: var(--warn-text);
+}
+
+.tile small.wrap {
+  white-space: normal;
 }
 
 .pin {

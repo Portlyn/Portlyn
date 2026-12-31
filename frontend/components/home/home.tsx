@@ -30,7 +30,7 @@ function AppLink({ app, className }: { app: MyApp; className: string }) {
       <AppIcon kind={app.kind} hints={[app.name, app.host]} large={className === styles.tile} />
       <span>
         <strong>{app.name}</strong>
-        <small className={note.wrong ? styles.down : undefined}>{note.text}</small>
+        <small className={note.tone && styles[note.tone]}>{note.text}</small>
       </span>
     </a>
   );

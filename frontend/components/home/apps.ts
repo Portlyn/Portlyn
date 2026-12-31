@@ -25,10 +25,10 @@ export function appURL(app: MyApp) {
 }
 
 /** The line below the name. Only what is wrong stands out. */
-export function noteOf(app: MyApp): { text: string; wrong?: boolean } {
-  if (app.needs) return { text: t(app.needs === "device" ? "home.needsDevice" : "home.needsCertificate") };
+export function noteOf(app: MyApp): { text: string; tone?: "wrong" | "wrap" } {
+  if (app.needs) return { text: t(app.needs === "device" ? "home.needsDevice" : "home.needsCertificate"), tone: "wrap" };
   if (app.asleep) return { text: t("home.asleep") };
-  return app.down ? { text: t("home.down"), wrong: true } : { text: app.host };
+  return app.down ? { text: t("home.down"), tone: "wrong" } : { text: app.host };
 }
 
 function recentlyOpened(apps: MyApp[]) {

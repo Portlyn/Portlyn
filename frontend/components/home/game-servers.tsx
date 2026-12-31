@@ -21,7 +21,7 @@ function Row({ server, joined, note }: { server: MyServer; joined: () => Promise
       <AppIcon hints={[server.game, server.name]} />
       <strong>{server.name}</strong>
       <span className={styles.address}>{server.address}</span>
-      {state ? <span className={cx(styles.state, state.quiet && styles.quiet)}>{state.label}</span> : null}
+      {state ? <span className={cx(styles.state, state.tone && styles[state.tone])}>{state.label}</span> : null}
       <span className={styles.action}>
         {server.join ? (
           <Button variant="primary" busy={busy} aria-label={t("join.title", { name: server.name })} onClick={() => void join()}>

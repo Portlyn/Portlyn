@@ -14,13 +14,13 @@ export interface MyServer {
   refused: boolean;
 }
 
-export function stateOf(server: MyServer): { label: string; quiet: boolean } | null {
-  if (server.refused) return { label: t("join.refused"), quiet: false };
+export function stateOf(server: MyServer): { label: string; tone?: "wrong" | "quiet" } | null {
+  if (server.refused) return { label: t("join.refused"), tone: "wrong" };
   if (!server.status) return null;
   const { online, players, max_players } = server.status;
-  if (!online) return { label: t("home.down"), quiet: false };
-  if (players > 0) return { label: players === 1 ? t("home.onePlaying") : t("home.playing", { players }), quiet: false };
-  return { label: max_players > 0 ? t("home.nobodyPlaying") : t("home.online"), quiet: true };
+  if (!online) return { label: t("home.down"), tone: "wrong" };
+  if (players > 0) return { label: players === 1 ? t("home.onePlaying") : t("home.playing", { players }) };
+  return { label: max_players > 0 ? t("home.nobodyPlaying") : t("home.online"), tone: "quiet" };
 }
 
 export function matchingServers(servers: MyServer[], query: string) {

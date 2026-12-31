@@ -53,6 +53,10 @@
   color: var(--text-3);
 }
 
+.wrong {
+  color: var(--warn-text);
+}
+
 .action {
   grid-area: action;
 }
