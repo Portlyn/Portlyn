@@ -79,7 +79,8 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
   const [updateOpen, setUpdateOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const search = useCallback(() => setSearching(true), []);
-  useSearchShortcut(search, isAdmin);
+  // The start page has a search of its own.
+  useSearchShortcut(search, isAdmin && path !== "/apps");
   const tabs = current?.pages.some((page) => page.href === path) ? current.pages : [];
 
   const link = (section: Section) => (

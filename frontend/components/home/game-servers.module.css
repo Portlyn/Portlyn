@@ -1,0 +1,68 @@
+.list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  list-style: none;
+}
+
+.list li {
+  display: grid;
+  grid-template: "icon name state action" auto "icon address state action" auto / auto minmax(0, 1fr) auto auto;
+  column-gap: 12px;
+  align-items: center;
+  min-height: 60px;
+  padding: 10px 12px;
+}
+
+.list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.list li > :first-child {
+  grid-area: icon;
+}
+
+.list :is(strong, .address) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list strong {
+  grid-area: name;
+  font-weight: 500;
+}
+
+.address {
+  grid-area: address;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 18px;
+  user-select: all;
+}
+
+.state {
+  grid-area: state;
+  font-size: 13px;
+}
+
+.quiet {
+  color: var(--text-3);
+}
+
+.action {
+  grid-area: action;
+}
+
+@media (max-width: 640px) {
+  .list li {
+    grid-template: "icon name state action" auto "icon address address action" auto / auto minmax(0, 1fr) auto auto;
+  }
+
+  .state {
+    font-size: 12px;
+  }
+}
