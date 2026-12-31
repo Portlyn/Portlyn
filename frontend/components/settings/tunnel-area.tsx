@@ -1,9 +1,10 @@
 import { useState } from "react";
 
+import { tunnelProblem } from "@/components/nodes/tunnel-problem";
 import { AreaPanel } from "@/components/settings/area-panel";
 import { type SettingsForm, wholeNumber } from "@/components/settings/use-settings-form";
 import { FieldRow, Switch, TextField } from "@/components/ui/field";
-import { CopyLine } from "@/components/ui/notice";
+import { CopyLine, Notice } from "@/components/ui/notice";
 import { Facts, Panel, PanelHead } from "@/components/ui/panel";
 import type { TunnelSettings } from "@/lib/types";
 
@@ -12,8 +13,7 @@ export function toTunnelForm(settings: TunnelSettings) {
     enabled: settings.enabled,
     server_endpoint: settings.server_endpoint || "",
     listen_port: String(settings.listen_port || 51_820),
-    cidr: settings.cidr || "10.42.0.0/16",
-    server_tunnel_ip: settings.server_tunnel_ip || "10.42.0.1"
+    cidr: settings.cidr || "10.42.0.0/16"
   };
 }
 
@@ -25,50 +25,58 @@ export function TunnelArea({
   busy
 }: SettingsForm<TunnelSettings, ReturnType<typeof toTunnelForm>>) {
   const [checked, setChecked] = useState(false);
+  const [refused, setRefused] = useState<ReturnType<typeof tunnelProblem>>(null);
   const port = wholeNumber(form.listen_port, 1, 65_535);
   const noEndpoint = form.enabled && !form.server_endpoint.trim();
+  const change = (next: Partial<typeof form>) => {
+    setRefused(null);
+    update(next);
+  };
+  const problem = (setting: string) => refused?.setting === setting && refused.text;
 
   const submit = () => {
     setChecked(true);
     if (port === null || noEndpoint) return;
-    void save({
-      enabled: form.enabled,
-      server_endpoint: form.server_endpoint,
-      listen_port: port,
-      cidr: form.cidr,
-      server_tunnel_ip: form.server_tunnel_ip
+    const payload = { enabled: form.enabled, server_endpoint: form.server_endpoint, listen_port: port, cidr: form.cidr };
+    void save(payload, (err) => {
+      const next = tunnelProblem(err);
+      setRefused(next);
+      return next !== null;
     });
   };
 
   return (
     <>
+      {settings.enabled && settings.error ? <Notice>The tunnel is not running, {settings.error}.</Notice> : null}
       <AreaPanel title="Tunnel for nodes" busy={busy} onSave={submit}>
         <Switch
           label="Connect nodes through a WireGuard tunnel"
           checked={form.enabled}
-          onChange={(enabled) => update({ enabled })}
+          onChange={(enabled) => change({ enabled })}
         />
         <TextField
           label="Public address"
           hint="Nodes connect here, with the port if it differs"
           placeholder="vpn.example.com:51820"
           value={form.server_endpoint}
-          onChange={(server_endpoint) => update({ server_endpoint })}
-          error={checked && noEndpoint && "Needed so nodes can find this server"}
-        />
-        <TextField
-          label="UDP port on this server"
-          inputMode="numeric"
-          value={form.listen_port}
-          onChange={(listen_port) => update({ listen_port })}
-          error={checked && port === null && "1 to 65535"}
+          onChange={(server_endpoint) => change({ server_endpoint })}
+          error={(checked && noEndpoint && "Needed so nodes can find this server") || problem("address")}
         />
         <FieldRow>
-          <TextField label="Network in the tunnel" value={form.cidr} onChange={(cidr) => update({ cidr })} />
+          {settings.port_fixed ? null : (
+            <TextField
+              label="UDP port on this server"
+              inputMode="numeric"
+              value={form.listen_port}
+              onChange={(listen_port) => change({ listen_port })}
+              error={(checked && port === null && "1 to 65535") || problem("port")}
+            />
+          )}
           <TextField
-            label="Address of this server in it"
-            value={form.server_tunnel_ip}
-            onChange={(server_tunnel_ip) => update({ server_tunnel_ip })}
+            label="Network in the tunnel"
+            value={form.cidr}
+            onChange={(cidr) => change({ cidr })}
+            error={problem("network")}
           />
         </FieldRow>
       </AreaPanel>

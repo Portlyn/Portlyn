@@ -20,6 +20,7 @@ const (
 // tunnelView is what this hub sees of the tunnel right now.
 type tunnelView struct {
 	handshakes map[string]time.Time
+	endpoint   string
 	enabled    bool
 	failed     bool
 }
@@ -30,7 +31,7 @@ func (s *Server) tunnelView(ctx context.Context) tunnelView {
 	}
 	view := tunnelView{handshakes: s.tunnel.PeerHandshakes(), failed: s.tunnel.StartError() != nil}
 	if settings, err := s.appSettings.Get(ctx); err == nil {
-		view.enabled = settings.TunnelEnabled
+		view.enabled, view.endpoint = settings.TunnelEnabled, domain.TunnelEndpoint(settings)
 	}
 	return view
 }
@@ -49,6 +50,9 @@ func (s *Server) evaluateNodeStatus(node *domain.Node, view tunnelView) {
 	if at, ok := view.handshakes[node.WGPublicKey]; ok && (node.WGLastHandshake == nil || at.After(*node.WGLastHandshake)) {
 		node.WGLastHandshake = &at
 		seen = time.Now()
+	}
+	if node.WGPublicKey != "" && view.endpoint != "" {
+		node.WGEndpoint = view.endpoint
 	}
 	node.TunnelStatus = tunnelStatus(node, seen)
 	node.TunnelProblem = ""
