@@ -1,4 +1,5 @@
-import { apiFetch, buildApiUrl, getApiBaseUrl, setApiToken } from "@/lib/api";
+import { apiFetch, setApiToken } from "@/lib/api";
+import { type ProviderAnswer, type ProviderSignOut, visitProvider } from "@/lib/sign-in-providers";
 import type { AuthConfigResponse, LoginResponse, MFASetup, MFAStatus, RouteAuthService, User } from "@/lib/types";
 
 function completeLogin(response: LoginResponse) {
@@ -47,43 +48,18 @@ export async function getAuthConfig() {
   return apiFetch<AuthConfigResponse>("/api/v1/auth/config", undefined, { auth: false });
 }
 
-export async function startOIDCLogin(next = "/services") {
-  const base = getApiBaseUrl();
-  const url = base
-    ? new URL(`${base}/api/v1/auth/oidc/start`)
-    : new URL(buildApiUrl("/api/v1/auth/oidc/start"), window.location.origin);
-  url.searchParams.set("next", next);
-
-  const response = await fetch(url.toString(), { cache: "no-store", credentials: "include" });
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-    throw new Error(payload?.error?.message || "Unable to start SSO login.");
-  }
-
-  const data = (await response.json()) as { url: string };
-  if (!data.url) {
-    throw new Error("OIDC provider URL is missing.");
-  }
-  window.location.assign(data.url);
+export async function startProviderLogin(provider: number, next = "/services") {
+  const query = new URLSearchParams({ provider: String(provider), next });
+  await visitProvider(() => apiFetch<{ url: string }>(`/api/v1/auth/oidc/start?${query}`, undefined, { auth: false, handleUnauthorized: false }));
 }
 
-export async function finishOIDCLogin(code: string, state: string) {
-  const base = getApiBaseUrl();
-  const url = base
-    ? new URL(`${base}/api/v1/auth/oidc/callback`)
-    : new URL(buildApiUrl("/api/v1/auth/oidc/callback"), window.location.origin);
-  url.searchParams.set("code", code);
-  url.searchParams.set("state", state);
-
-  const response = await fetch(url.toString(), { cache: "no-store", credentials: "include" });
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-    throw new Error(payload?.error?.message || "Unable to complete SSO login.");
+export async function finishProviderLogin(code: string, state: string) {
+  const query = new URLSearchParams({ code, state });
+  const response = await apiFetch<ProviderAnswer>(`/api/v1/auth/oidc/callback?${query}`, undefined, { handleUnauthorized: false });
+  if ("user" in response) {
+    completeLogin(response);
   }
-
-  const data = (await response.json()) as LoginResponse & { next?: string };
-  completeLogin(data);
-  return data;
+  return response;
 }
 
 export async function getCurrentUser() {
@@ -105,7 +81,11 @@ export async function dismissBootstrap() {
 
 export async function logoutRequest() {
   try {
-    await apiFetch<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST", signal: AbortSignal.timeout(5000) });
+    const { provider } = await apiFetch<{ provider: ProviderSignOut | null }>("/api/v1/auth/logout", {
+      method: "POST",
+      signal: AbortSignal.timeout(5000)
+    });
+    return provider;
   } catch (err) {
     if (typeof console !== "undefined") {
       console.warn("logout request failed; local session cleared but server session may persist", err);

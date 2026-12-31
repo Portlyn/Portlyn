@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -164,6 +165,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 	if settings == nil {
 		settings = &domain.AppSettings{}
 	}
+	settings.OIDCEnabled = s.auth.HasEnabledProvider(r.Context())
 	users, err := s.users.List(r.Context())
 	if err != nil {
 		s.internalError(w, err)
@@ -256,7 +258,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 			FailedCertificates:   failed,
 			OfflineNodes:         offlineNodeItems,
 			RiskyServices:        riskyServices,
-			Config:               append(summarizeConfigWarnings(settings), countryWarnings...),
+			Config:               slices.Concat(summarizeConfigWarnings(settings), countryWarnings, waitingAccounts(users)),
 		},
 		Health: SystemHealthBreakdown{
 			Livez:    StatusCondition{Name: "process", Scope: "livez", Level: HealthLevelOK, Summary: "process is serving requests", Required: true, CheckedAt: now},
@@ -351,9 +353,6 @@ func summarizeRiskyServices(items []domain.Service, settings *domain.AppSettings
 
 func summarizeConfigWarnings(settings *domain.AppSettings) []map[string]any {
 	items := make([]map[string]any, 0)
-	if settings.OIDCEnabled && (strings.TrimSpace(settings.OIDCIssuerURL) == "" || strings.TrimSpace(settings.OIDCClientID) == "" || strings.TrimSpace(settings.OIDCClientSecret) == "") {
-		items = append(items, map[string]any{"code": "oidc_incomplete", "message": "OIDC is enabled but not fully configured."})
-	}
 	if settings.OTPEnabled && (!settings.SMTPEnabled || strings.TrimSpace(settings.SMTPHost) == "") {
 		items = append(items, map[string]any{"code": "otp_without_smtp", "message": "OTP is enabled but SMTP is not fully configured."})
 	}

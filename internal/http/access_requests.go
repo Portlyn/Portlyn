@@ -63,22 +63,23 @@ func (s *Server) handleAskForAccess(w stdhttp.ResponseWriter, r *stdhttp.Request
 	}
 	user, _ := auth.UserFromContext(r.Context())
 	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
+	providers := s.auth.ConnectedProviders(r.Context(), user.ID)
 	service, err := s.services.GetByID(r.Context(), req.ServiceID)
 	if err != nil {
 		s.handleStoreError(w, err)
 		return
 	}
-	if service.Enabled && viewerCanAccessService(user, groupIDs, *service) {
+	if service.Enabled && viewerCanAccessService(user, groupIDs, providers, *service) {
 		writeJSON(w, stdhttp.StatusOK, ownAccessRequest{ServiceID: service.ID, Status: requestAllowed})
 		return
 	}
-	if !service.Enabled || !canBeLetIn(user, *service) {
+	if !service.Enabled || !canBeLetIn(user, providers, *service) {
 		writeError(w, stdhttp.StatusConflict, "not_requestable", "access to this service cannot be requested")
 		return
 	}
 	item, created, err := s.accessRequests.Ask(r.Context(), user.ID, service.ID, time.Now())
 	if errors.Is(err, store.ErrTooManyRequests) {
-		if err = s.dropSettledRequests(r, user, groupIDs); err == nil {
+		if err = s.dropSettledRequests(r, user, groupIDs, providers); err == nil {
 			item, created, err = s.accessRequests.Ask(r.Context(), user.ID, service.ID, time.Now())
 		}
 	}
@@ -98,7 +99,7 @@ func (s *Server) handleAskForAccess(w stdhttp.ResponseWriter, r *stdhttp.Request
 
 // dropSettledRequests removes open requests that no admin sees any more. They
 // would count against the limit forever.
-func (s *Server) dropSettledRequests(r *stdhttp.Request, user *domain.User, groupIDs []uint) error {
+func (s *Server) dropSettledRequests(r *stdhttp.Request, user *domain.User, groupIDs, providers []uint) error {
 	items, err := s.accessRequests.ListByUser(r.Context(), user.ID, time.Now())
 	if err != nil {
 		return err
@@ -111,7 +112,7 @@ func (s *Server) dropSettledRequests(r *stdhttp.Request, user *domain.User, grou
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		if err == nil && !viewerCanAccessService(user, groupIDs, *service) && canBeLetIn(user, *service) {
+		if err == nil && !viewerCanAccessService(user, groupIDs, providers, *service) && canBeLetIn(user, providers, *service) {
 			continue
 		}
 		if err := s.accessRequests.Delete(r.Context(), item.ID); err != nil {
@@ -122,12 +123,12 @@ func (s *Server) dropSettledRequests(r *stdhttp.Request, user *domain.User, grou
 }
 
 // canBeLetIn is false when naming the user in the service would not be enough.
-func canBeLetIn(user *domain.User, item domain.Service) bool {
+func canBeLetIn(user *domain.User, providers []uint, item domain.Service) bool {
 	if !limitedToPeople(item) {
 		return false
 	}
 	item.AllowedUsers = append(domain.JSONUintSlice{user.ID}, item.AllowedUsers...)
-	return viewerCanAccessService(user, nil, item)
+	return viewerCanAccessService(user, nil, providers, item)
 }
 
 // handleListAccessRequests leaves out what has been settled in another way.
@@ -152,7 +153,8 @@ func (s *Server) handleListAccessRequests(w stdhttp.ResponseWriter, r *stdhttp.R
 			s.internalError(w, err)
 			return
 		}
-		if !user.Active || viewerCanAccessService(user, groupIDs, *service) || !canBeLetIn(user, *service) {
+		providers := s.auth.ConnectedProviders(r.Context(), user.ID)
+		if !user.Active || viewerCanAccessService(user, groupIDs, providers, *service) || !canBeLetIn(user, providers, *service) {
 			continue
 		}
 		response = append(response, accessRequestResponse{

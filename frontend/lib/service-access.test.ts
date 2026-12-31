@@ -23,6 +23,8 @@ describe("service access", () => {
       method: "session"
     });
     expect(roundTrip({ ...base, access_method: "oidc_only" }).method).toBe("oidc_only");
+    const chosen = { ...base, access_method: "oidc_only" as const, access_method_config: { provider_ids: [3] } };
+    expect(roundTrip(chosen).config).toEqual({ provider_ids: [3] });
     expect(roundTrip({ ...base, access_method: "email_code", access_method_config: { allowed_email_domain: "example.com" } }).config).toEqual({
       allowed_email_domain: "example.com"
     });

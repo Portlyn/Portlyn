@@ -47,7 +47,7 @@ func (s *Server) handleListInvitations(w stdhttp.ResponseWriter, r *stdhttp.Requ
 
 func (s *Server) handleCreateInvitation(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	var req createInvitationRequest
-	if !s.decodeAndValidate(w, r, &req) || !s.invitationsPossible(w, r) {
+	if !s.decodeAndValidate(w, r, &req) {
 		return
 	}
 	item := &domain.Invitation{
@@ -60,6 +60,9 @@ func (s *Server) handleCreateInvitation(w stdhttp.ResponseWriter, r *stdhttp.Req
 	}
 	if item.Name == "" && item.Email == "" {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", "a name or an email is needed")
+		return
+	}
+	if !s.invitationsPossible(w, r, item.Email) {
 		return
 	}
 	if item.Email != "" && !s.emailIsFree(w, r, item.Email) {
@@ -107,7 +110,7 @@ func (s *Server) handleCreateInvitation(w stdhttp.ResponseWriter, r *stdhttp.Req
 
 func (s *Server) handleRenewInvitation(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	item, ok := s.loadInvitation(w, r)
-	if !ok || !s.invitationsPossible(w, r) {
+	if !ok || !s.invitationsPossible(w, r, item.Email) {
 		return
 	}
 	token, hash, err := auth.NewInvitationToken()
@@ -156,14 +159,26 @@ func (s *Server) logInvitation(r *stdhttp.Request, action string, item *domain.I
 	})
 }
 
-// invitationsPossible refuses links that lead nowhere: without local accounts
-// people come in through single sign-on.
-func (s *Server) invitationsPossible(w stdhttp.ResponseWriter, r *stdhttp.Request) bool {
-	if s.auth.LocalLoginDisabled(r.Context()) {
-		writeError(w, stdhttp.StatusConflict, "local_login_disabled", "signing in with a password is turned off, people come in with single sign-on")
+// invitationsPossible refuses links that lead nowhere: without passwords only a
+// provider that confirms the invited address lets the person in.
+func (s *Server) invitationsPossible(w stdhttp.ResponseWriter, r *stdhttp.Request, email string) bool {
+	if !s.auth.LocalLoginDisabled(r.Context()) {
+		return true
+	}
+	providers, err := s.auth.ProvidersForInvitation(r.Context(), email)
+	if err != nil {
+		s.internalError(w, err)
 		return false
 	}
-	return true
+	if len(providers) > 0 {
+		return true
+	}
+	if email == "" {
+		writeError(w, stdhttp.StatusConflict, "email_needed", "signing in with a password is turned off, so an email is needed")
+		return false
+	}
+	writeError(w, stdhttp.StatusConflict, "no_provider_for_invitation", "signing in with a password is turned off and no sign-in provider connects accounts by this email")
+	return false
 }
 
 func (s *Server) deliverInvitation(r *stdhttp.Request, item *domain.Invitation, token string) invitationLinkResponse {

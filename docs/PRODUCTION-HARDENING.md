@@ -9,7 +9,7 @@ production security posture by itself.
 - Set strong, distinct values for `JWT_SECRET`, `JWT_SIGNING_SECRET`, `SESSION_BRIDGE_SECRET`, `OIDC_STATE_SECRET`, `MFA_ENCRYPTION_SECRET`, `CSRF_SECRET`, `DATA_ENCRYPTION_SECRET`, `AUDIT_HMAC_SECRET`, `POSTGRES_PASSWORD`, and `GRAFANA_ADMIN_PASSWORD`.
 - Turn bootstrap login off (`BOOTSTRAP_ADMIN_ENABLED=false`) once setup is done. Fresh installs ship with it on so the dashboard is reachable before a domain exists, and it only answers local requests unless you also set `BOOTSTRAP_ADMIN_ALLOW_REMOTE=true`.
 - Keep admin MFA enforcement enabled (`REQUIRE_MFA_FOR_ADMINS=true`) and enroll TOTP for every admin.
-- Set `FRONTEND_BASE_URL`, `CORS_ALLOWED_ORIGINS`, and OIDC redirect settings to the final public URL.
+- Set `FRONTEND_BASE_URL`, `CORS_ALLOWED_ORIGINS`, and the redirect address at your sign-in providers to the final public URL.
 - Enable TLS for the shared admin/proxy entrypoint before exposing it publicly.
 - Keep `EXPOSE_AUTH_TOKENS=false` so browser auth uses HttpOnly cookies instead of JSON-exposed bearer tokens.
 - Keep `METRICS_PUBLIC=false` unless `/metrics` is protected by a dedicated network/auth layer.

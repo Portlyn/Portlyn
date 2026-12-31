@@ -28,6 +28,11 @@ func (p AccessPolicy) AccessThrough(user *User, groupIDs []uint) string {
 	return ""
 }
 
+// LimitedToPeople is true where naming one more person makes a difference.
+func (p AccessPolicy) LimitedToPeople(method string) bool {
+	return p.AccessMode == AccessModeRestricted && (method == AccessMethodSession || method == AccessMethodOIDCOnly)
+}
+
 // AlsoFor adds the people a service names itself to the policy of its group.
 func (p AccessPolicy) AlsoFor(users JSONUintSlice) AccessPolicy {
 	all := slices.Concat(p.AllowedUsers, users)

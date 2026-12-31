@@ -280,6 +280,12 @@ func main() {
 		authService.SetAuthCache(auth.NewRedisAuthCache(redisClient, "portlyn:auth:cache"))
 	}
 	authService.SetAPITokenStore(store.NewAPITokenStore(db))
+	signInProviderStore := store.NewSignInProviderStore(db, cfg.DataEncryptionSecrets())
+	if _, err := signInProviderStore.EncryptSecrets(context.Background()); err != nil {
+		logger.Error("failed to encrypt the secrets of sign-in providers", "error", err)
+		os.Exit(1)
+	}
+	authService.SetSignInProviderStore(signInProviderStore)
 	if err := authService.SeedInitialAdmin(context.Background(), cfg.AdminEmail, cfg.AdminPassword); err != nil {
 		logger.Error("failed to seed admin user", "error", err)
 		os.Exit(1)

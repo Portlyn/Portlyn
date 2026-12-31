@@ -48,7 +48,47 @@ components:
         active: { type: boolean }
         mfa_enabled: { type: boolean }
         auth_provider: { type: string, enum: [local, oidc] }
+        awaiting_approval: { type: boolean, description: Created by a sign-in and not let in yet. Setting active approves it }
+        sign_in_providers: { type: array, description: Names of the connected providers, items: { type: string } }
         created_at: { type: string, format: date-time }
+    OfferedProvider:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        kind: { type: string }
+    SignInProvider:
+      type: object
+      required: [name, kind, client_id, newcomers]
+      properties:
+        id: { type: integer, readOnly: true }
+        name: { type: string, maxLength: 64 }
+        kind: { type: string, enum: [google, microsoft, github, authentik, authelia, keycloak, pocketid, zitadel, kanidm, other] }
+        enabled: { type: boolean }
+        issuer_url: { type: string, description: Not needed for google and github. The discovery document is read when it changes }
+        client_id: { type: string }
+        client_secret: { type: string, writeOnly: true, description: Leave out to keep the stored one. Required again when the address changes }
+        client_secret_configured: { type: boolean, readOnly: true }
+        redirect_url: { type: string, format: uri, readOnly: true, description: Address to enter at the provider }
+        allow_private_address: { type: boolean }
+        newcomers: { type: string, enum: [nobody, domains, everybody], description: "Who gets an account at the first sign-in. With domains, accounts that the provider made have to stay within email_domains" }
+        email_domains: { type: array, items: { type: string } }
+        approve_newcomers: { type: boolean }
+        link_by_email: { type: boolean, description: Connect to an existing account when the provider confirms its address }
+        require_verified_email: { type: boolean }
+        groups_claim: { type: string, description: Name of the claim, or names joined by dots }
+        admin_values: { type: array, description: Values of the claim that make an admin. Empty leaves roles alone, items: { type: string } }
+        group_mappings:
+          type: array
+          items:
+            type: object
+            required: [group_id, values]
+            properties:
+              group_id: { type: integer }
+              values: { type: array, items: { type: string } }
+        seen_values: { type: object, readOnly: true, description: Lists that came back in tests, additionalProperties: { type: array, items: { type: string } } }
+        last_tested_at: { type: string, format: date-time, nullable: true, readOnly: true }
+        last_test_result: { type: string, enum: ["", ok, failed], readOnly: true }
     AccessPolicy:
       type: object
       description: Nested access policy, identical shape on request and response.
@@ -624,8 +664,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  oidc_enabled: { type: boolean }
-                  oidc_label: { type: string }
+                  providers: { type: array, items: { $ref: "#/components/schemas/OfferedProvider" } }
                   otp_enabled: { type: boolean }
                   local_login_disabled: { type: boolean }
                   ui: { type: object }
@@ -636,7 +675,21 @@ paths:
       description: Finds the session by the access token or by the refresh cookie.
       security: []
       responses:
-        "200": { description: Session revoked }
+        "200":
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  provider:
+                    type: object
+                    nullable: true
+                    description: Set when the session began at a provider that can sign out as well
+                    properties:
+                      name: { type: string }
+                      url: { type: string, format: uri }
 
   /auth/refresh:
     post:
@@ -782,6 +835,10 @@ paths:
       security: []
       parameters:
         - in: query
+          name: provider
+          description: ID of the provider, the first one when left out
+          schema: { type: integer }
+        - in: query
           name: next
           description: Path on the dashboard to open afterwards
           schema: { type: string }
@@ -795,10 +852,12 @@ paths:
                 properties:
                   url: { type: string, format: uri }
         "404": { description: Single sign-on is turned off }
+        "502": { description: The provider does not answer }
 
   /auth/oidc/callback:
     get:
       summary: OIDC redirect target
+      description: Finishes a sign-in, a test or a connection, depending on what was started. The last two need the session that started them.
       security: []
       parameters:
         - in: query
@@ -810,8 +869,9 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        "200": { description: Session issued }
+        "200": { description: "Session issued, or `test` with the claims and the outcome, or `connected` with the name of the provider" }
         "401": { description: State expired, started in another browser, or provider rejected the code }
+        "403": { description: "Not let in: no_account, awaiting_approval, email_domain_not_allowed, email_not_verified, no_email, oidc_link_denied, invitation_open or inactive_user" }
 
   /me:
     get:
@@ -935,7 +995,9 @@ paths:
                   name: { type: string }
                   email: { type: string }
                   expires_at: { type: string, format: date-time }
+                  providers: { type: array, description: Who can prove that somebody is the invited person, items: { $ref: "#/components/schemas/OfferedProvider" } }
         "404": { description: Used, withdrawn, expired or unknown }
+        "409": { description: Passwords are turned off and no sign-in provider fits }
 
   /auth/invitation/accept:
     post:
@@ -1113,6 +1175,42 @@ paths:
       responses:
         "204": { description: Removed }
         "404": { description: Not found }
+
+  /me/connections:
+    get:
+      summary: List the sign-in providers and whether the own account is connected
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - $ref: "#/components/schemas/OfferedProvider"
+                    - type: object
+                      properties:
+                        connected: { type: boolean }
+                        email: { type: string }
+                        last_used_at: { type: string, format: date-time, nullable: true }
+
+  /me/connections/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Begin connecting the own account with a provider
+      responses:
+        "200": { description: Address of the provider, content: { application/json: { schema: { type: object, properties: { url: { type: string, format: uri } } } } } }
+        "404": { description: No such provider }
+    delete:
+      summary: Disconnect the own account from a provider
+      responses:
+        "204": { description: Disconnected }
+        "409": { description: Nothing else is left to sign in with }
 
   /sessions:
     get:
@@ -1397,6 +1495,65 @@ paths:
       summary: Revoke a node's tunnel assignment
       responses:
         "204": { description: Revoked }
+
+  /sign-in-providers:
+    get:
+      summary: List sign-in providers
+      responses:
+        "200":
+          description: List, and the redirect address of a new provider
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SignInProvider" } }
+                  redirect_url: { type: string, format: uri }
+    post:
+      summary: Create a sign-in provider
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SignInProvider" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/SignInProvider" } } } }
+        "400": { description: Validation error }
+        "409": { description: The name is taken }
+        "502": { description: The discovery document could not be read, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /sign-in-providers/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    put:
+      summary: Replace the settings of a sign-in provider
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SignInProvider" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/SignInProvider" } } } }
+        "400": { description: Validation error }
+        "409": { description: "The name is taken, nobody could sign in any more, or people already use the provider at the old address" }
+        "502": { description: The discovery document could not be read }
+    delete:
+      summary: Delete a sign-in provider
+      description: Accounts stay, the groups it gave are taken back.
+      responses:
+        "204": { description: Deleted }
+        "409": { description: A service needs it, or nobody could sign in any more }
+
+  /sign-in-providers/{id}/test:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Begin a sign-in that shows the claims and changes no account
+      responses:
+        "200": { description: Address of the provider, content: { application/json: { schema: { type: object, properties: { url: { type: string, format: uri } } } } } }
+        "502": { description: The provider cannot be used, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /audit-webhooks:
     get:
@@ -1909,7 +2066,7 @@ paths:
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Invitation" } } } }
     post:
       summary: Invite somebody
-      description: Needs a name or an email. The link works once and is also mailed when there is an email and an email server.
+      description: Needs a name or an email. The link works once and is also mailed when there is an email and an email server. While passwords are turned off it needs an email and a provider that connects accounts by email.
       requestBody:
         required: true
         content:
@@ -1926,7 +2083,7 @@ paths:
                 expires_in_days: { type: integer, minimum: 1, maximum: 90, default: 7 }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/InvitationLink" } } } }
-        "409": { description: Email already taken or invited, or a service is not limited to some people }
+        "409": { description: "Email already taken or invited, a service is not limited to some people, or nobody could use the link: email_needed or no_provider_for_invitation" }
 
   /invitations/{id}:
     delete:
@@ -2660,6 +2817,7 @@ paths:
                   access_method: { type: string, enum: [session, oidc_only, pin, email_code] }
                   hint: { type: string }
                   message: { type: string }
+                  providers: { type: array, description: Only for oidc_only, items: { $ref: "#/components/schemas/OfferedProvider" } }
         "404": { description: No such service }
 
   /route-auth/pin:
@@ -2788,7 +2946,6 @@ paths:
                 auth_login_title: { type: string, maxLength: 255 }
                 require_mfa_for_admins: { type: boolean }
                 local_login_disabled: { type: boolean }
-                oidc_enabled: { type: boolean }
                 otp_enabled: { type: boolean }
       responses:
         "200": { description: Updated }

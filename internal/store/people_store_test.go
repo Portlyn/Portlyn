@@ -76,8 +76,11 @@ func onlyOneAccepts(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	ctx, now := context.Background(), time.Now()
 	store := NewInvitationStore(db)
-	invitation := &domain.Invitation{Name: "Lena", Role: domain.RoleViewer, TokenHash: "hash", ExpiresAt: now.Add(time.Hour)}
+	invitation := &domain.Invitation{Name: "Lena", Role: domain.RoleViewer, ServiceIDs: domain.JSONUintSlice{4}, TokenHash: "hash", ExpiresAt: now.Add(time.Hour)}
 	if err := store.Create(ctx, invitation, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&domain.Service{}).Where("id = ?", 4).Update("access_mode", domain.AccessModeRestricted).Error; err != nil {
 		t.Fatal(err)
 	}
 	var wait sync.WaitGroup
@@ -85,7 +88,7 @@ func onlyOneAccepts(t *testing.T, db *gorm.DB) {
 	for i := range results {
 		wait.Go(func() {
 			user := &domain.User{Email: string(rune('a'+i)) + "@example.com", Role: domain.RoleViewer, Active: true}
-			results[i] = store.Accept(ctx, invitation, user, nil, []uint{4}, now)
+			results[i] = store.Accept(ctx, invitation, user, nil, now)
 		})
 	}
 	wait.Wait()
@@ -119,7 +122,7 @@ func TestAFailedAcceptKeepsTheInvitation(t *testing.T) {
 	if err := store.Create(ctx, invitation, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Accept(ctx, invitation, &domain.User{Email: "Lena@example.com"}, nil, nil, now); !errors.Is(err, ErrConflict) {
+	if err := store.Accept(ctx, invitation, &domain.User{Email: "Lena@example.com"}, nil, now); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
 	if _, err := store.GetOpen(ctx, "hash", now); err != nil {

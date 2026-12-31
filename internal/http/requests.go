@@ -186,6 +186,7 @@ type accessMethodConfigRequest struct {
 	Hint               string   `json:"hint"`
 	AllowedEmailDomain string   `json:"allowed_email_domain"`
 	AllowedEmails      []string `json:"allowed_emails"`
+	ProviderIDs        []uint   `json:"provider_ids" validate:"max=50"`
 }
 
 type createServiceRequest struct {
@@ -332,58 +333,47 @@ type routeVerifyEmailCodeRequest struct {
 }
 
 type updateAuthSettingsRequest struct {
-	FrontendBaseURL           *string   `json:"frontend_base_url" validate:"omitempty,url"`
-	UpdateCheckEnabled        *bool     `json:"update_check_enabled"`
-	AuthBrandName             *string   `json:"auth_brand_name" validate:"omitempty,max=255"`
-	AuthLogoURL               *string   `json:"auth_logo_url" validate:"omitempty,max=1024"`
-	AuthBackgroundColor       *string   `json:"auth_background_color" validate:"omitempty,max=32"`
-	AuthBackgroundAccent      *string   `json:"auth_background_accent" validate:"omitempty,max=32"`
-	AuthPanelColor            *string   `json:"auth_panel_color" validate:"omitempty,max=32"`
-	AuthButtonColor           *string   `json:"auth_button_color" validate:"omitempty,max=32"`
-	AuthTextColor             *string   `json:"auth_text_color" validate:"omitempty,max=32"`
-	AuthMutedTextColor        *string   `json:"auth_muted_text_color" validate:"omitempty,max=32"`
-	AuthLoginTitle            *string   `json:"auth_login_title" validate:"omitempty,max=255"`
-	AuthLoginSubtitle         *string   `json:"auth_login_subtitle"`
-	AuthRouteLoginTitle       *string   `json:"auth_route_login_title" validate:"omitempty,max=255"`
-	AuthRouteLoginSubtitle    *string   `json:"auth_route_login_subtitle"`
-	AuthForbiddenTitle        *string   `json:"auth_forbidden_title" validate:"omitempty,max=255"`
-	AuthForbiddenSubtitle     *string   `json:"auth_forbidden_subtitle"`
-	AuthLoginPasswordLabel    *string   `json:"auth_login_password_label" validate:"omitempty,max=255"`
-	AuthLoginOIDCLabel        *string   `json:"auth_login_oidc_label" validate:"omitempty,max=255"`
-	AuthLoginOTPRequestLabel  *string   `json:"auth_login_otp_request_label" validate:"omitempty,max=255"`
-	AuthLoginOTPVerifyLabel   *string   `json:"auth_login_otp_verify_label" validate:"omitempty,max=255"`
-	AuthRouteContinueLabel    *string   `json:"auth_route_continue_label" validate:"omitempty,max=255"`
-	AuthRouteOIDCLabel        *string   `json:"auth_route_oidc_label" validate:"omitempty,max=255"`
-	AuthRoutePINLabel         *string   `json:"auth_route_pin_label" validate:"omitempty,max=255"`
-	AuthRouteEmailSendLabel   *string   `json:"auth_route_email_send_label" validate:"omitempty,max=255"`
-	AuthRouteEmailVerifyLabel *string   `json:"auth_route_email_verify_label" validate:"omitempty,max=255"`
-	AuthForbiddenRetryLabel   *string   `json:"auth_forbidden_retry_label" validate:"omitempty,max=255"`
-	OIDCEnabled               *bool     `json:"oidc_enabled"`
-	OIDCIssuerURL             *string   `json:"oidc_issuer_url" validate:"omitempty"`
-	OIDCClientID              *string   `json:"oidc_client_id" validate:"omitempty,max=255"`
-	OIDCClientSecret          *string   `json:"oidc_client_secret"`
-	OIDCRedirectURL           *string   `json:"oidc_redirect_url" validate:"omitempty"`
-	OIDCAllowedEmailDomains   *[]string `json:"oidc_allowed_email_domains"`
-	OIDCAdminRoleClaimPath    *string   `json:"oidc_admin_role_claim_path" validate:"omitempty,max=255"`
-	OIDCAdminRoleValue        *string   `json:"oidc_admin_role_value" validate:"omitempty,max=255"`
-	OIDCProviderLabel         *string   `json:"oidc_provider_label" validate:"omitempty,max=255"`
-	OIDCAllowEmailLinking     *bool     `json:"oidc_allow_email_linking"`
-	OIDCRequireVerifiedEmail  *bool     `json:"oidc_require_verified_email"`
-	LocalLoginDisabled        *bool     `json:"local_login_disabled"`
-	OTPEnabled                *bool     `json:"otp_enabled"`
-	OTPTokenTTLSeconds        *int      `json:"otp_token_ttl_seconds" validate:"omitempty,gte=60,lte=86400"`
-	OTPRequestLimit           *int      `json:"otp_request_limit" validate:"omitempty,gte=1,lte=100"`
-	OTPRequestWindowSeconds   *int      `json:"otp_request_window_seconds" validate:"omitempty,gte=60,lte=86400"`
-	RequireMFAForAdmins       *bool     `json:"require_mfa_for_admins"`
-	SMTPEnabled               *bool     `json:"smtp_enabled"`
-	SMTPHost                  *string   `json:"smtp_host" validate:"omitempty,max=255"`
-	SMTPPort                  *int      `json:"smtp_port" validate:"omitempty,gte=1,lte=65535"`
-	SMTPUsername              *string   `json:"smtp_username" validate:"omitempty,max=255"`
-	SMTPPassword              *string   `json:"smtp_password"`
-	SMTPFromEmail             *string   `json:"smtp_from_email" validate:"omitempty,max=255"`
-	SMTPFromName              *string   `json:"smtp_from_name" validate:"omitempty,max=255"`
-	SMTPEncryption            *string   `json:"smtp_encryption" validate:"omitempty,oneof=none starttls implicit_tls"`
-	SMTPInsecureSkipVerify    *bool     `json:"smtp_insecure_skip_verify"`
+	FrontendBaseURL           *string `json:"frontend_base_url" validate:"omitempty,url"`
+	UpdateCheckEnabled        *bool   `json:"update_check_enabled"`
+	AuthBrandName             *string `json:"auth_brand_name" validate:"omitempty,max=255"`
+	AuthLogoURL               *string `json:"auth_logo_url" validate:"omitempty,max=1024"`
+	AuthBackgroundColor       *string `json:"auth_background_color" validate:"omitempty,max=32"`
+	AuthBackgroundAccent      *string `json:"auth_background_accent" validate:"omitempty,max=32"`
+	AuthPanelColor            *string `json:"auth_panel_color" validate:"omitempty,max=32"`
+	AuthButtonColor           *string `json:"auth_button_color" validate:"omitempty,max=32"`
+	AuthTextColor             *string `json:"auth_text_color" validate:"omitempty,max=32"`
+	AuthMutedTextColor        *string `json:"auth_muted_text_color" validate:"omitempty,max=32"`
+	AuthLoginTitle            *string `json:"auth_login_title" validate:"omitempty,max=255"`
+	AuthLoginSubtitle         *string `json:"auth_login_subtitle"`
+	AuthRouteLoginTitle       *string `json:"auth_route_login_title" validate:"omitempty,max=255"`
+	AuthRouteLoginSubtitle    *string `json:"auth_route_login_subtitle"`
+	AuthForbiddenTitle        *string `json:"auth_forbidden_title" validate:"omitempty,max=255"`
+	AuthForbiddenSubtitle     *string `json:"auth_forbidden_subtitle"`
+	AuthLoginPasswordLabel    *string `json:"auth_login_password_label" validate:"omitempty,max=255"`
+	AuthLoginOIDCLabel        *string `json:"auth_login_oidc_label" validate:"omitempty,max=255"`
+	AuthLoginOTPRequestLabel  *string `json:"auth_login_otp_request_label" validate:"omitempty,max=255"`
+	AuthLoginOTPVerifyLabel   *string `json:"auth_login_otp_verify_label" validate:"omitempty,max=255"`
+	AuthRouteContinueLabel    *string `json:"auth_route_continue_label" validate:"omitempty,max=255"`
+	AuthRouteOIDCLabel        *string `json:"auth_route_oidc_label" validate:"omitempty,max=255"`
+	AuthRoutePINLabel         *string `json:"auth_route_pin_label" validate:"omitempty,max=255"`
+	AuthRouteEmailSendLabel   *string `json:"auth_route_email_send_label" validate:"omitempty,max=255"`
+	AuthRouteEmailVerifyLabel *string `json:"auth_route_email_verify_label" validate:"omitempty,max=255"`
+	AuthForbiddenRetryLabel   *string `json:"auth_forbidden_retry_label" validate:"omitempty,max=255"`
+	LocalLoginDisabled        *bool   `json:"local_login_disabled"`
+	OTPEnabled                *bool   `json:"otp_enabled"`
+	OTPTokenTTLSeconds        *int    `json:"otp_token_ttl_seconds" validate:"omitempty,gte=60,lte=86400"`
+	OTPRequestLimit           *int    `json:"otp_request_limit" validate:"omitempty,gte=1,lte=100"`
+	OTPRequestWindowSeconds   *int    `json:"otp_request_window_seconds" validate:"omitempty,gte=60,lte=86400"`
+	RequireMFAForAdmins       *bool   `json:"require_mfa_for_admins"`
+	SMTPEnabled               *bool   `json:"smtp_enabled"`
+	SMTPHost                  *string `json:"smtp_host" validate:"omitempty,max=255"`
+	SMTPPort                  *int    `json:"smtp_port" validate:"omitempty,gte=1,lte=65535"`
+	SMTPUsername              *string `json:"smtp_username" validate:"omitempty,max=255"`
+	SMTPPassword              *string `json:"smtp_password"`
+	SMTPFromEmail             *string `json:"smtp_from_email" validate:"omitempty,max=255"`
+	SMTPFromName              *string `json:"smtp_from_name" validate:"omitempty,max=255"`
+	SMTPEncryption            *string `json:"smtp_encryption" validate:"omitempty,oneof=none starttls implicit_tls"`
+	SMTPInsecureSkipVerify    *bool   `json:"smtp_insecure_skip_verify"`
 }
 
 type sendTestEmailRequest struct {

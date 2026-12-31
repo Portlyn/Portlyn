@@ -20,12 +20,12 @@ const (
 
 // accessThrough tells why a user gets into a service, or nothing when it stays
 // closed. Networks, hours and access rules depend on the visit and do not count.
-func accessThrough(user *domain.User, groupIDs []uint, item domain.Service) string {
+func accessThrough(user *domain.User, groupIDs, providers []uint, item domain.Service) string {
 	if user == nil {
 		return ""
 	}
 	policy, method, config, _ := proxy.EffectiveAccessForService(item)
-	if method == domain.AccessMethodOIDCOnly && (user.AuthProvider != domain.AuthProviderOIDC || !user.Active) {
+	if method == domain.AccessMethodOIDCOnly && (!user.Active || !domain.ProviderAccepted(config, providers...)) {
 		return ""
 	}
 	switch policy.AccessMode {
@@ -51,14 +51,14 @@ func accessThrough(user *domain.User, groupIDs []uint, item domain.Service) stri
 	return ""
 }
 
-func viewerCanAccessService(user *domain.User, groupIDs []uint, item domain.Service) bool {
-	return accessThrough(user, groupIDs, item) != ""
+func viewerCanAccessService(user *domain.User, groupIDs, providers []uint, item domain.Service) bool {
+	return accessThrough(user, groupIDs, providers, item) != ""
 }
 
 // limitedToPeople is true for services where naming one more person makes a difference.
 func limitedToPeople(item domain.Service) bool {
 	policy, method, _, _ := proxy.EffectiveAccessForService(item)
-	return policy.AccessMode == domain.AccessModeRestricted && (method == domain.AccessMethodSession || method == domain.AccessMethodOIDCOnly)
+	return policy.LimitedToPeople(method)
 }
 
 type userServiceResponse struct {
@@ -95,12 +95,13 @@ func (s *Server) handleListUserServices(w stdhttp.ResponseWriter, r *stdhttp.Req
 		s.internalError(w, err)
 		return
 	}
+	providers := s.auth.ConnectedProviders(r.Context(), user.ID)
 	response := make([]userServiceResponse, 0, len(services))
 	for _, item := range services {
 		policy, _, _, inherited := proxy.EffectiveAccessForService(item)
 		entry := userServiceResponse{
 			ID: item.ID, Name: item.Name, Hostname: domain.ServiceHost(item), Path: item.Path, TargetURL: item.TargetURL, Enabled: item.Enabled,
-			Through:     accessThrough(user, groupIDs, item),
+			Through:     accessThrough(user, groupIDs, providers, item),
 			Groups:      []string{},
 			Direct:      slices.Contains(item.AllowedUsers, user.ID),
 			CanBeDirect: limitedToPeople(item),

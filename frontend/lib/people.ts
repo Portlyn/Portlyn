@@ -1,4 +1,5 @@
 import { apiFetch, setApiToken } from "@/lib/api";
+import type { OfferedProvider } from "@/lib/sign-in-providers";
 import type { LoginResponse, User, UserRole } from "@/lib/types";
 
 export interface Invitation {
@@ -10,6 +11,12 @@ export interface Invitation {
   service_ids: number[];
   expires_at: string;
   created_at: string;
+}
+
+/** What an invited person may know. */
+export interface OpenInvitation extends Pick<Invitation, "name" | "email"> {
+  /** Can be used instead of a password. */
+  providers: OfferedProvider[];
 }
 
 /** The answer after creating or renewing, the only one with the link. */
@@ -79,7 +86,7 @@ function post<T>(path: string, body: unknown) {
 }
 
 export function openInvitation(token: string) {
-  return post<Pick<Invitation, "name" | "email" | "expires_at">>("open", { token });
+  return post<OpenInvitation>("open", { token });
 }
 
 async function signedIn(answer: Promise<LoginResponse>): Promise<User> {

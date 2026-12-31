@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -41,9 +42,9 @@ type Service struct {
 	fallbackOIDC            config.OIDCConfig
 	fallbackOTP             config.OTPConfig
 	allowInsecureDevMode    bool
-	oidcMu                  sync.RWMutex
-	oidcCacheKey            string
-	oidcCache               *OIDCAuthenticator
+	signInProviders         *store.SignInProviderStore
+	providerClients         sync.Map
+	providerHTTP            func(allowPrivate bool) *http.Client
 	cacheTTL                time.Duration
 	cacheMu                 sync.RWMutex
 	authCache               map[string]cachedAuthResult
@@ -108,6 +109,8 @@ type Claims struct {
 type RequestMetadata struct {
 	RemoteAddr string
 	UserAgent  string
+	// ProviderID is the sign-in provider that a session starts with.
+	ProviderID *uint
 }
 
 type LoginResult struct {
@@ -163,6 +166,7 @@ func NewService(
 		rateLimit:               rateLimit,
 		fallbackFrontendBaseURL: strings.TrimRight(frontendBaseURL, "/"),
 		fallbackOIDC:            oidcCfg,
+		providerHTTP:            providerHTTPClient,
 		fallbackOTP:             otpCfg,
 		allowInsecureDevMode:    allowInsecureDevMode,
 		distributedRateLimiter:  rate.NewLocalLimiter(),
@@ -501,10 +505,14 @@ func (s *Service) CompleteAccountSetup(ctx context.Context, userID uint, email, 
 	if err != nil {
 		return nil, err
 	}
+	// An admin could give any account another address anyway.
+	if user.Email != email && user.Role != domain.RoleAdmin {
+		user.EmailSelfChosen = true
+	}
 	user.Email = email
 	user.PasswordHash = hash
 	user.MustChangePassword = false
-	if err := s.users.UpdateFieldsIf(ctx, user, map[string]any{"must_change_password": true}, "email", "password_hash", "must_change_password"); err != nil {
+	if err := s.users.UpdateFieldsIf(ctx, user, map[string]any{"must_change_password": true}, "email", "email_self_chosen", "password_hash", "must_change_password"); err != nil {
 		if errors.Is(err, store.ErrStale) {
 			return nil, ErrAccountSetupDone
 		}

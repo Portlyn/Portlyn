@@ -27,6 +27,8 @@ func models() []any {
 		&domain.APIToken{},
 		&domain.Group{},
 		&domain.GroupMembership{},
+		&domain.SignInProvider{},
+		&domain.UserIdentity{},
 		&domain.Node{},
 		&domain.NodeEnrollmentToken{},
 		&domain.Client{},

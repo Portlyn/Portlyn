@@ -11,12 +11,17 @@ sidebar:
 
 The person sets a password or a passkey and lands on the page with their services. If you entered an email, the account gets exactly that address.
 
-Without an email the person chooses one, and nobody checks it. Single sign-on therefore does not take over such an account until an admin sets another address for it.
+Without an email the person chooses one, and nobody checks it. Single sign-on therefore does not take over such an account until an admin sets another address for it. The person can still connect a provider under **Account and security**.
 
 - A link works once and ends after 7 days, or after the time you choose.
 - **Send again** makes a new link, the old one stops working. **Withdraw** ends the invitation.
 - The hub only stores a hash of the link. It cannot show the link a second time.
-- Invitations need sign-in with a password to be turned on. With single sign-on only, people sign in there and you give them access afterwards.
+
+### With single sign-on
+
+If you entered an email, the person can also accept with a [sign-in provider](/guides/single-sign-on/). It has to confirm the email, and **Connect to existing accounts with the same email** has to be on for it. The invitation then counts as approval, even when the provider lets nobody new in. Only its list of domains still applies.
+
+While passwords are turned off, this is the only way to accept, so an invitation needs an email and such a provider.
 
 ## Who gets into a service
 

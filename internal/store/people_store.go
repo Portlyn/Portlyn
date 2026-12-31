@@ -86,15 +86,19 @@ func forgetPerson(tx *gorm.DB, userID uint) error {
 // invitations. With onlyAdmin the tokens of a viewer stay.
 func (s *UserStore) WithdrawGrants(ctx context.Context, userID uint, onlyAdmin bool, now time.Time) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		tokens := tx.Model(&domain.APIToken{}).Where("created_by_id = ? AND revoked_at IS NULL", userID)
-		if onlyAdmin {
-			tokens = tokens.Where("role = ?", domain.RoleAdmin)
-		}
-		if err := tokens.Update("revoked_at", now.UTC()).Error; err != nil {
-			return err
-		}
-		return tx.Where("created_by_id = ?", userID).Delete(&domain.Invitation{}).Error
+		return withdrawGrants(tx, userID, onlyAdmin, now)
 	})
+}
+
+func withdrawGrants(tx *gorm.DB, userID uint, onlyAdmin bool, now time.Time) error {
+	tokens := tx.Model(&domain.APIToken{}).Where("created_by_id = ? AND revoked_at IS NULL", userID)
+	if onlyAdmin {
+		tokens = tokens.Where("role = ?", domain.RoleAdmin)
+	}
+	if err := tokens.Update("revoked_at", now.UTC()).Error; err != nil {
+		return err
+	}
+	return tx.Where("created_by_id = ?", userID).Delete(&domain.Invitation{}).Error
 }
 
 type AccessRequestStore struct {

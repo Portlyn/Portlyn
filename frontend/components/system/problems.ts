@@ -15,8 +15,7 @@ export interface Problem {
 
 const settingsWarnings: Record<string, { title: string; area: string }> = {
   otp_without_smtp: { title: "Email codes are on, but no email server is set up", area: "email" },
-  smtp_incomplete: { title: "The email server is not completely set up", area: "email" },
-  oidc_incomplete: { title: "Single sign-on is on, but not completely set up", area: "sso" }
+  smtp_incomplete: { title: "The email server is not completely set up", area: "email" }
 };
 
 /** Names of the first three and how many more there are. */
@@ -29,6 +28,9 @@ function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["
   const base = { key: `config-${code}`, area: "Settings", href: "/settings?area=network" };
   if (code === "country_database_missing") {
     return { ...base, tone: "bad", title: `${listed(names ?? [])} cannot be opened from the internet`, text: "The country database is not loaded" };
+  }
+  if (code === "accounts_waiting") {
+    return { key: `config-${code}`, tone: "warn", title: `${listed(names ?? [])} ${names?.length === 1 ? "waits" : "wait"} for approval`, area: "Users", href: "/users" };
   }
   if (code === "country_database_outdated") {
     return { ...base, tone: "warn", title: "The country database is out of date", text: `Last update ${formatRelative(built_at, "", now)}` };

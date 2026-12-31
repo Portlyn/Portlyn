@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-import type { AuthConfigResponse, AuthUISettings } from "@/lib/types";
+import type { AuthUISettings } from "@/lib/types";
 
 export const defaultAuthUI: AuthUISettings = {
   brand_name: "Portlyn",
@@ -64,8 +64,10 @@ export function ownText(ui: AuthUISettings, key: keyof AuthUISettings, standard:
   return text && text !== defaultAuthUI[key] ? text : standard;
 }
 
-export function ssoLabel(config: AuthConfigResponse, key: "login_oidc_label" | "route_oidc_label") {
-  return ownText(config.ui, key, `Continue with ${config.oidc_label || "SSO"}`);
+/** With several providers a text of the admin would be on every button, so it only counts for a single one. */
+export function ssoLabel(ui: AuthUISettings, key: "login_oidc_label" | "route_oidc_label", provider: string, only: boolean) {
+  const standard = `Continue with ${provider}`;
+  return only ? ownText(ui, key, standard) : standard;
 }
 
 function brightness(color: string) {

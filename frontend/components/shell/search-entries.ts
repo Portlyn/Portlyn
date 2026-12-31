@@ -30,7 +30,7 @@ const otherWords: Record<string, string> = {
   "/exposure": "open public risk",
   "/api-tokens": "keys automation terraform",
   "/security": "password passkey 2fa authenticator sessions",
-  "/settings?area=sso": "oidc google authentik keycloak login",
+  "/settings?area=sso": "oidc sso google microsoft entra github authentik authelia keycloak pocket id zitadel kanidm login",
   "/settings?area=email": "smtp mail",
   "/settings?area=network": "geoip country crowdsec block",
   "/settings?area=tunnel": "wireguard endpoint",

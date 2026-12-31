@@ -55,6 +55,10 @@ func (s *InvitationStore) GetOpen(ctx context.Context, tokenHash string, now tim
 	return s.first(s.db.WithContext(ctx).Where("token_hash = ? AND expires_at > ?", tokenHash, now.UTC()))
 }
 
+func (s *InvitationStore) getOpenByEmail(ctx context.Context, email string, now time.Time) (*domain.Invitation, error) {
+	return s.first(s.db.WithContext(ctx).Where("email = ? AND expires_at > ?", strings.ToLower(strings.TrimSpace(email)), now.UTC()))
+}
+
 func (s *InvitationStore) first(query *gorm.DB) (*domain.Invitation, error) {
 	var item domain.Invitation
 	err := query.First(&item).Error
@@ -88,47 +92,66 @@ func (s *InvitationStore) Delete(ctx context.Context, id uint) error {
 // Accept turns an invitation into an account. The invitation is removed first,
 // so of two people with the same link only one gets in. Nothing is kept when
 // any step fails, the link then still works.
-func (s *InvitationStore) Accept(ctx context.Context, invitation *domain.Invitation, user *domain.User, credential *domain.UserCredential, serviceIDs []uint, now time.Time) error {
+func (s *InvitationStore) Accept(ctx context.Context, invitation *domain.Invitation, user *domain.User, credential *domain.UserCredential, now time.Time) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Where("id = ? AND token_hash = ? AND expires_at > ?", invitation.ID, invitation.TokenHash, now.UTC()).Delete(&domain.Invitation{})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return ErrNotFound
-		}
-		var taken int64
-		if err := tx.Model(&domain.User{}).Where("lower(email) = ?", strings.ToLower(user.Email)).Count(&taken).Error; err != nil {
-			return err
-		}
-		if taken > 0 {
-			return ErrConflict
-		}
-		if err := tx.Create(user).Error; err != nil {
-			return err
-		}
-		if credential != nil {
-			credential.UserID = user.ID
-			if err := tx.Create(credential).Error; err != nil {
-				return err
-			}
-		}
-		var groupIDs []uint
-		if len(invitation.GroupIDs) > 0 {
-			if err := tx.Model(&domain.Group{}).Where("id IN ?", []uint(invitation.GroupIDs)).Pluck("id", &groupIDs).Error; err != nil {
-				return err
-			}
-		}
-		for _, groupID := range groupIDs {
-			if err := tx.Create(&domain.GroupMembership{GroupID: groupID, UserID: user.ID}).Error; err != nil {
-				return err
-			}
-		}
-		for _, serviceID := range serviceIDs {
-			if _, err := setPerson(tx, serviceID, user.ID, true); err != nil && !errors.Is(err, ErrNotFound) {
-				return err
-			}
-		}
-		return nil
+		return acceptInvitation(tx, invitation, user, credential, now)
 	})
+}
+
+func acceptInvitation(tx *gorm.DB, invitation *domain.Invitation, user *domain.User, credential *domain.UserCredential, now time.Time) error {
+	result := tx.Where("id = ? AND token_hash = ? AND expires_at > ?", invitation.ID, invitation.TokenHash, now.UTC()).Delete(&domain.Invitation{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	var taken int64
+	if err := tx.Model(&domain.User{}).Where("lower(email) = ?", strings.ToLower(user.Email)).Count(&taken).Error; err != nil {
+		return err
+	}
+	if taken > 0 {
+		return ErrConflict
+	}
+	if err := tx.Create(user).Error; err != nil {
+		return err
+	}
+	if credential != nil {
+		credential.UserID = user.ID
+		if err := tx.Create(credential).Error; err != nil {
+			return err
+		}
+	}
+	var groupIDs []uint
+	if len(invitation.GroupIDs) > 0 {
+		if err := tx.Model(&domain.Group{}).Where("id IN ?", []uint(invitation.GroupIDs)).Pluck("id", &groupIDs).Error; err != nil {
+			return err
+		}
+	}
+	for _, groupID := range groupIDs {
+		if err := tx.Create(&domain.GroupMembership{GroupID: groupID, UserID: user.ID}).Error; err != nil {
+			return err
+		}
+	}
+	return letIntoServices(tx, invitation.ServiceIDs, user.ID)
+}
+
+// letIntoServices skips what was opened to more people or is gone since.
+func letIntoServices(tx *gorm.DB, serviceIDs []uint, userID uint) error {
+	if len(serviceIDs) == 0 {
+		return nil
+	}
+	var services []domain.Service
+	if err := tx.Preload("ServiceGroups").Where("id IN ?", serviceIDs).Find(&services).Error; err != nil {
+		return err
+	}
+	for _, service := range services {
+		if policy, method, _, _ := effectiveAccessForService(service); !policy.LimitedToPeople(method) {
+			continue
+		}
+		if _, err := setPerson(tx, service.ID, userID, true); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }

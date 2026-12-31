@@ -1,26 +1,27 @@
 "use client";
 
+import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
+  type ReactNode, 
   useCallback,
   useContext,
   useEffect,
   useMemo,
-  useState,
-  type ReactNode
+  useState
 } from "react";
-import { usePathname, useRouter } from "next/navigation";
 
 import { Setup } from "@/components/setup/setup";
 import { LoadingPage } from "@/components/ui/empty";
 import { ToastProvider } from "@/components/ui/toast";
+import { setApiToken, setUnauthorizedHandler } from "@/lib/api";
 import {
+  logout as clearAuthStorage, 
   getCurrentUser,
   login as loginRequest,
-  logoutRequest,
-  logout as clearAuthStorage
+  logoutRequest
 } from "@/lib/auth";
-import { setApiToken, setUnauthorizedHandler } from "@/lib/api";
+import { forgetSignOut, rememberSignOut } from "@/lib/sign-in-providers";
 import type { LoginResponse, User } from "@/lib/types";
 
 interface AuthContextValue {
@@ -65,7 +66,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   const handleLogout = useCallback(async () => {
     // The sign-in page asks who is signed in and would lead back here.
-    await logoutRequest();
+    rememberSignOut(await logoutRequest());
     clearSession();
     router.push("/login");
   }, [clearSession, router]);
@@ -97,6 +98,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
     getCurrentUser()
       .then((currentUser) => {
         setUser(currentUser);
+        forgetSignOut();
       })
       .catch(() => {
         if (isPublicAuthRoute) {

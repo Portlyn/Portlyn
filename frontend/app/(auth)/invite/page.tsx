@@ -9,11 +9,11 @@ import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { LinkButton } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { homeFor } from "@/lib/navigation";
-import { type Invitation, openInvitation } from "@/lib/people";
+import { type OpenInvitation, openInvitation } from "@/lib/people";
 
 export default function InvitePage() {
   const config = useAuthConfig();
-  const [invitation, setInvitation] = useState<{ token: string; person: Pick<Invitation, "name" | "email"> } | null>(null);
+  const [invitation, setInvitation] = useState<{ token: string; person: OpenInvitation } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -50,7 +50,7 @@ export default function InvitePage() {
   const { token, person } = invitation;
   return (
     <AuthFrame ui={config.ui} title={person.name ? `Welcome, ${person.name}` : "Welcome"} note={person.email}>
-      <InvitationForm key={token} token={token} person={person} onSignedIn={(user) => window.location.replace(homeFor(user.role))} />
+      <InvitationForm key={token} config={config} token={token} person={person} onSignedIn={(user) => window.location.replace(homeFor(user.role))} />
     </AuthFrame>
   );
 }

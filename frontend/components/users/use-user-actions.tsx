@@ -88,7 +88,7 @@ export function useUserActions({ reload, onDeleted }: { reload: () => Promise<vo
     { label: "Reset second factor", icon: <IconShieldOff />, disabled: !user.mfa_enabled, onSelect: () => ask("reset", user) },
     user.active
       ? { label: "Deactivate", icon: <IconUserOff />, disabled: own(user), onSelect: () => ask("deactivate", user) }
-      : { label: "Activate", icon: <IconUserCheck />, onSelect: () => void activate(user) },
+      : { label: user.awaiting_approval ? "Approve" : "Activate", icon: <IconUserCheck />, onSelect: () => void activate(user) },
     "line",
     { label: "Delete", icon: <IconTrash />, danger: true, disabled: own(user), onSelect: () => ask("delete", user) }
   ];

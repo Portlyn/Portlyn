@@ -18,13 +18,17 @@ func TestWhyAUserGetsIn(t *testing.T) {
 	family := domain.ServiceGroup{ID: 1, Name: "Media", DefaultAccessPolicy: domain.AccessPolicy{AccessMode: domain.AccessModeRestricted, AllowedGroups: domain.JSONUintSlice{3}}}
 	named := domain.JSONUintSlice{5}
 	for name, tc := range map[string]struct {
-		service domain.Service
-		groups  []uint
-		want    string
+		service   domain.Service
+		groups    []uint
+		providers []uint
+		want      string
 	}{
 		"public":                    {service: domain.Service{AccessMode: domain.AccessModePublic}, want: "public"},
 		"account":                   {service: domain.Service{AccessMode: domain.AccessModeAuthenticated}, want: "account"},
 		"single sign-on only":       {service: domain.Service{AccessMode: domain.AccessModeRestricted, AccessMethod: domain.AccessMethodOIDCOnly, AllowedUsers: named}},
+		"connected":                 {service: domain.Service{AccessMode: domain.AccessModeRestricted, AccessMethod: domain.AccessMethodOIDCOnly, AllowedUsers: named}, providers: []uint{2}, want: "direct"},
+		"connected, not named":      {service: domain.Service{AccessMode: domain.AccessModeRestricted, AccessMethod: domain.AccessMethodOIDCOnly}, providers: []uint{2}},
+		"another provider":          {service: domain.Service{AccessMode: domain.AccessModeRestricted, AccessMethod: domain.AccessMethodOIDCOnly, AccessMethodConfig: domain.JSONObject{"provider_ids": []uint{3}}, AllowedUsers: named}, providers: []uint{2}},
 		"pin":                       {service: domain.Service{AccessMode: domain.AccessModeAuthenticated, AccessMethod: domain.AccessMethodPIN}, want: "pin"},
 		"pin and people":            {service: domain.Service{AccessMode: domain.AccessModeRestricted, AccessMethod: domain.AccessMethodPIN, AllowedUsers: named}},
 		"nobody":                    {service: domain.Service{AccessMode: domain.AccessModeRestricted}},
@@ -35,13 +39,13 @@ func TestWhyAUserGetsIn(t *testing.T) {
 		"service group":             {service: domain.Service{UseGroupPolicy: true, ServiceGroups: []domain.ServiceGroup{family}}},
 		"service group, and direct": {service: domain.Service{UseGroupPolicy: true, ServiceGroups: []domain.ServiceGroup{family}, AllowedUsers: named}, want: "direct"},
 	} {
-		if got := accessThrough(lena, tc.groups, tc.service); got != tc.want {
+		if got := accessThrough(lena, tc.groups, tc.providers, tc.service); got != tc.want {
 			t.Errorf("%s: %q instead of %q", name, got, tc.want)
 		}
 	}
 	token := *lena
 	token.ViaAPIToken = true
-	if got := accessThrough(&token, nil, domain.Service{AccessMode: domain.AccessModeRestricted, AllowedUsers: named}); got != "" {
+	if got := accessThrough(&token, nil, nil, domain.Service{AccessMode: domain.AccessModeRestricted, AllowedUsers: named}); got != "" {
 		t.Errorf("an API token gets in as the person who made it: %q", got)
 	}
 }
@@ -222,15 +226,24 @@ func TestTakingAccessAwayTwiceClearsTheRouteAgain(t *testing.T) {
 	h := newPeopleHub(t)
 	lena, _ := addUser(t, h.Server, "lena@example.com", domain.RoleViewer)
 	service := addService(t, h.Server, restricted("Photos"))
-	bus := proxy.NewInMemoryConfigBus()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	events := bus.SubscribeRouteChanged(ctx)
-	h.proxy = proxy.NewManager(store.NewRoutingStore(h.db), proxy.NewInMemoryConfigCache(), bus, h.auth, nil, nil, nil, proxy.ManagerOptions{ServiceDeploymentStore: h.services})
+	routeChanged := h.watchRoutes()
 	h.want(http.StatusNoContent, http.MethodDelete, fmt.Sprintf("/services/%d/people/%d", service.ID, lena.ID), nil, h.admin, nil)
-	select {
-	case <-events:
-	case <-time.After(time.Second):
+	if !routeChanged() {
 		t.Fatal("a second try does not reach the other hubs")
+	}
+}
+
+// watchRoutes returns a function that waits for the next change of a route.
+func (h *hub) watchRoutes() func() bool {
+	bus := proxy.NewInMemoryConfigBus()
+	events := bus.SubscribeRouteChanged(h.t.Context())
+	h.proxy = proxy.NewManager(store.NewRoutingStore(h.db), proxy.NewInMemoryConfigCache(), bus, h.auth, nil, nil, nil, proxy.ManagerOptions{ServiceDeploymentStore: h.services})
+	return func() bool {
+		select {
+		case <-events:
+			return true
+		case <-time.After(time.Second):
+			return false
+		}
 	}
 }

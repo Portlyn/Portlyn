@@ -76,7 +76,7 @@ Certificates need no variables. These change what the hub does by itself:
 
 Portlyn blocks its own outbound requests from reaching private addresses, which stops an SSRF from hitting your LAN or a cloud metadata endpoint. If your OIDC provider or audit webhook receiver genuinely lives on an internal address, two opt-ins relax that, one client at a time:
 
-- `OIDC_ALLOW_PRIVATE_ISSUER` lets the OIDC issuer resolve to an RFC1918 address. Off by default.
+- `OIDC_ALLOW_PRIVATE_ISSUER` lets every sign-in provider be at an RFC1918 address. Off by default, the dashboard has a switch for each provider.
 - `AUDIT_WEBHOOK_ALLOW_PRIVATE_TARGETS` lets audit webhooks post to an RFC1918 address. Off by default.
 
 Both keep loopback and the cloud metadata address (`169.254.169.254`) blocked, and both cover the save-time validation and the actual connection, so a DNS rebind can't slip past. `doctor` warns while either is on.

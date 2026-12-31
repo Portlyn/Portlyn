@@ -13,7 +13,7 @@ vi.mock("@/components/providers", () => ({
 
 const user = { id: 2, email: "lena@example.com", role: "viewer", auth_provider: "local" };
 const service = { id: 4, name: "Photos", domain_name: "photos.example.com", path: "/", access_method: "session" } as RouteAuthService;
-const config = { oidc_enabled: false, otp_enabled: false, local_login_disabled: false, oidc_label: "", ui: mergeAuthUI() } as AuthConfigResponse;
+const config = { providers: [], otp_enabled: false, local_login_disabled: false, ui: mergeAuthUI() } as AuthConfigResponse;
 
 function answer(own: unknown[], asked?: unknown) {
   vi.mocked(apiFetch).mockImplementation(async (path, init) => {

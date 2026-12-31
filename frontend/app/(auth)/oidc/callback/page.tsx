@@ -4,14 +4,15 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { AuthFrame, Spinner } from "@/components/auth/frame";
-import { authMessage } from "@/components/auth/messages";
+import { ssoMessage } from "@/components/auth/messages";
 import { landingPath } from "@/components/auth/next-path";
 import { SecondFactor } from "@/components/auth/second-factor";
 import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { LinkButton } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { Notice } from "@/components/ui/notice";
-import { finishOIDCLogin } from "@/lib/auth";
+import { finishProviderLogin } from "@/lib/auth";
+import { endTrip } from "@/lib/sign-in-providers";
 import type { User } from "@/lib/types";
 
 function CallbackContent() {
@@ -28,19 +29,30 @@ function CallbackContent() {
     started.current = true;
     const code = params.get("code");
     const state = params.get("state");
+    const fail = (message: string) => {
+      const back = endTrip({ error: message });
+      if (back) {
+        window.location.replace(back);
+      } else {
+        setError(message);
+      }
+    };
     if (!code || !state) {
-      setError("The answer of the sign-in provider is incomplete.");
+      const reason = params.get("error_description") || params.get("error");
+      fail(reason ? `The provider answered: ${reason}` : "The answer of the provider is incomplete.");
       return;
     }
-    finishOIDCLogin(code, state)
-      .then((response) => {
-        if (response.requires_mfa && response.mfa_token) {
-          setFactor({ token: response.mfa_token, next: response.next });
+    finishProviderLogin(code, state)
+      .then((answer) => {
+        if (!("user" in answer)) {
+          window.location.replace(endTrip("test" in answer ? { test: answer.test } : { connected: true }) ?? "/");
+        } else if (answer.requires_mfa && answer.mfa_token) {
+          setFactor({ token: answer.mfa_token, next: answer.next });
         } else {
-          enter(response.user, response.next);
+          enter(answer.user, answer.next);
         }
       })
-      .catch((err) => setError(authMessage(err, "Single sign-on could not be completed.")));
+      .catch((err) => fail(ssoMessage(err)));
   }, [enter, params]);
 
   if (!config) {
@@ -61,7 +73,7 @@ function CallbackContent() {
     );
   }
   return (
-    <AuthFrame {...look} title="Signing you in">
+    <AuthFrame {...look} title="One moment">
       <Spinner />
     </AuthFrame>
   );

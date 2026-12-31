@@ -17,6 +17,14 @@ func (s *Server) handleListUsers(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		s.internalError(w, err)
 		return
 	}
+	names, err := s.auth.SignInProviders().ProviderNames(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	for i := range items {
+		items[i].SignInProviders = names[items[i].ID]
+	}
 	writeJSON(w, stdhttp.StatusOK, items)
 }
 
@@ -25,6 +33,12 @@ func (s *Server) handleGetUser(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	if !ok {
 		return
 	}
+	names, err := s.auth.SignInProviders().ProviderNames(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	item.SignInProviders = names[item.ID]
 	writeJSON(w, stdhttp.StatusOK, item)
 }
 
@@ -114,6 +128,10 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	if req.Active != nil {
 		user.Active = *req.Active
 		fields = append(fields, "active")
+		if user.Active && user.AwaitingApproval {
+			user.AwaitingApproval = false
+			fields = append(fields, "awaiting_approval")
+		}
 	}
 
 	if err := s.preventRemovingLastActiveAdmin(r, user.ID, originalRole, originalActive, user.Role, user.Active); err != nil {

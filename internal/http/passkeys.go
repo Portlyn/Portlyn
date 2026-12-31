@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"portlyn/internal/auth"
-	"portlyn/internal/domain"
 )
 
 func (s *Server) handleListPasskeys(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -101,11 +100,14 @@ func (s *Server) handleDeletePasskey(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	w.WriteHeader(stdhttp.StatusNoContent)
 }
 
-// lastWayIn is true for the only passkey of an account that has no password,
-// like one from an invitation.
+// lastWayIn is true for the only passkey of an account that has no password and
+// no provider to sign in with, like one from an invitation.
 func (s *Server) lastWayIn(r *stdhttp.Request, userID, passkeyID uint) (bool, error) {
 	user, err := s.users.GetByID(r.Context(), userID)
-	if err != nil || user.PasswordHash != "" || user.AuthProvider != domain.AuthProviderLocal {
+	if err != nil || user.PasswordHash != "" {
+		return false, err
+	}
+	if elsewhere, err := s.auth.SignsInThroughAnother(r.Context(), userID, 0); err != nil || elsewhere {
 		return false, err
 	}
 	passkeys, err := s.webauthn.ListCredentials(r.Context(), userID)

@@ -7,8 +7,7 @@ import { mergeAuthUI } from "@/lib/auth-ui";
 import type { AuthConfigResponse } from "@/lib/types";
 
 const standard: AuthConfigResponse = {
-  oidc_enabled: false,
-  oidc_label: "SSO",
+  providers: [],
   otp_enabled: false,
   local_login_disabled: false,
   ui: mergeAuthUI()

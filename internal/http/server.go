@@ -301,6 +301,9 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Put("/me/apps/{id}/pin", s.handlePinMyApp)
 				r.Post("/me/apps/{id}/opened", s.handleOpenedMyApp)
 				r.Get("/me/mfa", s.handleGetMyMFAStatus)
+				r.Get("/me/connections", s.handleListMyConnections)
+				r.Post("/me/connections/{id}", s.handleConnectProvider)
+				r.Delete("/me/connections/{id}", s.handleDisconnectProvider)
 				r.Post("/me/mfa/setup", s.handleBeginMyMFASetup)
 				r.Post("/me/mfa/enable", s.handleEnableMyMFA)
 				r.Post("/me/mfa/disable", s.handleDisableMyMFA)
@@ -451,6 +454,12 @@ func (s *Server) Router() stdhttp.Handler {
 
 				r.Post("/services/{id}/magic-link", s.handleIssueMagicLink)
 
+				r.Get("/sign-in-providers", s.handleListSignInProviders)
+				r.Post("/sign-in-providers", s.handleCreateSignInProvider)
+				r.Put("/sign-in-providers/{id}", s.handleUpdateSignInProvider)
+				r.Delete("/sign-in-providers/{id}", s.handleDeleteSignInProvider)
+				r.Post("/sign-in-providers/{id}/test", s.handleTestSignInProvider)
+
 				r.Get("/audit-webhooks", s.handleListAuditWebhooks)
 				r.Post("/audit-webhooks", s.handleCreateAuditWebhook)
 				r.Patch("/audit-webhooks/{id}", s.handleUpdateAuditWebhook)
@@ -512,19 +521,23 @@ func (s *Server) handleMe(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	dismissed := false
+	var providerID *uint
 	if session, ok := auth.SessionFromContext(r.Context()); ok && session != nil {
 		dismissed = session.BootstrapDismissed
+		providerID = session.ProviderID
 	}
 	response := struct {
 		*domain.User
-		BootstrapRequired  bool `json:"bootstrap_required"`
-		BootstrapDismissed bool `json:"bootstrap_dismissed"`
-		MFARequiredForRole bool `json:"mfa_required_for_role"`
+		BootstrapRequired  bool  `json:"bootstrap_required"`
+		BootstrapDismissed bool  `json:"bootstrap_dismissed"`
+		MFARequiredForRole bool  `json:"mfa_required_for_role"`
+		SignInProviderID   *uint `json:"sign_in_provider_id"`
 	}{
 		User:               user,
 		BootstrapRequired:  s.auth.BootstrapRequired(r.Context(), user),
 		BootstrapDismissed: dismissed,
 		MFARequiredForRole: s.auth.MFARequiredForUser(r.Context(), user),
+		SignInProviderID:   providerID,
 	}
 	writeJSON(w, stdhttp.StatusOK, response)
 }

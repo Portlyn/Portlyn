@@ -43,9 +43,13 @@ func (s *Server) handleListServices(w stdhttp.ResponseWriter, r *stdhttp.Request
 	user, _ := auth.UserFromContext(r.Context())
 	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
 	isViewer := user != nil && user.Role == domain.RoleViewer
+	var providers []uint
+	if isViewer {
+		providers = s.auth.ConnectedProviders(r.Context(), user.ID)
+	}
 	visible := make([]domain.Service, 0, len(items))
 	for _, item := range items {
-		if isViewer && (!item.Enabled || !viewerCanAccessService(user, groupIDs, item)) {
+		if isViewer && (!item.Enabled || !viewerCanAccessService(user, groupIDs, providers, item)) {
 			continue
 		}
 		visible = append(visible, item)

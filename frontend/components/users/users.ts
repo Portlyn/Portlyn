@@ -10,14 +10,9 @@ export function roleLabel(user: User) {
 }
 
 export function signInLabel(user: User) {
-  if (user.auth_provider !== "oidc") {
-    return "Password";
-  }
-  try {
-    return `SSO, ${new URL(user.auth_issuer).hostname}`;
-  } catch {
-    return "SSO";
-  }
+  const providers = user.sign_in_providers ?? [];
+  const names = user.auth_provider === "oidc" ? providers : ["Password", ...providers];
+  return names.join(", ") || "Nothing, the provider is gone";
 }
 
 const browsers: Array<[RegExp, string]> = [

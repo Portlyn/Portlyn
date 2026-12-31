@@ -164,6 +164,7 @@ var migrations = []Migration{
 	migrationCertificates,
 	monitoringMigration,
 	peopleMigration,
+	migration0023,
 	appShortcuts,
 }
 

@@ -1,26 +1,29 @@
 "use client";
 
 import { useState } from "react";
-
+import { Or } from "@/components/auth/frame";
 import { createInvitationPasskey, passkeysSupported } from "@/components/auth/passkeys";
 import { emailProblem } from "@/components/auth/password-form";
+import { ProviderButtons } from "@/components/auth/provider-buttons";
 import { useSubmit } from "@/components/auth/use-submit";
 import { Button } from "@/components/ui/button";
 import { Form, PasswordField, TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
-import { acceptWithPassword, type Invitation } from "@/lib/people";
-import type { User } from "@/lib/types";
+import { acceptWithPassword, type OpenInvitation } from "@/lib/people";
+import type { AuthConfigResponse, User } from "@/lib/types";
 
 const MIN_PASSWORD = 8;
 
-/** Turns an invitation into an account, with a password or a passkey. */
+/** Turns an invitation into an account, with a password, a passkey or a provider. */
 export function InvitationForm({
+  config,
   token,
   person,
   onSignedIn
 }: {
+  config: AuthConfigResponse;
   token: string;
-  person: Pick<Invitation, "name" | "email">;
+  person: OpenInvitation;
   onSignedIn: (user: User) => void;
 }) {
   const [email, setEmail] = useState(person.email);
@@ -48,8 +51,29 @@ export function InvitationForm({
     void run("passkey", async () => onSignedIn(await createInvitationPasskey(account)), "The passkey could not be created. Try again.");
   };
 
+  const providers = (
+    <ProviderButtons
+      providers={person.providers}
+      ui={config.ui}
+      label="login_oidc_label"
+      next="/"
+      primary={config.local_login_disabled}
+      busy={busy}
+      run={run}
+    />
+  );
+  if (config.local_login_disabled) {
+    return (
+      <>
+        {error ? <Notice>{error}</Notice> : null}
+        {providers}
+      </>
+    );
+  }
   return (
     <Form onSubmit={withPassword}>
+      {providers}
+      {person.providers.length > 0 ? <Or /> : null}
       {person.email ? (
         // Password managers save the address together with the password.
         <input type="email" name="email" autoComplete="username" value={person.email} readOnly hidden />

@@ -44,7 +44,12 @@ func (s *Server) handleOpenInvitation(w stdhttp.ResponseWriter, r *stdhttp.Reque
 	if !ok {
 		return
 	}
-	writeJSON(w, stdhttp.StatusOK, map[string]any{"name": item.Name, "email": item.Email, "expires_at": item.ExpiresAt})
+	providers, err := s.auth.ProvidersForInvitation(r.Context(), item.Email)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	writeJSON(w, stdhttp.StatusOK, map[string]any{"name": item.Name, "email": item.Email, "expires_at": item.ExpiresAt, "providers": providers})
 }
 
 func (s *Server) handleAcceptInvitation(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -121,7 +126,7 @@ func (s *Server) handleFinishInvitationPasskey(w stdhttp.ResponseWriter, r *stdh
 // openInvitation answers the same for links that never existed, ran out, were
 // withdrawn or used.
 func (s *Server) openInvitation(w stdhttp.ResponseWriter, r *stdhttp.Request, token string) (*domain.Invitation, bool) {
-	if !s.enforceNodeRateLimit(w, r, "invitation", invitationRateLimit, s.cfg.AuthRateLimit.Window) || !s.invitationsPossible(w, r) {
+	if !s.enforceNodeRateLimit(w, r, "invitation", invitationRateLimit, s.cfg.AuthRateLimit.Window) {
 		return nil, false
 	}
 	item, err := s.invitations.GetOpen(r.Context(), auth.HashInvitationToken(token), time.Now())
@@ -133,7 +138,7 @@ func (s *Server) openInvitation(w stdhttp.ResponseWriter, r *stdhttp.Request, to
 		s.internalError(w, err)
 		return nil, false
 	}
-	return item, true
+	return item, s.invitationsPossible(w, r, item.Email)
 }
 
 func writeInvitationOver(w stdhttp.ResponseWriter) {
@@ -145,6 +150,10 @@ func writeInvitationOver(w stdhttp.ResponseWriter) {
 func (s *Server) invitedUser(w stdhttp.ResponseWriter, r *stdhttp.Request, req invitedPerson) (*domain.Invitation, *domain.User, bool) {
 	item, ok := s.openInvitation(w, r, req.Token)
 	if !ok {
+		return nil, nil, false
+	}
+	if s.auth.LocalLoginDisabled(r.Context()) {
+		writeError(w, stdhttp.StatusConflict, "local_login_disabled", "signing in with a password is turned off")
 		return nil, nil, false
 	}
 	email := item.Email
@@ -170,16 +179,7 @@ func (s *Server) invitedUser(w stdhttp.ResponseWriter, r *stdhttp.Request, req i
 }
 
 func (s *Server) acceptInvitation(w stdhttp.ResponseWriter, r *stdhttp.Request, item *domain.Invitation, user *domain.User, credential *domain.UserCredential) {
-	var open []domain.Service
-	var openIDs []uint
-	for _, id := range item.ServiceIDs {
-		service, err := s.services.GetByID(r.Context(), id)
-		if err != nil || !limitedToPeople(*service) {
-			continue
-		}
-		open, openIDs = append(open, *service), append(openIDs, id)
-	}
-	err := s.invitations.Accept(r.Context(), item, user, credential, openIDs, time.Now())
+	err := s.invitations.Accept(r.Context(), item, user, credential, time.Now())
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeInvitationOver(w)
@@ -191,22 +191,33 @@ func (s *Server) acceptInvitation(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 		s.internalError(w, err)
 		return
 	}
-	for _, service := range open {
-		if err := s.proxy.InvalidateHost(r.Context(), domain.ServiceHost(service)); err != nil {
-			s.logger.Error("services of a new user are not up to date yet", "error", err)
-		}
-	}
 	method := "password"
 	if credential != nil {
 		method = "passkey"
 	}
-	_ = s.audit.LogRequest(r.Context(), r, &user.ID, "invitation_accepted", "user", &user.ID, map[string]any{
-		"email": user.Email, "role": user.Role, "invitation_id": item.ID, "method": method,
-	})
+	s.invitationAccepted(r, item, user, method)
 	result, err := s.auth.SignInInvited(r.Context(), user, s.requestMeta(r))
 	if err != nil {
 		s.internalError(w, err)
 		return
 	}
 	s.writeLoginResult(w, r, result)
+}
+
+func (s *Server) invitationAccepted(r *stdhttp.Request, item *domain.Invitation, user *domain.User, method string) {
+	for _, id := range item.ServiceIDs {
+		service, err := s.services.GetByID(r.Context(), id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err == nil {
+			err = s.proxy.InvalidateHost(r.Context(), domain.ServiceHost(*service))
+		}
+		if err != nil {
+			s.logger.Error("services of a new user are not up to date yet", "error", err)
+		}
+	}
+	_ = s.audit.LogRequest(r.Context(), r, &user.ID, "invitation_accepted", "user", &user.ID, map[string]any{
+		"email": user.Email, "role": user.Role, "invitation_id": item.ID, "method": method,
+	})
 }

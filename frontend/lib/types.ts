@@ -1,6 +1,8 @@
 export type UserRole = "admin" | "viewer";
 export type AuthPolicy = "public" | "authenticated" | "admin_only";
 export type AccessMode = "public" | "authenticated" | "restricted";
+import type { OfferedProvider } from "@/lib/sign-in-providers";
+
 export type AccessMethod = "session" | "oidc_only" | "pin" | "email_code" | "";
 type TLSMode = "offload" | "passthrough" | "none";
 type NodeStatus = "unknown" | "online" | "offline";
@@ -38,6 +40,11 @@ export interface User {
   role: UserRole;
   active: boolean;
   must_change_password: boolean;
+  awaiting_approval?: boolean;
+  /** Names of the connected providers. */
+  sign_in_providers?: string[];
+  /** The provider this session began with. */
+  sign_in_provider_id?: number | null;
   mfa_enabled: boolean;
   auth_provider: AuthProvider;
   auth_provider_ref: string;
@@ -119,6 +126,7 @@ export interface AccessMethodConfig {
   hint?: string;
   allowed_email_domain?: string;
   allowed_emails?: string[];
+  provider_ids?: number[];
 }
 
 export interface Domain {
@@ -642,8 +650,7 @@ export interface LoginResponse {
 }
 
 export interface AuthConfigResponse {
-  oidc_enabled: boolean;
-  oidc_label: string;
+  providers: OfferedProvider[];
   otp_enabled: boolean;
   local_login_disabled: boolean;
   ui: AuthUISettings;
@@ -723,17 +730,6 @@ export interface AuthSettings {
   auth_route_email_send_label: string;
   auth_route_email_verify_label: string;
   auth_forbidden_retry_label: string;
-  oidc_enabled: boolean;
-  oidc_issuer_url: string;
-  oidc_client_id: string;
-  oidc_client_secret_configured: boolean;
-  oidc_redirect_url: string;
-  oidc_allowed_email_domains: string[];
-  oidc_admin_role_claim_path: string;
-  oidc_admin_role_value: string;
-  oidc_provider_label: string;
-  oidc_allow_email_linking: boolean;
-  oidc_require_verified_email: boolean;
   local_login_disabled: boolean;
   otp_enabled: boolean;
   otp_token_ttl_seconds: number;
@@ -822,4 +818,6 @@ export interface RouteAuthService {
   access_message: string;
   inherited_from_group?: { id: number; name: string } | null;
   service_overrides_group: boolean;
+  /** Only for services that take nothing but single sign-on. */
+  providers?: OfferedProvider[];
 }

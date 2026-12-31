@@ -49,20 +49,6 @@ func (s *UserStore) GetByEmail(ctx context.Context, email string) (*domain.User,
 	return &user, nil
 }
 
-func (s *UserStore) GetByProviderRef(ctx context.Context, provider, ref string) (*domain.User, error) {
-	var user domain.User
-	err := s.db.WithContext(ctx).
-		Where("auth_provider = ? AND auth_provider_ref = ?", provider, strings.TrimSpace(ref)).
-		First(&user).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &user, nil
-}
-
 func (s *UserStore) GetByID(ctx context.Context, id uint) (*domain.User, error) {
 	var user domain.User
 	err := s.db.WithContext(ctx).First(&user, id).Error
@@ -110,7 +96,7 @@ func (s *UserStore) Delete(ctx context.Context, id uint) error {
 			return err
 		}
 		return deleteRow(tx, &domain.User{}, id, "user_id",
-			&domain.Session{}, &domain.LoginToken{}, &domain.UserCredential{}, &domain.GroupMembership{}, &domain.AccessRequest{})
+			&domain.Session{}, &domain.LoginToken{}, &domain.UserCredential{}, &domain.GroupMembership{}, &domain.AccessRequest{}, &domain.UserIdentity{})
 	})
 }
 
