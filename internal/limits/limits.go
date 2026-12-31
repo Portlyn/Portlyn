@@ -28,7 +28,9 @@ const (
 )
 
 type Rules struct {
-	Allow            []netip.Prefix
+	Allow []netip.Prefix
+	// AllowOnly refuses everybody while Allow is empty.
+	AllowOnly        bool
 	Block            []netip.Prefix
 	AllowedCountries []string
 	BlockedCountries []string
@@ -88,7 +90,7 @@ func (c Checker) CheckNetworks(rules Rules, addr netip.Addr) Reason {
 	if Contains(rules.Block, addr) {
 		return BlockedNetwork
 	}
-	if len(rules.Allow) > 0 && !Contains(rules.Allow, addr) {
+	if (rules.AllowOnly || len(rules.Allow) > 0) && !Contains(rules.Allow, addr) {
 		return NetworkNotAllowed
 	}
 	return ""
