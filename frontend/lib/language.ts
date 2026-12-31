@@ -138,10 +138,15 @@ function remember(language: Language) {
   } catch {
     // Private windows may refuse storage. The language then lasts until reload.
   }
-  const parent = window.location.hostname.replace(/^[^.]+\./, "");
-  const domain = parent.includes(".") && /[a-z]$/i.test(parent) ? `; domain=${parent}` : "";
-  // biome-ignore lint/suspicious/noDocumentCookie: Safari and Firefox lack a stable cookie store on plain HTTP.
-  document.cookie = `${COOKIE}=${language}${domain}; path=/; max-age=31536000; samesite=lax`;
+  const host = window.location.hostname;
+  const parent = host.replace(/^[^.]+\./, "");
+  const named = host.includes(".") && /[a-z]$/i.test(host);
+  // Browsers refuse cookies for shared suffixes such as duckdns.org, then the own name has to do.
+  for (const domain of named ? [parent, host] : [""]) {
+    // biome-ignore lint/suspicious/noDocumentCookie: Safari and Firefox lack a stable cookie store on plain HTTP.
+    document.cookie = `${COOKIE}=${language}${domain && `; domain=${domain}`}; path=/; max-age=31536000; samesite=lax`;
+    if (document.cookie.split("; ").includes(`${COOKIE}=${language}`)) return;
+  }
 }
 
 function startLanguage(): Language {
