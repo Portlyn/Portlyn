@@ -173,6 +173,11 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 	onlineNodes, offlineNodes, offlineNodeItems := s.nodeStatusSummary(nodes)
 	expiring, failed := summarizeCertificates(certificates, now)
 	riskyServices := summarizeRiskyServices(services, settings)
+	countryWarnings, err := s.countryDatabaseWarnings(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
 
 	healthCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
@@ -251,7 +256,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 			FailedCertificates:   failed,
 			OfflineNodes:         offlineNodeItems,
 			RiskyServices:        riskyServices,
-			Config:               summarizeConfigWarnings(settings),
+			Config:               append(summarizeConfigWarnings(settings), countryWarnings...),
 		},
 		Health: SystemHealthBreakdown{
 			Livez:    StatusCondition{Name: "process", Scope: "livez", Level: HealthLevelOK, Summary: "process is serving requests", Required: true, CheckedAt: now},

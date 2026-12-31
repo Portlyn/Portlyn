@@ -21,6 +21,8 @@ import (
 	"portlyn/internal/auth"
 	"portlyn/internal/clientcert"
 	"portlyn/internal/domain"
+	"portlyn/internal/geoip"
+	"portlyn/internal/limits"
 	"portlyn/internal/observability"
 )
 
@@ -47,10 +49,7 @@ type Manager struct {
 	adminAPI                  http.Handler
 	tunnelTransport           *http.Transport
 	tunnelDialer              TunnelDialer
-	countryLookup             CountryLookup
-	reputation                ReputationBlocklist
-	geoIPFailOpen             bool
-	crowdSecFailOpen          bool
+	limits                    limits.Checker
 	clientCertHeaderSecret    string
 	accessLog                 *accesslog.Recorder
 	deniedAudit               *denialThrottle
@@ -89,21 +88,11 @@ type Route struct {
 	BlockPrefixes         []netip.Prefix
 	AllowedCountries      []string
 	BlockedCountries      []string
+	BlockedASNs           []uint
 	CompiledWindows       []compiledAccessWindow
 	AccessRules           []compiledAccessRule
 	DeploymentRevision    uint64
 	ReverseProxyHandler   http.Handler
-}
-
-type CountryLookup interface {
-	CountryISO(ip net.IP) string
-	Available() bool
-}
-
-type ReputationBlocklist interface {
-	IsBlocked(ip net.IP) (bool, string)
-	Healthy() bool
-	Enabled() bool
 }
 
 type compiledAccessWindow struct {
@@ -126,11 +115,8 @@ type ManagerOptions struct {
 	EmbeddedAdminUI             http.Handler
 	EmbeddedAdminUIScriptHashes []string
 	TunnelDialer                TunnelDialer
-	CountryLookup               CountryLookup
-	Reputation                  ReputationBlocklist
+	Limits                      limits.Checker
 	ServiceDeploymentStore      ServiceDeploymentStore
-	GeoIPFailOpen               bool
-	CrowdSecFailOpen            bool
 	BlockPrivateUpstreams       bool
 	ClientCertHeaderSecret      string
 	AccessLog                   *accesslog.Recorder
@@ -196,13 +182,6 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		}
 	}
 
-	var adminAPIHandler http.Handler
-	if strings.TrimSpace(options.AdminAPITargetURL) != "" {
-		if target, err := url.Parse(strings.TrimSpace(options.AdminAPITargetURL)); err == nil {
-			adminAPIHandler = reverseProxyForTarget(target, ownAPITransport(), "/", directProto, nil, false)
-		}
-	}
-
 	var tunnelTransport *http.Transport
 	if options.TunnelDialer != nil {
 		dialer := options.TunnelDialer
@@ -217,7 +196,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		}
 	}
 
-	return &Manager{
+	manager := &Manager{
 		forwarders:                newForwarderDetector(),
 		routes:                    routingStore,
 		services:                  options.ServiceDeploymentStore,
@@ -235,17 +214,19 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		bootstrapAdminEnabled:     options.BootstrapAdminEnabled,
 		bootstrapAdminAllowRemote: options.BootstrapAdminAllowRemote,
 		adminUI:                   adminUIHandler,
-		adminAPI:                  adminAPIHandler,
 		tunnelTransport:           tunnelTransport,
 		tunnelDialer:              options.TunnelDialer,
-		countryLookup:             options.CountryLookup,
-		reputation:                options.Reputation,
-		geoIPFailOpen:             options.GeoIPFailOpen,
-		crowdSecFailOpen:          options.CrowdSecFailOpen,
+		limits:                    options.Limits,
 		clientCertHeaderSecret:    options.ClientCertHeaderSecret,
 		accessLog:                 options.AccessLog,
 		deniedAudit:               newDenialThrottle(time.Minute, 60),
 	}
+	if strings.TrimSpace(options.AdminAPITargetURL) != "" {
+		if target, err := url.Parse(strings.TrimSpace(options.AdminAPITargetURL)); err == nil {
+			manager.adminAPI = reverseProxyForTarget(target, ownAPITransport(), "/", directProto, nil, false)
+		}
+	}
+	return manager
 }
 
 func (m *Manager) Start(ctx context.Context) {
@@ -467,9 +448,9 @@ func (m *Manager) Handler() http.Handler {
 		matchedRoute = &route
 		sanitizePortlynIdentityHeaders(r.Header)
 
-		if ok := m.enforceNetworkRules(writer, r, route); !ok {
+		if refused := m.enforceLimits(writer, r, route); refused != "" {
 			outcome = "denied"
-			reason = "network_policy"
+			reason = string(refused)
 			return
 		}
 
@@ -643,6 +624,7 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		peerAddr = peer.String()
 	}
 	clientIPTrusted := remoteAddr != peerAddr
+	place := m.placeOf(remoteAddr)
 	args := []any{
 		"component", "proxy",
 		"kind", "proxy_access",
@@ -673,6 +655,13 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 	}
 	if clientIPTrusted {
 		details["peer_addr"] = peerAddr
+	}
+	if place.Country != "" {
+		details["country"] = place.Country
+	}
+	if place.ASN != 0 {
+		details["asn"] = place.ASN
+		details["operator"] = place.Operator
 	}
 
 	if route != nil {
@@ -723,6 +712,9 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 			Referer:    r.Referer(),
 			Outcome:    outcome,
 			Reason:     reason,
+			Country:    place.Country,
+			ASN:        place.ASN,
+			Operator:   place.Operator,
 		}
 		if route != nil {
 			entry.ServiceID = route.ServiceID
@@ -768,6 +760,14 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 			RemoteAddr:   remoteAddr,
 		})
 	}
+}
+
+func (m *Manager) placeOf(address string) geoip.Place {
+	addr, err := netip.ParseAddr(address)
+	if err != nil || m.limits.Places == nil {
+		return geoip.Place{}
+	}
+	return m.limits.Places.Find(addr)
 }
 
 // Without hashes the policy falls back to 'unsafe-inline' rather than serving a

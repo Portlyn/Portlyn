@@ -5,6 +5,7 @@ import (
 	"fmt"
 	stdhttp "net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -292,6 +293,9 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
+	if !s.checkPlaceRules(w, placeRules{}, placeRulesOf(*item)) {
+		return
+	}
 	loginHosts, loginErr := domain.NormalizeLoginHosts(item.LoginHosts)
 	if loginErr != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", loginErr.Error())
@@ -343,6 +347,7 @@ func buildServiceFromCreateRequest(req createServiceRequest, subdomain string, e
 		IPBlocklist:          normalizeStringList(req.IPBlocklist),
 		AllowedCountries:     normalizeCountryList(req.AllowedCountries),
 		BlockedCountries:     normalizeCountryList(req.BlockedCountries),
+		BlockedASNs:          normalizeASNs(req.BlockedASNs),
 		AccessWindows:        toAccessWindows(req.AccessWindows),
 		AccessRules:          toAccessRules(req.AccessRules),
 		LoginHosts:           domain.JSONStringSlice(req.LoginHosts),
@@ -364,6 +369,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 	previousHost := domain.ServiceHost(*item)
+	before := placeRulesOf(*item)
 
 	var req updateServiceRequest
 	if !s.decodeAndValidate(w, r, &req) {
@@ -456,6 +462,12 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 	if req.BlockedCountries != nil {
 		item.BlockedCountries = normalizeCountryList(*req.BlockedCountries)
+	}
+	if req.BlockedASNs != nil {
+		item.BlockedASNs = normalizeASNs(*req.BlockedASNs)
+	}
+	if !s.checkPlaceRules(w, before, placeRulesOf(*item)) {
+		return
 	}
 	if req.AccessWindows != nil {
 		item.AccessWindows = toAccessWindows(*req.AccessWindows)
@@ -661,6 +673,16 @@ func normalizeStringList(values []string) domain.JSONStringSlice {
 
 func normalizeCountryList(values []string) domain.JSONStringSlice {
 	return domain.JSONStringSlice(geoip.NormalizeCountryList(values))
+}
+
+func normalizeASNs(values []uint) domain.JSONUintSlice {
+	out := make(domain.JSONUintSlice, 0, len(values))
+	for _, value := range values {
+		if !slices.Contains(out, value) {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 
 func toAccessWindows(values []accessWindowRequest) domain.AccessWindowList {

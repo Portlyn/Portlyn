@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/limits"
 	"portlyn/internal/relay"
 )
 
@@ -32,21 +33,21 @@ const (
 type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
 
 type Options struct {
-	List             func(context.Context) ([]domain.PortForward, error)
-	DialTunnel       DialFunc
-	DialLocal        DialFunc
-	Countries        CountryLookup
-	Reputation       Reputation
-	GeoIPFailOpen    bool
-	CrowdSecFailOpen bool
-	ListenHost       string
-	Logger           *slog.Logger
+	List       func(context.Context) ([]domain.PortForward, error)
+	DialTunnel DialFunc
+	DialLocal  DialFunc
+	Limits     limits.Checker
+	ListenHost string
+	Logger     *slog.Logger
 }
 
 type Denial struct {
-	IP     string    `json:"ip"`
-	Reason string    `json:"reason"`
-	At     time.Time `json:"at"`
+	IP       string    `json:"ip"`
+	Reason   string    `json:"reason"`
+	Country  string    `json:"country,omitempty"`
+	ASN      uint32    `json:"asn,omitempty"`
+	Operator string    `json:"operator,omitempty"`
+	At       time.Time `json:"at"`
 }
 
 type Status struct {
@@ -200,7 +201,7 @@ type runner struct {
 
 	mu          sync.Mutex
 	closed      bool
-	rules       *accessRules
+	rules       limits.Rules
 	tcp         map[int]net.Listener
 	udp         map[int]*relay.UDP
 	conns       map[net.Conn]netip.Addr
@@ -218,7 +219,7 @@ func newRunner(m *Manager, item domain.PortForward) *runner {
 	return &runner{
 		manager:    m,
 		key:        keyOf(item),
-		rules:      newAccessRules(item),
+		rules:      rulesOf(item),
 		tcp:        make(map[int]net.Listener),
 		udp:        make(map[int]*relay.UDP),
 		conns:      make(map[net.Conn]netip.Addr),
@@ -228,8 +229,8 @@ func newRunner(m *Manager, item domain.PortForward) *runner {
 }
 
 func (r *runner) update(item domain.PortForward) {
-	rules := newAccessRules(item)
-	allowed := func(addr netip.Addr) bool { return r.manager.checkRules(rules, addr) == "" }
+	rules := rulesOf(item)
+	allowed := func(addr netip.Addr) bool { return r.manager.opts.Limits.CheckRules(rules, addr) == "" }
 	r.mu.Lock()
 	r.rules = rules
 	for conn, addr := range r.conns {
@@ -392,16 +393,14 @@ func (r *runner) allow(addr netip.Addr) bool {
 	r.mu.Lock()
 	rules := r.rules
 	r.mu.Unlock()
-	reason := r.manager.checkRules(rules, addr)
-	if reason == "" {
-		reason = r.manager.checkReputation(addr)
-	}
+	reason := r.manager.opts.Limits.Check(rules, addr)
 	if reason == "" {
 		return true
 	}
+	denial := r.manager.denial(reason, addr)
 	r.mu.Lock()
 	r.denied++
-	r.lastDenied = &Denial{IP: addr.String(), Reason: reason, At: time.Now().UTC()}
+	r.lastDenied = denial
 	r.mu.Unlock()
 	return false
 }

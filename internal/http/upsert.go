@@ -139,6 +139,13 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
+	var before placeRules
+	if existing != nil {
+		before = placeRulesOf(*existing)
+	}
+	if !s.checkPlaceRules(w, before, placeRulesOf(*item)) {
+		return
+	}
 	loginHosts, loginErr := domain.NormalizeLoginHosts(item.LoginHosts)
 	if loginErr != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", loginErr.Error())

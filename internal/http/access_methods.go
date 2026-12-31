@@ -167,6 +167,7 @@ func serviceResponse(item domain.Service, health serviceHealthInfo, cert acme.Ce
 		"ip_blocklist":                   item.IPBlocklist,
 		"allowed_countries":              item.AllowedCountries,
 		"blocked_countries":              item.BlockedCountries,
+		"blocked_asns":                   item.BlockedASNs,
 		"access_windows":                 item.AccessWindows,
 		"access_rules":                   item.AccessRules,
 		"login_hosts":                    item.LoginHosts,

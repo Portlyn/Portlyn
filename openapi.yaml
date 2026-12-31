@@ -99,6 +99,9 @@ components:
         node:
           type: string
           description: Reference a site/node by name instead of node_id (resolved server-side). Ignored if node_id is set.
+        allowed_countries: { type: array, items: { type: string }, description: ISO 3166 codes. A new code answers 409 while the country database is not loaded. }
+        blocked_countries: { type: array, items: { type: string } }
+        blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
     Service:
       type: object
       description: Service response. Includes the nested access_policy (mirroring the request) plus flat fields for backward compatibility and read-only derived fields.
@@ -154,6 +157,7 @@ components:
         blocked_countries:
           type: array
           items: { type: string, minLength: 2, maxLength: 2 }
+        blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
         ip_allowlist:
           type: array
           items: { type: string }
@@ -363,6 +367,35 @@ components:
         allowed_ips:
           type: array
           items: { type: string }
+    LimitReason:
+      type: string
+      description: The limit that refused a visitor
+      enum: [blocked_network, network_not_allowed, crowdsec, crowdsec_unavailable, blocked_country, country_not_allowed, country_unknown, blocked_operator, no_country_database]
+    Place:
+      type: object
+      properties:
+        ip: { type: string }
+        network: { type: string, description: "The address as one household uses it: a /64 for IPv6, a /24 for private IPv4. Missing on loopback." }
+        local: { type: boolean, description: "Private, shared (100.64.0.0/10), link-local or loopback. Country and operator rules do not apply." }
+        country: { type: string, description: ISO 3166 code }
+        asn: { type: integer }
+        operator: { type: string }
+    CountryDatabase:
+      type: object
+      description: State on the hub that answers. Each hub keeps its own copy of the files.
+      properties:
+        enabled: { type: boolean }
+        state: { type: string, enum: ["off", loading, ready, outdated, failed] }
+        automatic: { type: boolean, description: False with an uploaded file or geoip_db_path }
+        updating: { type: boolean }
+        source: { type: string, enum: [ip-location-db, db-ip, upload, file] }
+        operator_source: { type: string, enum: [ip-location-db, db-ip, upload], description: Missing while operators cannot be looked up }
+        built_at: { type: string, format: date-time }
+        checked_at: { type: string, format: date-time }
+        next_check_at: { type: string, format: date-time }
+        error: { type: string, enum: [unreachable, missing, checksum, invalid, disk, file], description: Why the last attempt failed }
+        error_host: { type: string }
+        used_by: { type: integer, description: Active services and ports with country or operator rules }
     PortForward:
       type: object
       properties:
@@ -380,6 +413,7 @@ components:
         ip_blocklist: { type: array, items: { type: string } }
         allowed_countries: { type: array, items: { type: string } }
         blocked_countries: { type: array, items: { type: string } }
+        blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
         enabled: { type: boolean }
         status:
           type: object
@@ -393,7 +427,10 @@ components:
               type: object
               properties:
                 ip: { type: string }
-                reason: { type: string }
+                reason: { $ref: "#/components/schemas/LimitReason" }
+                country: { type: string }
+                asn: { type: integer }
+                operator: { type: string }
                 at: { type: string, format: date-time }
             rx_bytes: { type: integer }
             tx_bytes: { type: integer }
@@ -414,6 +451,7 @@ components:
         ip_blocklist: { type: array, items: { type: string } }
         allowed_countries: { type: array, items: { type: string } }
         blocked_countries: { type: array, items: { type: string } }
+        blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
         enabled: { type: boolean, default: true }
     Session:
       type: object
@@ -1067,6 +1105,8 @@ paths:
         - { in: query, name: ip, schema: { type: string }, description: Client IP prefix }
         - { in: query, name: q, schema: { type: string }, description: Matches path, user agent or user email }
         - { in: query, name: outcome, schema: { type: string } }
+        - { in: query, name: country, schema: { type: string }, description: "Country codes, separated by commas" }
+        - { in: query, name: asn, schema: { type: string }, description: "Network operators, like 3320 or AS3320, separated by commas" }
         - { in: query, name: before, schema: { type: string, format: date-time } }
         - { in: query, name: limit, schema: { type: integer, default: 200, maximum: 1000 } }
       responses:
@@ -2070,13 +2110,50 @@ paths:
         "200": { description: Sent }
         "502": { description: SMTP rejected the message }
 
-  /settings/network:
-    get:
-      summary: GeoIP and CrowdSec settings
+  /settings/network/country-database/update:
+    post:
+      summary: Look for a newer country database now
       responses:
-        "200": { description: Settings }
-    patch:
-      summary: Update GeoIP and CrowdSec settings
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/CountryDatabase" } } } }
+        "409": { description: Automatic updates are off }
+
+  /settings/network/country-database/upload:
+    post:
+      summary: Use an own file with countries or network operators
+      description: An .mmdb file, also packed with gzip, up to 64 MB. What it contains is detected. Every hub uses it, and automatic updates stop.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200": { description: In use, content: { application/json: { schema: { $ref: "#/components/schemas/CountryDatabase" } } } }
+        "400": { description: Not a usable file }
+    delete:
+      summary: Forget own files and go back to automatic updates
+      responses:
+        "200": { description: State, content: { application/json: { schema: { $ref: "#/components/schemas/CountryDatabase" } } } }
+
+  /geo/lookup:
+    get:
+      summary: Country and network operator of an address
+      parameters:
+        - { in: query, name: ip, schema: { type: string }, description: Defaults to the address of the caller }
+      responses:
+        "200": { description: Place, content: { application/json: { schema: { $ref: "#/components/schemas/Place" } } } }
+
+  /geo/operators:
+    get:
+      summary: Find network operators
+      parameters:
+        - { in: query, name: q, schema: { type: string }, description: Part of the name or the number }
+        - { in: query, name: asn, schema: { type: string }, description: "Numbers to name, separated by commas" }
+      responses:
+        "200": { description: Up to 30 operators with asn and name }
+
+  /geo/check:
+    post:
+      summary: Check whether limits would refuse the caller
       requestBody:
         required: true
         content:
@@ -2084,7 +2161,48 @@ paths:
             schema:
               type: object
               properties:
-                geoip_db_path: { type: string }
+                ip_allowlist: { type: array, items: { type: string } }
+                ip_blocklist: { type: array, items: { type: string } }
+                allowed_countries: { type: array, items: { type: string } }
+                blocked_countries: { type: array, items: { type: string } }
+                blocked_asns: { type: array, items: { type: integer } }
+      responses:
+        "200":
+          description: Place of the caller
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Place"
+                  - type: object
+                    properties:
+                      refused: { $ref: "#/components/schemas/LimitReason" }
+
+  /settings/network:
+    get:
+      summary: Country database and CrowdSec settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  country_database: { $ref: "#/components/schemas/CountryDatabase" }
+                  geoip_db_path: { type: string }
+                  geoip_available: { type: boolean, deprecated: true }
+    patch:
+      summary: Update country database and CrowdSec settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                country_database_enabled: { type: boolean, description: Look up country and network operator. The files are downloaded once this is on. }
+                geoip_db_path: { type: string, description: Own country file on the hub instead of automatic downloads. Setting it turns the lookup on. }
                 crowdsec_enabled: { type: boolean }
                 crowdsec_api_url: { type: string }
                 crowdsec_api_key: { type: string, description: Write-only. Stored encrypted and never returned. }

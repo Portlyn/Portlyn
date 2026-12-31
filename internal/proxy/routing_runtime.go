@@ -192,6 +192,7 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		BlockPrefixes:         blockPrefixes,
 		AllowedCountries:      append([]string{}, config.AllowedCountries...),
 		BlockedCountries:      append([]string{}, config.BlockedCountries...),
+		BlockedASNs:           append([]uint{}, config.BlockedASNs...),
 		CompiledWindows:       compiledWindows,
 		AccessRules:           accessRules,
 		DeploymentRevision:    revision,

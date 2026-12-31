@@ -5,12 +5,15 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/geoip"
+	"portlyn/internal/limits"
 )
 
 type fakeStore struct {
@@ -193,10 +196,9 @@ func TestManagerFailsClosed(t *testing.T) {
 		edit func(*domain.PortForward)
 		ok   bool
 	}{
-		{name: "crowdsec down", opts: Options{Reputation: &fakeReputation{}}},
-		{name: "crowdsec down, fail open", opts: Options{Reputation: &fakeReputation{}, CrowdSecFailOpen: true}, ok: true},
-		{name: "crowdsec block", opts: Options{Reputation: &fakeReputation{healthy: true, blocked: true}}},
-		{name: "geoip missing", edit: func(f *domain.PortForward) { f.AllowedCountries = domain.JSONStringSlice{"DE"} }},
+		{name: "crowdsec down", opts: Options{Limits: limits.Checker{Reputation: &fakeReputation{}}}},
+		{name: "crowdsec down, fail open", opts: Options{Limits: limits.Checker{Reputation: &fakeReputation{}, CrowdSecFailOpen: true}}, ok: true},
+		{name: "crowdsec block", opts: Options{Limits: limits.Checker{Reputation: &fakeReputation{healthy: true, blocked: true}}}},
 		{name: "not on allowlist", edit: func(f *domain.PortForward) { f.IPAllowlist = domain.JSONStringSlice{"192.0.2.1"} }},
 	}
 	for _, tc := range cases {
@@ -211,6 +213,41 @@ func TestManagerFailsClosed(t *testing.T) {
 				t.Fatalf("connected = %v, want %v (%v)", ok, tc.ok, err)
 			}
 		})
+	}
+}
+
+type fakePlaces map[string]geoip.Place
+
+func (f fakePlaces) Find(addr netip.Addr) geoip.Place {
+	place := f[addr.String()]
+	place.HasCountries, place.HasOperators = f != nil, f != nil
+	return place
+}
+
+func TestRefusalSaysWhichLimitAndWhereFrom(t *testing.T) {
+	places := fakePlaces{"203.0.113.5": {Country: "FR", ASN: 64500, Operator: "Example Net"}}
+	for name, tc := range map[string]struct {
+		places fakePlaces
+		edit   func(*domain.PortForward)
+		want   Denial
+	}{
+		"country":     {places, func(f *domain.PortForward) { f.AllowedCountries = domain.JSONStringSlice{"DE"} }, Denial{Reason: "country_not_allowed", Country: "FR", ASN: 64500, Operator: "Example Net"}},
+		"operator":    {places, func(f *domain.PortForward) { f.BlockedASNs = domain.JSONUintSlice{64500} }, Denial{Reason: "blocked_operator", Country: "FR", ASN: 64500, Operator: "Example Net"}},
+		"no database": {nil, func(f *domain.PortForward) { f.BlockedCountries = domain.JSONStringSlice{"RU"} }, Denial{Reason: "no_country_database"}},
+	} {
+		item := forward(freePort(t), 1)
+		tc.edit(&item)
+		m := New(Options{Limits: limits.Checker{Places: tc.places}})
+		r := newRunner(m, item)
+		if r.allow(netip.MustParseAddr("203.0.113.5")) {
+			t.Errorf("%s: was let in", name)
+			continue
+		}
+		got := *r.status().LastDenied
+		tc.want.IP, tc.want.At = "203.0.113.5", got.At
+		if got != tc.want {
+			t.Errorf("%s: got %+v, want %+v", name, got, tc.want)
+		}
 	}
 }
 

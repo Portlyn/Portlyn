@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"portlyn/internal/domain"
-	"portlyn/internal/geoip"
+	"portlyn/internal/limits"
 	"portlyn/internal/proxy"
 )
 
@@ -100,47 +100,62 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 }
 
 func (s *Server) explainNetwork(e *explanation, item *domain.Service, client netip.Addr) {
-	blocked := slices.Concat(item.Domain.IPBlocklist, item.IPBlocklist)
-	allowed := slices.Concat(item.Domain.IPAllowlist, item.IPAllowlist)
-	if len(blocked) > 0 {
-		e.check("ip_blocklist", "deny_blocklist", !client.IsValid() || !matchesCIDRList(client, blocked),
+	checker := s.limits()
+	rules := limits.Rules{
+		Block:            limits.ParsePrefixes(slices.Concat(item.Domain.IPBlocklist, item.IPBlocklist)),
+		Allow:            limits.ParsePrefixes(slices.Concat(item.Domain.IPAllowlist, item.IPAllowlist)),
+		AllowedCountries: item.AllowedCountries,
+		BlockedCountries: item.BlockedCountries,
+		BlockedASNs:      item.BlockedASNs,
+	}
+	network := checker.CheckNetworks(rules, client)
+	if len(rules.Block) > 0 {
+		e.check("ip_blocklist", "deny_blocklist", network != limits.BlockedNetwork,
 			"Client IP is not on blocklist.", "Client IP is on blocklist.")
 	}
-	if len(allowed) > 0 {
-		e.check("ip_allowlist", "deny_allowlist", client.IsValid() && matchesCIDRList(client, allowed),
+	if len(rules.Allow) > 0 && network != limits.BlockedNetwork {
+		e.check("ip_allowlist", "deny_allowlist", network == "",
 			"Client IP matches allowlist.", "Client IP does not match allowlist.")
 	}
 
 	if s.crowdsec != nil && s.crowdsec.Enabled() {
-		switch {
-		case !s.crowdsec.Healthy():
-			e.check("reputation", "deny_reputation_unavailable", s.cfg.CrowdSecFailOpen,
-				"CrowdSec does not answer, requests pass.", "CrowdSec does not answer, requests are refused.")
-		case !client.IsValid():
+		switch reason := checker.CheckReputation(client); {
+		case !client.IsValid() && reason != limits.CrowdSecUnavailable:
 			e.add("reputation", "info", "Enter a client IP to evaluate CrowdSec.")
+		case reason == limits.CrowdSecUnavailable:
+			e.check("reputation", "deny_reputation_unavailable", false, "", "CrowdSec does not answer, requests are refused.")
 		default:
-			listed, reason := s.crowdsec.IsBlocked(client.AsSlice())
-			e.check("reputation", "deny_reputation", !listed, "Client IP is not listed by CrowdSec.", "Client IP is listed by CrowdSec: "+reason+".")
+			e.check("reputation", "deny_reputation", reason == "", "Client IP is not listed by CrowdSec.", "Client IP is listed by CrowdSec.")
 		}
 	}
+	s.explainPlace(e, checker, rules, client)
+}
 
-	if len(item.AllowedCountries) == 0 && len(item.BlockedCountries) == 0 {
-		return
+func (s *Server) explainPlace(e *explanation, checker limits.Checker, rules limits.Rules, client netip.Addr) {
+	place := s.geoip.Find(client)
+	country := firstNonEmpty(place.Country, "unknown")
+	operator := "unknown"
+	if place.ASN != 0 {
+		operator = strings.TrimSpace(place.Operator + " (AS" + strconv.FormatUint(uint64(place.ASN), 10) + ")")
 	}
-	switch {
-	case s.geoip == nil || !s.geoip.Available():
-		e.check("country", "deny_country_unavailable", s.cfg.GeoIPFailOpen,
-			"No country database is loaded, requests pass.", "No country database is loaded, requests are refused.")
-	case !client.IsValid():
-		e.add("country", "info", "Enter a client IP to evaluate the country.")
-	default:
-		country := s.geoip.CountryISO(client.AsSlice())
-		passed, _ := geoip.CountryAllowed(country, item.AllowedCountries, item.BlockedCountries)
-		if country == "" {
-			country = "unknown"
+	explain := func(name string, rules limits.Rules, label, value string) {
+		if !rules.NeedDatabase() {
+			return
 		}
-		e.check("country", "deny_country", passed, "Country "+country+" is allowed.", "Country "+country+" is not allowed.")
+		reason := checker.CheckPlace(rules, client)
+		switch {
+		case reason == limits.NoDatabase:
+			e.check(name, "deny_country_unavailable", false, "", "No country database is loaded, requests are refused.")
+		case !client.IsValid():
+			e.add(name, "info", "Enter a client IP to evaluate the "+name+".")
+		case place.Local:
+			e.add(name, "ok", "Local addresses are not subject to this rule.")
+		default:
+			e.check(name, "deny_"+name, reason == "", label+" "+value+" is allowed.", label+" "+value+" is not allowed.")
+		}
 	}
+	explain("country", limits.Rules{AllowedCountries: rules.AllowedCountries, BlockedCountries: rules.BlockedCountries}, "Country", country)
+	explain("operator", limits.Rules{BlockedASNs: rules.BlockedASNs}, "Operator", operator)
 }
 
 // explainRules returns the action of the rule that matches, or nothing.
