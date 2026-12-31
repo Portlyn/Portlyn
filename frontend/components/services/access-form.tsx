@@ -8,7 +8,7 @@ import { WhoFields } from "@/components/access/who-fields";
 import { HoursFields } from "@/components/services/hours-fields";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Form, TextArea } from "@/components/ui/field";
-import { type AccessDraft, accessPayload, accessProblem, authPolicyOf, draftOf, effectiveSource, sourceOfGroup, sourceOfService, whoOf } from "@/lib/service-access";
+import { type AccessDraft, accessPayload, accessProblem, authPolicyOf, draftOf, effectiveSource, policyBesideGroup, sourceOfGroup, sourceOfService, whoOf } from "@/lib/service-access";
 import { limitFields, limitsOf } from "@/lib/limits";
 import type { AccessWindow, Group, Service } from "@/lib/types";
 
@@ -58,7 +58,7 @@ export function AccessForm({
     onSubmit({
       use_group_policy: draft.who === "inherit",
       ...(draft.who === "inherit"
-        ? { auth_policy: "authenticated" }
+        ? { access_policy: policyBesideGroup(service, draft), auth_policy: "authenticated" }
         : { access_policy: access.policy, auth_policy: authPolicyOf(access.policy) }),
       access_method: access.method,
       access_method_config: access.config,
@@ -91,6 +91,7 @@ export function AccessForm({
           errors={checked ? problems : {}}
           pinExists={pinExists}
           inheritLabel={serviceGroup || service.use_group_policy ? `As set in ${serviceGroup?.name ?? "the service group"}` : undefined}
+          inheritLimited={serviceGroup !== undefined && whoOf(sourceOfGroup(serviceGroup)) === "members"}
         />
         <AccessLimits limits={limits} onChange={(next) => setLimits((current) => ({ ...current, ...next }))} />
         <HoursFields windows={windows} onChange={setWindows} />

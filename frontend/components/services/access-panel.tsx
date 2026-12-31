@@ -1,6 +1,7 @@
 "use client";
 
 import { useOperatorNames } from "@/components/access/operator-field";
+import { usePeople } from "@/components/access/use-people";
 import { Button } from "@/components/ui/button";
 import { type Fact, Facts, Panel, PanelHead } from "@/components/ui/panel";
 import { countryName } from "@/lib/countries";
@@ -30,12 +31,13 @@ const whoLong = {
 export function AccessPanel({ service, groupNames, onEdit }: { service: Service; groupNames: Map<number, string>; onEdit: () => void }) {
   const source = effectiveSource(service);
   const who = whoOf(source);
+  const people = usePeople(source.users.length > 0);
   const group = service.use_group_policy ? service.service_groups?.[0]?.name : undefined;
   const mails = source.config?.allowed_emails?.length ? source.config.allowed_emails : [source.config?.allowed_email_domain ?? ""].filter(Boolean);
   const { ip_allowlist, ip_blocklist, allowed_countries, blocked_countries, blocked_asns, access_windows } = service;
   const operators = useOperatorNames(blocked_asns ?? []);
   const items: Fact[] = [
-    ["Who", `${who === "members" ? whoText(source, groupNames) : whoLong[who]}${group ? `, set in ${group}` : ""}`],
+    ["Who", `${who === "members" ? whoText(source, groupNames, people) : whoLong[who]}${group ? `, set in ${group}` : ""}`],
     source.method === "oidc_only" && ["Sign in", "Only through single sign-on"],
     who === "email" && ["Addresses", mails.length ? <Lines key="mails" items={mails} /> : "Any"],
     ["Networks", ip_allowlist?.length ? <Lines key="networks" items={ip_allowlist} /> : "Any"],

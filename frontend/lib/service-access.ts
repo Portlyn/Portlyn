@@ -7,6 +7,7 @@ export interface AccessSource {
   mode: AccessMode;
   roles: UserRole[];
   groups: number[];
+  users: number[];
   method: AccessMethod | undefined;
   config: AccessMethodConfig | undefined;
 }
@@ -15,7 +16,7 @@ export interface AccessDraft {
   who: Who;
   /** Only sign-ins through the identity provider count. */
   sso: boolean;
-  /** "role:admin" or "group:3" */
+  /** "role:admin", "group:3" or "user:5" */
   members: string[];
   pin: string;
   hint: string;
@@ -28,6 +29,7 @@ export function sourceOfService(service: Partial<Service>): AccessSource {
     mode: service.access_mode ?? "authenticated",
     roles: service.allowed_roles ?? [],
     groups: service.allowed_groups ?? [],
+    users: service.allowed_users ?? [],
     method: service.access_method,
     config: service.access_method_config
   };
@@ -38,6 +40,7 @@ export function sourceOfGroup(group: Partial<ServiceGroup>): AccessSource {
     mode: group.default_access_policy?.access_mode ?? "authenticated",
     roles: group.default_access_policy?.allowed_roles ?? [],
     groups: group.default_access_policy?.allowed_groups ?? [],
+    users: group.default_access_policy?.allowed_users ?? [],
     method: group.access_method,
     config: group.access_method_config
   };
@@ -56,7 +59,11 @@ export function draftOf(source: AccessSource, inherit = false): AccessDraft {
   return {
     who: inherit ? "inherit" : whoOf(source),
     sso: source.method === "oidc_only",
-    members: [...source.roles.map((role) => `role:${role}`), ...source.groups.map((id) => `group:${id}`)],
+    members: [
+      ...source.roles.map((role) => `role:${role}`),
+      ...source.groups.map((id) => `group:${id}`),
+      ...source.users.map((id) => `user:${id}`)
+    ],
     pin: "",
     hint: source.config?.hint ?? "",
     emails: emails.length > 0 ? emails : domain ? [domain] : []
@@ -71,7 +78,23 @@ function policyOf(draft: AccessDraft): AccessPolicy {
       ? draft.members.filter((entry) => entry.startsWith("role:")).map((entry) => entry.slice(5) as UserRole)
       : [],
     allowed_groups: restricted ? draft.members.filter((entry) => entry.startsWith("group:")).map((entry) => Number(entry.slice(6))) : [],
-    allowed_service_groups: []
+    allowed_service_groups: [],
+    allowed_users: restricted ? peopleOf(draft) : []
+  };
+}
+
+function peopleOf(draft: AccessDraft) {
+  return draft.members.filter((entry) => entry.startsWith("user:")).map((entry) => Number(entry.slice(5)));
+}
+
+/** The own policy of a service that follows its group. Of it only the people count, on top of the group. */
+export function policyBesideGroup(service: Service, draft?: AccessDraft): AccessPolicy {
+  return {
+    access_mode: service.access_mode,
+    allowed_roles: service.allowed_roles ?? [],
+    allowed_groups: service.allowed_groups ?? [],
+    allowed_service_groups: [],
+    allowed_users: draft ? peopleOf(draft) : []
   };
 }
 
@@ -108,7 +131,7 @@ export function accessPayload(draft: AccessDraft): AccessPayload {
 /** Older clients of the API still read this field. */
 export function authPolicyOf(policy: AccessPolicy): AuthPolicy {
   if (policy.access_mode === "public") return "public";
-  const adminsOnly = policy.access_mode === "restricted" && policy.allowed_groups.length === 0 && policy.allowed_roles.join() === "admin";
+  const adminsOnly = policy.access_mode === "restricted" && policy.allowed_groups.length === 0 && !policy.allowed_users?.length && policy.allowed_roles.join() === "admin";
   return adminsOnly ? "admin_only" : "authenticated";
 }
 
@@ -125,14 +148,17 @@ export function accessProblem(draft: AccessDraft, pinExists: boolean): Partial<R
   return {};
 }
 
-function memberNames(source: Pick<AccessSource, "roles" | "groups">, groupNames: Map<number, string>) {
+function memberNames(source: Pick<AccessSource, "roles" | "groups" | "users">, groupNames: Map<number, string>, people?: Map<number, string>) {
+  const count = source.users.length;
   return [
     ...source.roles.map((role) => (role === "admin" ? "Admins" : "Viewers")),
-    ...source.groups.map((id) => groupNames.get(id) ?? `Group ${id}`)
+    ...source.groups.map((id) => groupNames.get(id) ?? `Group ${id}`),
+    ...(people ? source.users.map((id) => people.get(id) ?? `Person ${id}`) : count > 0 ? [count === 1 ? "1 person" : `${count} people`] : [])
   ];
 }
 
-export function whoText(source: AccessSource, groupNames: Map<number, string>) {
+/** Without the names of the people it only tells how many there are. */
+export function whoText(source: AccessSource, groupNames: Map<number, string>, people?: Map<number, string>) {
   switch (whoOf(source)) {
     case "public":
       return "Public";
@@ -141,7 +167,7 @@ export function whoText(source: AccessSource, groupNames: Map<number, string>) {
     case "email":
       return "Email code";
     case "members":
-      return memberNames(source, groupNames).join(", ") || "Nobody";
+      return memberNames(source, groupNames, people).join(", ") || "Nobody";
     default:
       return "Signed in";
   }
@@ -154,6 +180,7 @@ export function effectiveSource(service: Service): AccessSource {
   const base = group ? sourceOfGroup(group) : own;
   return {
     ...base,
+    users: group ? [...new Set([...base.users, ...own.users])] : own.users,
     mode: service.effective_access_mode ?? base.mode,
     method: service.effective_access_method ?? (service.access_method || base.method),
     config: service.effective_access_method_config ?? base.config

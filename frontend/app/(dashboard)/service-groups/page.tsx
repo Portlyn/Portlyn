@@ -13,7 +13,7 @@ import { LoadError } from "@/components/ui/notice";
 import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
 import { type Column, DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
-import { effectiveSource, sourceOfGroup, whoOf, whoText } from "@/lib/service-access";
+import { effectiveSource, policyBesideGroup, sourceOfGroup, whoOf, whoText } from "@/lib/service-access";
 import type { Group, Service, ServiceGroup } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useLayer } from "@/lib/use-layer";
@@ -55,8 +55,8 @@ export default function ServiceGroupsPage() {
         method: id ? "PATCH" : "POST",
         body: JSON.stringify(group)
       });
-      for (const service of inherit) {
-        await patchService(service, { use_group_policy: true, access_method: "" });
+      for (const service of services.filter((item) => inherit.includes(item.id))) {
+        await patchService(service.id, { use_group_policy: true, access_policy: policyBesideGroup(service), access_method: "" });
       }
     }, "The group could not be saved.");
     setOpening(null);

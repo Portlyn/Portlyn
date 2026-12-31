@@ -111,6 +111,7 @@ export interface AccessPolicy {
   allowed_roles: UserRole[];
   allowed_groups: number[];
   allowed_service_groups: number[];
+  allowed_users?: number[] | null;
 }
 
 export interface AccessMethodConfig {
@@ -374,6 +375,7 @@ export interface Service {
   allowed_roles: UserRole[];
   allowed_groups: number[];
   allowed_service_groups: number[];
+  allowed_users?: number[] | null;
   use_group_policy: boolean;
   access_method: AccessMethod;
   access_method_config: AccessMethodConfig;
