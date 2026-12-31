@@ -1,9 +1,12 @@
 package http
 
 import (
+	"fmt"
 	stdhttp "net/http"
+
 	"portlyn/internal/domain"
 	"portlyn/internal/proxy"
+	"portlyn/internal/store"
 )
 
 const domainTaken = "A domain with this name already exists"
@@ -160,12 +163,22 @@ func (s *Server) handleDeleteDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		s.internalError(w, err)
 		return
 	}
+	certificates, err := s.certificates.ListByDomainID(r.Context(), item.ID)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	if s.acme != nil && s.acme.NeededByDashboard(r.Context(), certificates) {
+		s.handleStoreError(w, fmt.Errorf("%w by the dashboard", store.ErrInUse))
+		return
+	}
 	id := item.ID
 	host := normalizeHostname(item.Name)
 	if err := s.domains.Delete(r.Context(), id); err != nil {
 		s.handleStoreError(w, err)
 		return
 	}
+	s.forgetCertificates(r, certificates)
 	if err := s.invalidateServiceHostsForDomain(r.Context(), host, "", affectedServices); err != nil {
 		s.internalError(w, err)
 		return

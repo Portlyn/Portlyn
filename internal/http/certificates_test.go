@@ -468,3 +468,34 @@ func TestHTTPSSettings(t *testing.T) {
 	}
 	server.call(t, "PATCH", "/settings/https", map[string]any{"public_addresses": []string{"104.16.1.1"}}, 400)
 }
+
+func TestCertificatesOfTheHubGoWithTheirDomain(t *testing.T) {
+	server := newCertificateServer(t)
+	server.names.here["example.com"] = true
+	path := "/domains/" + jsonID(server.call(t, "POST", "/domains", map[string]any{"name": "example.com", "type": "root", "auto_certificate": false}, 201))
+	own := server.call(t, "POST", "/certificates", map[string]any{"names": []string{"example.com"}}, 201)
+	imported := func(value bool) {
+		if err := server.db.Model(&domain.Certificate{}).Where("id = ?", own["id"]).UpdateColumn("imported", value).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	imported(true)
+	if refused := server.call(t, "DELETE", path, nil, 409); errorCode(refused) != "in_use" || len(server.stored(t)) != 1 {
+		t.Fatalf("an uploaded certificate: %v", refused)
+	}
+	imported(false)
+	server.call(t, "DELETE", path, nil, 204)
+	if left := server.stored(t); len(left) != 0 {
+		t.Fatalf("left: %+v", left)
+	}
+}
+
+func TestTheDomainOfTheDashboardStays(t *testing.T) {
+	server := newCertificateServer(t, func(cfg *config.Config) { cfg.FrontendBaseURL = "https://portlyn.example.com" })
+	path := "/domains/" + jsonID(server.call(t, "POST", "/domains", map[string]any{"name": "example.com", "type": "root", "auto_certificate": false}, 201))
+	server.call(t, "POST", "/certificates", map[string]any{"names": []string{"portlyn.example.com"}}, 201)
+	refused := server.call(t, "DELETE", path, nil, 409)
+	if message := refused["error"].(map[string]any)["message"].(string); !strings.Contains(message, "the dashboard") {
+		t.Fatalf("got %q", message)
+	}
+}

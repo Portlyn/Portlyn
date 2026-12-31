@@ -2717,9 +2717,10 @@ paths:
       responses:
         "200": { description: Updated }
     delete:
-      summary: Delete domain
+      summary: Delete domain together with the certificates the hub requested for it
       responses:
         "204": { description: Deleted }
+        "409": { description: A service, an uploaded certificate or the dashboard still needs it }
 
   /domains/dns:
     get:

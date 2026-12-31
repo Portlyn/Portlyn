@@ -178,13 +178,31 @@ func (s *Server) handleDeleteCertificate(w stdhttp.ResponseWriter, r *stdhttp.Re
 		s.handleStoreError(w, err)
 		return
 	}
+	s.removeCertificateFiles(r, item)
+	w.WriteHeader(stdhttp.StatusNoContent)
+}
+
+func (s *Server) removeCertificateFiles(r *stdhttp.Request, item *domain.Certificate) {
 	if s.acme != nil {
 		if err := s.acme.Remove(r.Context(), item); err != nil {
 			s.logger.Warn("certificate delete: removing the stored files failed", "id", item.ID, "error", err)
 		}
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "certificate", &item.ID, map[string]any{"id": item.ID})
-	w.WriteHeader(stdhttp.StatusNoContent)
+}
+
+// forgetCertificates is for those that were deleted together with their domain.
+// A name below it that has a domain of its own can have used one of them.
+func (s *Server) forgetCertificates(r *stdhttp.Request, items []domain.Certificate) {
+	for i := range items {
+		s.removeCertificateFiles(r, &items[i])
+	}
+	if s.acme == nil || len(items) == 0 {
+		return
+	}
+	if err := s.acme.EnsureAll(r.Context()); err != nil {
+		s.logger.Warn("requesting missing certificates failed", "error", err)
+	}
 }
 
 // Requesting a certificate can take minutes, so these three only start the work.
