@@ -29,7 +29,7 @@ const requestColumns: LogColumn<AccessLogEntry>[] = [
       </span>
     )
   },
-  { key: "client", width: "15ch", roomy: true, quiet: true, render: (entry) => entry.remote_addr },
+  { key: "client", width: "15ch", roomy: true, quiet: true, render: (entry) => entry.device || entry.remote_addr },
   { key: "duration", width: "7ch", align: "end", quiet: true, render: (entry) => formatDuration(entry.latency_ms) }
 ];
 

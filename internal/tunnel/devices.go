@@ -22,13 +22,34 @@ type DeviceAccess struct {
 	Networks []string
 }
 
+// NewDevice belongs to nobody without a user. Ports limit what it reaches
+// behind the nodes, nothing means all.
+type NewDevice struct {
+	Name        string
+	Description string
+	UserID      *uint
+	Access      DeviceAccess
+	Ports       string
+}
+
 type DeviceChange struct {
 	Name        *string
 	Description *string
 	Access      *DeviceAccess
+	Ports       *string
+	// UserID gives the device to a person, 0 takes it away again.
+	UserID *uint
 }
 
 func (m *Manager) ProvisionClient(ctx context.Context, name, description string, access DeviceAccess) (*ClientBundle, *domain.Client, error) {
+	return m.Provision(ctx, NewDevice{Name: name, Description: description, Access: access})
+}
+
+func (m *Manager) Provision(ctx context.Context, device NewDevice) (*ClientBundle, *domain.Client, error) {
+	return m.provision(ctx, device, false)
+}
+
+func (m *Manager) provision(ctx context.Context, device NewDevice, limited bool) (*ClientBundle, *domain.Client, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -39,6 +60,15 @@ func (m *Manager) ProvisionClient(ctx context.Context, name, description string,
 	if strings.TrimSpace(settings.TunnelServerPublicKey) == "" || strings.TrimSpace(settings.TunnelServerEndpoint) == "" {
 		return nil, nil, ErrInvalidServerSettings
 	}
+	if limited {
+		if err := m.checkDeviceLimit(ctx, settings, *device.UserID); err != nil {
+			return nil, nil, err
+		}
+	}
+	ports, err := ParsePorts(device.Ports)
+	if err != nil {
+		return nil, nil, err
+	}
 	pool, err := m.loadPool(ctx, settings)
 	if err != nil {
 		return nil, nil, err
@@ -48,8 +78,10 @@ func (m *Manager) ProvisionClient(ctx context.Context, name, description string,
 		return nil, nil, err
 	}
 	client := &domain.Client{
-		Name:        strings.TrimSpace(name),
-		Description: strings.TrimSpace(description),
+		Name:        strings.TrimSpace(device.Name),
+		Description: strings.TrimSpace(device.Description),
+		UserID:      device.UserID,
+		Ports:       formatPorts(ports),
 		WGTunnelIP:  assignedIP.String(),
 		Enabled:     true,
 	}
@@ -57,7 +89,7 @@ func (m *Manager) ProvisionClient(ctx context.Context, name, description string,
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := setAccess(client, access, nodes); err != nil {
+	if err := setAccess(client, device.Access, nodes); err != nil {
 		return nil, nil, err
 	}
 	bundle, err := issueConfig(client, settings, nodes)
@@ -86,6 +118,19 @@ func (m *Manager) UpdateClient(ctx context.Context, clientID uint, change Device
 	}
 	if change.Description != nil {
 		client.Description = strings.TrimSpace(*change.Description)
+	}
+	if change.Ports != nil {
+		ports, err := ParsePorts(*change.Ports)
+		if err != nil {
+			return nil, err
+		}
+		client.Ports = formatPorts(ports)
+	}
+	if change.UserID != nil {
+		client.UserID = nil
+		if *change.UserID != 0 {
+			client.UserID = change.UserID
+		}
 	}
 	if change.Access != nil {
 		nodes, err := m.nodes.List(ctx)
@@ -163,6 +208,13 @@ func outdated(client domain.Client, settings *domain.AppSettings, nodes []domain
 		return true
 	}
 	known := parsePrefixes(splitCSV(client.WGAllowedIPs))
+	// Devices from before the services were served in the tunnel work as they
+	// are. They need the address of the hub once it has something for them.
+	if client.UserID != nil || settings.TunnelDNSEnabled {
+		if hub, err := netip.ParsePrefix(hubNetwork(settings)); err == nil && !covered(hub, known) {
+			return true
+		}
+	}
 	return slices.ContainsFunc(parsePrefixes(networksOf(client, nodes)), func(network netip.Prefix) bool {
 		return !covered(network, known)
 	})
@@ -175,6 +227,13 @@ func issueConfig(client *domain.Client, settings *domain.AppSettings, nodes []do
 		return nil, err
 	}
 	networks := networksOf(*client, nodes)
+	if hub, err := netip.ParsePrefix(hubNetwork(settings)); err == nil && !covered(hub, parsePrefixes(networks)) {
+		networks = append(networks, hub.String())
+	}
+	dns := ""
+	if settings.TunnelDNSEnabled {
+		dns = strings.TrimSpace(settings.TunnelServerTunnelIP)
+	}
 	client.WGPublicKey = keys.PublicKey
 	client.WGAllowedIPs = strings.Join(networks, ",")
 	client.IssuedConfig = domain.IssuedConfig(settings, client.WGTunnelIP)
@@ -183,11 +242,16 @@ func issueConfig(client *domain.Client, settings *domain.AppSettings, nodes []do
 		PrivateKey:      keys.PrivateKey,
 		PublicKey:       keys.PublicKey,
 		Address:         client.WGTunnelIP + "/32",
+		DNS:             dns,
 		ServerPublicKey: settings.TunnelServerPublicKey,
 		ServerEndpoint:  domain.TunnelEndpoint(settings),
 		AllowedIPs:      networks,
 		Keepalive:       25,
 	}, nil
+}
+
+func hubNetwork(settings *domain.AppSettings) string {
+	return strings.TrimSpace(settings.TunnelServerTunnelIP) + "/32"
 }
 
 func setAccess(client *domain.Client, access DeviceAccess, nodes []domain.Node) error {

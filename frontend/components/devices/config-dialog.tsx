@@ -8,10 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Form } from "@/components/ui/field";
 import { CopyLine, Notice } from "@/components/ui/notice";
-import type { MeshClientConfigResponse } from "@/lib/types";
 import styles from "./config-dialog.module.css";
 
-export function ConfigDialog({ open, config, onClose }: { open: boolean; config: MeshClientConfigResponse | null; onClose: () => void }) {
+export interface DeviceConfig {
+  name: string;
+  config_text: string;
+}
+
+export function ConfigDialog({ open, config, onClose }: { open: boolean; config: DeviceConfig | null; onClose: () => void }) {
   const [code, setCode] = useState<string | null>(null);
   const text = config?.config_text;
 
@@ -32,10 +36,10 @@ export function ConfigDialog({ open, config, onClose }: { open: boolean; config:
         sticky
       open={open}
       onClose={onClose}
-      title={`WireGuard config for ${config?.client.name}`}
+      title={`WireGuard config for ${config?.name ?? ""}`}
       footer={
         <>
-          <Button onClick={() => config && downloadText(configFileName(config.client.name), config.config_text)}>Download</Button>
+          <Button onClick={() => config && downloadText(configFileName(config.name), config.config_text)}>Download</Button>
           <Button variant="primary" onClick={onClose}>
             Done
           </Button>

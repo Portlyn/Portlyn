@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/store"
 	"portlyn/internal/tunnel"
 )
 
@@ -15,6 +16,8 @@ type createClientRequest struct {
 	Description    string   `json:"description,omitempty" validate:"omitempty,max=1024"`
 	AllowedNodeIDs []uint   `json:"allowed_node_ids,omitempty" validate:"max=64"`
 	Networks       []string `json:"networks,omitempty" validate:"max=64"`
+	Ports          string   `json:"ports,omitempty" validate:"max=512"`
+	UserID         uint     `json:"user_id,omitempty"`
 }
 
 type updateClientRequest struct {
@@ -22,6 +25,8 @@ type updateClientRequest struct {
 	Description    *string   `json:"description" validate:"omitempty,max=1024"`
 	AllowedNodeIDs *[]uint   `json:"allowed_node_ids" validate:"omitempty,max=64"`
 	Networks       *[]string `json:"networks" validate:"omitempty,max=64"`
+	Ports          *string   `json:"ports" validate:"omitempty,max=512"`
+	UserID         *uint     `json:"user_id"`
 }
 
 type clientConfigResponse struct {
@@ -65,36 +70,34 @@ func (s *Server) handleCreateClient(w stdhttp.ResponseWriter, r *stdhttp.Request
 	if !s.decodeAndValidate(w, r, &req) {
 		return
 	}
+	device := tunnel.NewDevice{
+		Name: req.Name, Description: req.Description, Ports: req.Ports,
+		Access: tunnel.DeviceAccess{NodeIDs: req.AllowedNodeIDs, Networks: req.Networks},
+	}
+	if _, err := tunnel.ParsePorts(req.Ports); err != nil {
+		s.deviceError(w, err)
+		return
+	}
+	if req.UserID != 0 {
+		if !s.checkDeviceOwner(w, r, req.UserID) {
+			return
+		}
+		device.UserID = &req.UserID
+	}
 	if !s.ensureTunnel(w, r) {
 		return
 	}
-	bundle, client, err := s.tunnel.ProvisionClient(r.Context(), req.Name, req.Description, tunnel.DeviceAccess{NodeIDs: req.AllowedNodeIDs, Networks: req.Networks})
+	bundle, client, err := s.tunnel.Provision(r.Context(), device)
 	if err != nil {
-		if errors.Is(err, tunnel.ErrNetworkNotOffered) {
-			writeError(w, stdhttp.StatusBadRequest, "network_not_offered", err.Error())
-			return
-		}
-		if errors.Is(err, tunnel.ErrInvalidServerSettings) {
-			writeError(w, stdhttp.StatusPreconditionFailed, "tunnel_not_configured", "enable and configure the tunnel server first")
-			return
-		}
-		if errors.Is(err, tunnel.ErrPoolExhausted) {
-			writeError(w, stdhttp.StatusConflict, "pool_exhausted", "tunnel ip pool is exhausted")
-			return
-		}
-		s.internalError(w, err)
+		s.deviceError(w, err)
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "client", &client.ID, map[string]any{
 		"name":      client.Name,
 		"tunnel_ip": client.WGTunnelIP,
+		"user_id":   client.UserID,
 	})
-	writeJSON(w, stdhttp.StatusCreated, clientConfigResponse{
-		Client:     client,
-		ConfigText: tunnel.RenderClientConfig(*bundle),
-		Address:    bundle.Address,
-		AllowedIPs: bundle.AllowedIPs,
-	})
+	writeJSON(w, stdhttp.StatusCreated, configResponse(client, bundle))
 }
 
 func (s *Server) handleUpdateClient(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -110,7 +113,10 @@ func (s *Server) handleUpdateClient(w stdhttp.ResponseWriter, r *stdhttp.Request
 	if !s.decodeAndValidate(w, r, &req) {
 		return
 	}
-	change := tunnel.DeviceChange{Name: req.Name, Description: req.Description}
+	if req.UserID != nil && *req.UserID != 0 && !s.checkDeviceOwner(w, r, *req.UserID) {
+		return
+	}
+	change := tunnel.DeviceChange{Name: req.Name, Description: req.Description, Ports: req.Ports, UserID: req.UserID}
 	if req.AllowedNodeIDs != nil {
 		change.Access = &tunnel.DeviceAccess{NodeIDs: *req.AllowedNodeIDs}
 		if req.Networks != nil {
@@ -121,12 +127,8 @@ func (s *Server) handleUpdateClient(w stdhttp.ResponseWriter, r *stdhttp.Request
 		return
 	}
 	client, err := s.tunnel.UpdateClient(r.Context(), id, change)
-	if errors.Is(err, tunnel.ErrNetworkNotOffered) {
-		writeError(w, stdhttp.StatusBadRequest, "network_not_offered", err.Error())
-		return
-	}
 	if err != nil {
-		s.handleStoreError(w, err)
+		s.deviceError(w, err)
 		return
 	}
 	items := []domain.Client{*client}
@@ -138,6 +140,8 @@ func (s *Server) handleUpdateClient(w stdhttp.ResponseWriter, r *stdhttp.Request
 		"name":             client.Name,
 		"allowed_node_ids": client.AllowedNodeIDs,
 		"networks":         client.Networks,
+		"ports":            client.Ports,
+		"user_id":          client.UserID,
 	})
 	writeJSON(w, stdhttp.StatusOK, items[0])
 }
@@ -157,12 +161,7 @@ func (s *Server) handleRotateClient(w stdhttp.ResponseWriter, r *stdhttp.Request
 		return
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "rotate", "client", &client.ID, nil)
-	writeJSON(w, stdhttp.StatusOK, clientConfigResponse{
-		Client:     client,
-		ConfigText: tunnel.RenderClientConfig(*bundle),
-		Address:    bundle.Address,
-		AllowedIPs: bundle.AllowedIPs,
-	})
+	writeJSON(w, stdhttp.StatusOK, configResponse(client, bundle))
 }
 
 func (s *Server) handleDeleteClient(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -180,6 +179,56 @@ func (s *Server) handleDeleteClient(w stdhttp.ResponseWriter, r *stdhttp.Request
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "client", &id, map[string]any{"id": id})
 	w.WriteHeader(stdhttp.StatusNoContent)
+}
+
+func configResponse(client *domain.Client, bundle *tunnel.ClientBundle) clientConfigResponse {
+	return clientConfigResponse{
+		Client:     client,
+		ConfigText: tunnel.RenderClientConfig(*bundle),
+		Address:    bundle.Address,
+		AllowedIPs: bundle.AllowedIPs,
+	}
+}
+
+func (s *Server) checkDeviceOwner(w stdhttp.ResponseWriter, r *stdhttp.Request, userID uint) bool {
+	if _, err := s.users.GetByID(r.Context(), userID); errors.Is(err, store.ErrNotFound) {
+		writeError(w, stdhttp.StatusBadRequest, "user_not_found", "this person does not exist")
+		return false
+	} else if err != nil {
+		s.internalError(w, err)
+		return false
+	}
+	return true
+}
+
+func (s *Server) deviceError(w stdhttp.ResponseWriter, err error) {
+	if setting, ok := errors.AsType[*tunnel.SettingError](err); ok {
+		writeError(w, stdhttp.StatusBadRequest, setting.Code, setting.Message)
+		return
+	}
+	switch {
+	case errors.Is(err, tunnel.ErrNetworkNotOffered):
+		writeError(w, stdhttp.StatusBadRequest, "network_not_offered", err.Error())
+	case errors.Is(err, tunnel.ErrInvalidServerSettings):
+		writeError(w, stdhttp.StatusPreconditionFailed, "tunnel_not_configured", "enable and configure the tunnel server first")
+	case errors.Is(err, tunnel.ErrPoolExhausted):
+		writeError(w, stdhttp.StatusConflict, "pool_exhausted", "tunnel ip pool is exhausted")
+	case errors.Is(err, tunnel.ErrTooManyDevices):
+		writeError(w, stdhttp.StatusConflict, "too_many_devices", err.Error())
+	default:
+		s.handleStoreError(w, err)
+	}
+}
+
+// applyDevices opens or closes the tunnel for the devices of a person.
+func (s *Server) applyDevices(r *stdhttp.Request) {
+	if s.tunnel == nil {
+		return
+	}
+	if err := s.tunnel.ApplyPeers(r.Context()); err != nil {
+		s.logger.Warn("tunnel: apply devices", "error", err)
+	}
+	s.nodeChanges.request()
 }
 
 func normalizeSubnetCSV(value string) (string, error) {

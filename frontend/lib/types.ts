@@ -99,6 +99,7 @@ export interface AccessLogEntry {
   service_name?: string;
   user_id?: number;
   user_email?: string;
+  device?: string;
   access_rule?: string;
   country?: string;
   asn?: number;
@@ -332,13 +333,28 @@ export interface MeshClient {
   wg_tunnel_ip?: string;
   wg_allowed_ips?: string;
   allowed_node_ids?: string;
-  networks?: string;
-  outdated?: boolean;
+  networks: string;
+  ports: string;
+  user_id: number | null;
+  outdated: boolean;
   enabled: boolean;
   wg_last_handshake?: string | null;
   tunnel_status?: TunnelStatus | string;
   created_at: string;
   updated_at: string;
+}
+
+export interface MyDevice {
+  id: number;
+  name: string;
+  outdated: boolean;
+  last_handshake: string | null;
+  created_at: string;
+}
+
+export interface MyDevices {
+  limit: number;
+  devices: MyDevice[];
 }
 
 export interface MeshClientConfigResponse {
@@ -359,6 +375,9 @@ export interface TunnelSettings {
   server_tunnel_ip?: string;
   config_path?: string;
   error?: string;
+  dns_enabled: boolean;
+  dns_resolver: string;
+  devices_per_person: number;
   configured_peer_count: number;
   connected_peer_count: number;
 }
@@ -458,6 +477,8 @@ export interface Service {
   access_windows: AccessWindow[];
   access_rules?: AccessRule[];
   login_hosts?: string[];
+  devices_only?: boolean;
+  device_sign_in_disabled?: boolean;
   service_groups?: ServiceGroup[];
   inherited_from_group?: { id: number; name: string } | null;
   service_overrides_group?: boolean;

@@ -345,6 +345,8 @@ func buildServiceFromCreateRequest(req createServiceRequest, subdomain string, e
 		AccessWindows:        toAccessWindows(req.AccessWindows),
 		AccessRules:          toAccessRules(req.AccessRules),
 		LoginHosts:           domain.JSONStringSlice(req.LoginHosts),
+		DevicesOnly:          req.DevicesOnly,
+		DeviceSignInDisabled: req.NoDeviceSignIn,
 		NodeID:               req.NodeID,
 	}
 }
@@ -476,6 +478,12 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 			return
 		}
 		item.LoginHosts = hosts
+	}
+	if req.DevicesOnly != nil {
+		item.DevicesOnly = *req.DevicesOnly
+	}
+	if req.NoDeviceSignIn != nil {
+		item.DeviceSignInDisabled = *req.NoDeviceSignIn
 	}
 	if req.ClearNodeID != nil && *req.ClearNodeID {
 		item.NodeID = nil

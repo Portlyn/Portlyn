@@ -164,6 +164,7 @@ var migrations = []Migration{
 	migrationCertificates,
 	monitoringMigration,
 	appShortcuts,
+	devicesOfPeople,
 }
 
 // Each migration commits together with its bookkeeping row, so a crash

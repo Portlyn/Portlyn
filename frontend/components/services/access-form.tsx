@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AccessLimits } from "@/components/access/access-limits";
 import { ownRefusal } from "@/components/access/own-access";
 import { WhoFields } from "@/components/access/who-fields";
+import { DeviceFields } from "@/components/services/device-fields";
 import { HoursFields } from "@/components/services/hours-fields";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Form, TextArea } from "@/components/ui/field";
@@ -13,12 +14,15 @@ import { limitFields, limitsOf } from "@/lib/limits";
 import type { AccessWindow, Group, Service } from "@/lib/types";
 
 /** What to confirm when a change opens the service to people who could not get in before. */
-function wideningOf(service: Service, draft: AccessDraft, allowlist: string[]) {
+function wideningOf(service: Service, draft: AccessDraft, allowlist: string[], devicesOnly: boolean) {
   const before = whoOf(effectiveSource(service));
   const group = service.service_groups?.find((item) => item.default_access_policy?.access_mode);
   const after = draft.who === "inherit" ? group && whoOf(sourceOfGroup(group)) : draft.who;
   if (after === "public" && before !== "public") {
     return { title: `Make ${service.name} public?`, confirm: "Make public", text: "Anyone can then open it without signing in." };
+  }
+  if (service.devices_only && !devicesOnly) {
+    return { title: `Open ${service.name} outside the tunnel?`, confirm: "Open", text: "Until now it can only be opened from devices in the tunnel." };
   }
   if (service.ip_allowlist.length > 0 && allowlist.length === 0) {
     return {
@@ -45,12 +49,17 @@ export function AccessForm({
   const [limits, setLimits] = useState(() => limitsOf(service));
   const [windows, setWindows] = useState<AccessWindow[]>(service.access_windows ?? []);
   const [message, setMessage] = useState(service.access_message ?? "");
+  const [devices, setDevices] = useState({
+    devices_only: service.devices_only ?? false,
+    device_sign_in_disabled: service.device_sign_in_disabled ?? false
+  });
   const [checked, setChecked] = useState(false);
   const [warning, setWarning] = useState<ReturnType<typeof wideningOf>>(null);
 
   const pinExists = Boolean(service.access_method_config?.pin_configured);
   const problems = accessProblem(draft, pinExists);
   const serviceGroup = service.service_groups?.[0];
+  const signsIn = !draft.sso && ["account", "members", "inherit"].includes(draft.who);
 
   const send = () => {
     const access = accessPayload(draft);
@@ -64,6 +73,7 @@ export function AccessForm({
       access_method_config: access.config,
       access_message: message.trim(),
       ...limitFields(limits),
+      ...devices,
       access_windows: windows
     });
   };
@@ -73,7 +83,7 @@ export function AccessForm({
       setChecked(true);
       return;
     }
-    const found = wideningOf(service, draft, limits.allowedIPs) ?? (await ownRefusal(limitsOf(service), limits));
+    const found = wideningOf(service, draft, limits.allowedIPs, devices.devices_only) ?? (await ownRefusal(limitsOf(service), limits));
     if (found) {
       setWarning(found);
     } else {
@@ -93,6 +103,7 @@ export function AccessForm({
           inheritLabel={serviceGroup || service.use_group_policy ? `As set in ${serviceGroup?.name ?? "the service group"}` : undefined}
         />
         <AccessLimits limits={limits} onChange={(next) => setLimits((current) => ({ ...current, ...next }))} />
+        <DeviceFields value={devices} signIn={signsIn} onChange={setDevices} />
         <HoursFields windows={windows} onChange={setWindows} />
         <TextArea label="Message on the sign-in page" placeholder="None" value={message} onChange={setMessage} />
       </Form>

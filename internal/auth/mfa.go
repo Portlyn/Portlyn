@@ -363,9 +363,9 @@ func (s *Service) MFARequiredForUser(ctx context.Context, user *domain.User) boo
 	if user == nil || user.Role != domain.RoleAdmin {
 		return false
 	}
-	settings, _ := s.settings.Get(ctx)
-	if settings == nil {
-		return false
+	settings, err := s.settings.Get(ctx)
+	if err != nil {
+		return !errors.Is(err, store.ErrNotFound)
 	}
 	return settings.RequireMFAForAdmins
 }

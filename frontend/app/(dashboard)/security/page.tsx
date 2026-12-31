@@ -1,6 +1,7 @@
 "use client";
 
 import { AuthenticatorPanel } from "@/components/security/authenticator-panel";
+import { DevicesPanel } from "@/components/security/devices-panel";
 import { PasskeysPanel } from "@/components/security/passkeys-panel";
 import { PasswordPanel } from "@/components/security/password-panel";
 import { Notice } from "@/components/ui/notice";
@@ -21,6 +22,7 @@ export default function SecurityPage() {
       <PasswordPanel />
       <AuthenticatorPanel status={authenticator.data} error={authenticator.error} reload={authenticator.reload} />
       <PasskeysPanel items={passkeys.data} error={passkeys.error} reload={passkeys.reload} />
+      <DevicesPanel />
     </PageStack>
   );
 }

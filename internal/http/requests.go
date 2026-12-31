@@ -213,6 +213,8 @@ type createServiceRequest struct {
 	AccessWindows      []accessWindowRequest     `json:"access_windows"`
 	AccessRules        []accessRuleRequest       `json:"access_rules" validate:"max=100,dive"`
 	LoginHosts         []string                  `json:"login_hosts" validate:"max=100"`
+	DevicesOnly        bool                      `json:"devices_only"`
+	NoDeviceSignIn     bool                      `json:"device_sign_in_disabled"`
 	NodeID             *uint                     `json:"node_id"`
 	Node               string                    `json:"node" validate:"omitempty,max=255"`
 	ClearNodeID        *bool                     `json:"clear_node_id"`
@@ -245,6 +247,8 @@ type updateServiceRequest struct {
 	AccessWindows      *[]accessWindowRequest     `json:"access_windows"`
 	AccessRules        *[]accessRuleRequest       `json:"access_rules" validate:"omitempty,max=100,dive"`
 	LoginHosts         *[]string                  `json:"login_hosts" validate:"omitempty,max=100"`
+	DevicesOnly        *bool                      `json:"devices_only"`
+	NoDeviceSignIn     *bool                      `json:"device_sign_in_disabled"`
 	NodeID             *uint                      `json:"node_id"`
 	Node               *string                    `json:"node" validate:"omitempty,max=255"`
 	ClearNodeID        *bool                      `json:"clear_node_id"`
