@@ -92,7 +92,8 @@ export interface Trip {
   providerId: number;
   test?: SignInTest;
   connected?: boolean;
-  error?: string;
+  /** What the API answered. Its text depends on who reads it, the admin area is English. */
+  error?: { code?: string; message: string };
 }
 
 function read<T>(key: string): T | null {

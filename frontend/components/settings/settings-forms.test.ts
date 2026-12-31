@@ -23,7 +23,7 @@ describe("toAuthForm", () => {
 
   it("sends nothing but the look from the sign-in page area", () => {
     const payload = lookPayload(toAuthForm(stored));
-    expect(Object.keys(payload)).toHaveLength(24);
+    expect(Object.keys(payload)).toHaveLength(25);
     expect(Object.keys(payload).every((key) => key.startsWith("auth_"))).toBe(true);
     expect(payload.auth_brand_name).toBe("Home");
   });

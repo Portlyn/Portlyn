@@ -11,8 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Form, PasswordField, TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { getAuthConfig, login } from "@/lib/auth";
+import { useT } from "@/lib/language";
 
 export function StartNew({ code, fixedAddress }: { code: string; fixedAddress: string }) {
+  const t = useT();
   const { busy, error, run } = useSubmit();
   const [address, setAddress] = useState(() => window.location.host);
   const [email, setEmail] = useState("");
@@ -21,7 +23,7 @@ export function StartNew({ code, fixedAddress }: { code: string; fixedAddress: s
   /** The account exists, a second try only waits and signs in. */
   const created = useRef(false);
   const errors = {
-    address: fixedAddress || address.trim() ? null : "Enter an address",
+    address: fixedAddress || address.trim() ? null : t("start.enterAddress"),
     email: emailProblem(email),
     password: newPasswordProblem(password)
   };
@@ -41,13 +43,13 @@ export function StartNew({ code, fixedAddress }: { code: string; fixedAddress: s
       onSubmit={() => {
         setChecked(true);
         if (Object.values(errors).some(Boolean)) return;
-        void run("start", start, "The hub could not be set up.");
+        void run("start", start, t("start.failed"));
       }}
     >
       {fixedAddress ? null : (
         <TextField
-          label="Address of the dashboard"
-          hint="Your domain, or keep the address you opened"
+          label={t("start.address")}
+          hint={t("start.addressHint")}
           name="address"
           inputMode="url"
           autoComplete="off"
@@ -60,7 +62,7 @@ export function StartNew({ code, fixedAddress }: { code: string; fixedAddress: s
         />
       )}
       <TextField
-        label="Email"
+        label={t("signIn.email")}
         type="email"
         name="email"
         autoComplete="username"
@@ -70,10 +72,10 @@ export function StartNew({ code, fixedAddress }: { code: string; fixedAddress: s
         large
       />
       <PasswordField
-        label="Password"
+        label={t("password.title")}
         name="new-password"
         autoComplete="new-password"
-        hint="At least 8 characters"
+        hint={t("password.length")}
         value={password}
         onChange={setPassword}
         error={checked && errors.password}
@@ -81,7 +83,7 @@ export function StartNew({ code, fixedAddress }: { code: string; fixedAddress: s
       />
       {error ? <Notice>{error}</Notice> : null}
       <Button type="submit" variant="primary" wide busy={busy !== null}>
-        Create account
+        {t("account.create")}
       </Button>
     </Form>
   );

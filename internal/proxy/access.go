@@ -151,7 +151,7 @@ func (m *Manager) askToSignIn(w http.ResponseWriter, r *http.Request, route Rout
 		return
 	}
 	if !domain.LoginAllowedOnHost(route.Service, normalizeHost(r.Host)) {
-		writeVisitorPage(w, http.StatusForbidden, visitorPage{Title: "No sign-in at this address"})
+		writeVisitorPage(w, r, http.StatusForbidden, visitorPage{Title: say("page.noSignIn")})
 		return
 	}
 	location := m.auth.BuildRouteLoginURL(r.Context(), route.ServiceID, m.requestURL(r))

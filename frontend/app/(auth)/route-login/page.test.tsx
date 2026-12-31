@@ -50,7 +50,7 @@ describe("RouteLoginPage", () => {
 
     render(<RouteLoginPage />);
 
-    expect(await screen.findByText(/complete account setup/i)).toBeInTheDocument();
+    expect(await screen.findByText("Finish setting up your account first.")).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(createSessionBridgeToken).toHaveBeenCalledTimes(1);
 

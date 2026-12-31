@@ -55,6 +55,7 @@ components:
         role: { type: string, enum: [admin, viewer] }
         active: { type: boolean }
         mfa_enabled: { type: boolean }
+        language: { type: string, description: "Language of emails, empty as long as it is not known" }
         auth_provider: { type: string, enum: [local, oidc] }
         awaiting_approval: { type: boolean, description: Created by a sign-in and not let in yet. Setting active approves it }
         sign_in_providers: { type: array, description: Names of the connected providers, items: { type: string } }
@@ -677,6 +678,7 @@ paths:
                   local_login_disabled: { type: boolean }
                   passkeys_here: { type: boolean, description: False on an address that passkeys do not belong to }
                   ui: { type: object }
+                  texts: { type: object, description: Own texts by language and field }
 
   /auth/logout:
     post:
@@ -1039,6 +1041,16 @@ paths:
       responses:
         "204": { description: Saved }
         "404": { description: Not an app of the user }
+
+  /me/language:
+    put:
+      summary: Set the language of the current user
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [language], properties: { language: { type: string, enum: [de, en, es, fr, it, nl, pl, pt] } } } } }
+      responses:
+        "204": { description: Saved }
+        "400": { description: Not one of the languages }
 
   /me/password:
     post:
@@ -3059,6 +3071,10 @@ paths:
                 auth_brand_name: { type: string, maxLength: 255 }
                 auth_logo_url: { type: string, maxLength: 1024 }
                 auth_login_title: { type: string, maxLength: 255 }
+                auth_texts:
+                  type: object
+                  description: Own texts by language and field, for example de and login_title. They win over the texts for all languages.
+                  additionalProperties: { type: object, additionalProperties: { type: string, maxLength: 255 } }
                 require_mfa_for_admins: { type: boolean }
                 local_login_disabled: { type: boolean }
                 otp_enabled: { type: boolean }

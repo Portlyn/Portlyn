@@ -12,20 +12,20 @@ func (m *Manager) handleRouteAccessBridge(w http.ResponseWriter, r *http.Request
 	}
 	token := strings.TrimSpace(r.URL.Query().Get("token"))
 	if token == "" {
-		writeProxyError(w, http.StatusBadRequest, "invalid_token", "missing route access bridge token")
+		refuse(w, r, http.StatusBadRequest, "invalid_token", "missing route access bridge token", expiredBridge(r))
 		return true
 	}
 	claims, err := m.auth.ParseRouteAccessBridgeToken(token)
 	if err != nil {
-		writeProxyError(w, http.StatusUnauthorized, "invalid_token", "invalid route access bridge token")
+		refuse(w, r, http.StatusUnauthorized, "invalid_token", "invalid route access bridge token", expiredBridge(r))
 		return true
 	}
 	if normalizeHost(claims.Host) != normalizeHost(r.Host) {
-		writeProxyError(w, http.StatusForbidden, "forbidden", "route access bridge host mismatch")
+		refuse(w, r, http.StatusForbidden, "forbidden", "route access bridge host mismatch", expiredBridge(r))
 		return true
 	}
 	if !m.auth.ConsumeBridgeToken(r.Context(), claims.ID) {
-		writeProxyError(w, http.StatusUnauthorized, "invalid_token", "route access bridge token already used")
+		refuse(w, r, http.StatusUnauthorized, "invalid_token", "route access bridge token already used", expiredBridge(r))
 		return true
 	}
 	if err := m.auth.SetRouteAccessCookie(w, claims.RouteGrant); err != nil {

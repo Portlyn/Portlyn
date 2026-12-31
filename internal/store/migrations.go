@@ -167,6 +167,7 @@ var migrations = []Migration{
 	peopleMigration,
 	migration0023,
 	appShortcuts,
+	languages,
 }
 
 // Each migration commits together with its bookkeeping row, so a crash

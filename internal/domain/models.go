@@ -308,6 +308,7 @@ type User struct {
 	ViaAPIToken             bool            `gorm:"-" json:"-"`
 	EmailSelfChosen         bool            `gorm:"not null;default:false" json:"-"`
 	SignInProviders         []string        `gorm:"-" json:"sign_in_providers,omitempty"`
+	Language                string          `gorm:"size:16;not null;default:''" json:"language"`
 	LastLoginAt             *time.Time      `json:"last_login_at"`
 	CreatedAt               time.Time       `json:"created_at"`
 	UpdatedAt               time.Time       `json:"updated_at"`
@@ -736,6 +737,7 @@ type AppSettings struct {
 	ACMEEmail                string          `gorm:"column:acme_email;size:255;not null;default:''" json:"acme_email"`
 	PublicAddresses          JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"public_addresses"`
 	DashboardTemporaryHost   string          `gorm:"size:255;not null;default:''" json:"-"`
+	AuthTexts                AuthTexts       `gorm:"type:text;not null;default:'{}'" json:"auth_texts"`
 	CreatedAt                time.Time       `json:"created_at"`
 	UpdatedAt                time.Time       `json:"updated_at"`
 }

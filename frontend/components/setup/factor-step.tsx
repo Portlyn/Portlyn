@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Form, Segments, TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { dismissBootstrap } from "@/lib/auth";
+import { useT } from "@/lib/language";
 import type { User } from "@/lib/types";
 
 type Method = "passkey" | "app";
@@ -31,6 +32,7 @@ export function FactorStep({
   onAdded: () => void;
   onSkipped: () => Promise<void>;
 }) {
+  const t = useT();
   const [method, setMethod] = useState<Method>(() => (passkeys && passkeysSupported() ? "passkey" : "app"));
   const [codes, setCodes] = useState<string[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -38,27 +40,27 @@ export function FactorStep({
 
   if (codes) {
     return (
-      <AuthFrame {...frame} title="Save your recovery codes" note="Each one works once if you lose your authenticator. They are shown only now.">
+      <AuthFrame {...frame} title={t("setup.codesTitle")} note={t("setup.codesNote")}>
         <RecoveryCodes codes={codes} />
-        <Checkbox label="I saved these codes" checked={saved} onChange={setSaved} />
+        <Checkbox label={t("setup.codesSaved")} checked={saved} onChange={setSaved} />
         <Button variant="primary" wide disabled={!saved} onClick={onAdded}>
-          Continue
+          {t("action.continue")}
         </Button>
       </AuthFrame>
     );
   }
 
   return (
-    <AuthFrame {...frame} title="Add a second factor" note={maySkipFactor(user) ? undefined : "Required for admins on this server"}>
+    <AuthFrame {...frame} title={t("setup.factorTitle")} note={maySkipFactor(user) ? undefined : t("setup.factorRequired")}>
       {passkeys ? (
         <div>
           <Segments
-            label="Second factor"
+            label={t("setup.factor")}
             value={method}
             onChange={setMethod}
             options={[
-              { value: "passkey", label: "Passkey" },
-              { value: "app", label: "Authenticator app" }
+              { value: "passkey", label: t("setup.passkey") },
+              { value: "app", label: t("app.title") }
             ]}
           />
         </div>
@@ -78,11 +80,11 @@ export function FactorStep({
                   await dismissBootstrap();
                   await onSkipped();
                 },
-                "This step could not be skipped."
+                t("setup.skipFailed")
               )
             }
           >
-            Skip for now
+            {t("setup.skip")}
           </Button>
         </>
       ) : null}
@@ -91,19 +93,20 @@ export function FactorStep({
 }
 
 function PasskeyForm({ onAdded }: { onAdded: () => void }) {
+  const t = useT();
   const { busy, error, run } = useSubmit();
   const [name, setName] = useState("");
   const add = async () => {
-    if (await run("add", () => registerPasskey(name), "The passkey could not be added.")) {
+    if (await run("add", () => registerPasskey(name), t("passkey.addFailed"))) {
       onAdded();
     }
   };
   return (
     <Form onSubmit={() => void add()}>
-      <TextField label="Name" placeholder="MacBook" value={name} onChange={setName} large />
+      <TextField label={t("field.name")} placeholder="MacBook" value={name} onChange={setName} large />
       {error ? <Notice>{error}</Notice> : null}
       <Button type="submit" variant="primary" wide busy={busy !== null}>
-        Add passkey
+        {t("passkey.add")}
       </Button>
     </Form>
   );

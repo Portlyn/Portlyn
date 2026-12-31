@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState
 } from "react";
@@ -19,8 +20,10 @@ import {
   logout as clearAuthStorage, 
   getCurrentUser,
   login as loginRequest,
-  logoutRequest
+  logoutRequest,
+  saveLanguage
 } from "@/lib/auth";
+import { adoptLanguage, setAdminArea } from "@/lib/language";
 import { forgetSignOut, rememberSignOut } from "@/lib/sign-in-providers";
 import type { LoginResponse, User } from "@/lib/types";
 
@@ -98,7 +101,8 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     getCurrentUser()
-      .then((currentUser) => {
+      .then(async (currentUser) => {
+        await adoptLanguage(currentUser.language, saveLanguage);
         setUser(currentUser);
         forgetSignOut();
       })
@@ -113,6 +117,9 @@ function AuthProvider({ children }: { children: ReactNode }) {
         setIsLoading(false);
       });
   }, [askToSignIn, clearSession, isPublicAuthRoute]);
+
+  const inAdminArea = user?.role === "admin" && !isPublicAuthRoute;
+  useLayoutEffect(() => setAdminArea(inAdminArea), [inAdminArea]);
 
   const login = useCallback(
     async (email: string, password: string) => {

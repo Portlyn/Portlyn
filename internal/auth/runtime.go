@@ -65,6 +65,7 @@ func (s *Service) CurrentAuthConfig(ctx context.Context) map[string]any {
 		"otp_enabled":          otpCfg.Enabled && s.canSendCodes(ctx),
 		"local_login_disabled": s.localLoginDisabled(ctx),
 		"ui":                   s.currentAuthUI(ctx),
+		"texts":                s.runtimeSettings(ctx).AuthTexts,
 	}
 }
 

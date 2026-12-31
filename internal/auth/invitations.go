@@ -14,6 +14,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/locale"
 	"portlyn/internal/mail"
 )
 
@@ -35,18 +36,21 @@ func (s *Service) InvitationLink(ctx context.Context, token string) string {
 	return s.currentFrontendBaseURL(ctx) + "/invite#" + token
 }
 
-func (s *Service) SendInvitation(ctx context.Context, email, link string, expiresAt time.Time) error {
+func (s *Service) SendInvitation(ctx context.Context, language, email, link string, expiresAt time.Time) error {
 	cfg := s.currentSMTPConfig(ctx)
 	if !cfg.Enabled {
 		return ErrSMTPNotConfigured
 	}
-	subject := "You are invited"
-	if parsed, err := url.Parse(link); err == nil && parsed.Hostname() != "" {
-		subject = "You are invited to " + parsed.Hostname()
+	if !locale.Known(language) {
+		language = locale.Fallback
 	}
-	message := "The link works once, until " + expiresAt.UTC().Format("2006-01-02 15:04") + " UTC."
+	subject := locale.Text(language, "mail.invited")
+	if parsed, err := url.Parse(link); err == nil && parsed.Hostname() != "" {
+		subject = locale.Text(language, "mail.invitedTo", "host", parsed.Hostname())
+	}
+	message := locale.Text(language, "mail.linkUntil", "time", expiresAt.UTC().Format("2006-01-02 15:04"))
 	var html strings.Builder
-	if err := emailTemplate.Execute(&html, map[string]any{"Title": subject, "Link": link, "LinkLabel": "Set up your account", "Lines": []string{message}}); err != nil {
+	if err := emailTemplate.Execute(&html, map[string]any{"Language": language, "Title": subject, "Link": link, "LinkLabel": locale.Text(language, "setup.accountTitle"), "Lines": []string{message}}); err != nil {
 		return err
 	}
 	if err := mail.Send(cfg, []string{email}, subject, emailText(subject, message, link), html.String()); err != nil {

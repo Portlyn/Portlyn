@@ -3,51 +3,12 @@ package http
 import (
 	"context"
 	"fmt"
-	"io"
-	"mime/quotedprintable"
-	"net"
 	"net/http"
-	"net/textproto"
 	"strings"
 	"testing"
-)
 
-// mailbox takes one message and passes on its recipient and text.
-func mailbox(t *testing.T) (int, <-chan [2]string) {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-	received := make(chan [2]string, 1)
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		client := textproto.NewConn(conn)
-		_ = client.PrintfLine("220 ready")
-		var recipient string
-		for {
-			line, err := client.ReadLine()
-			if err != nil {
-				return
-			}
-			switch command, _, _ := strings.Cut(line, " "); strings.ToUpper(command) {
-			case "RCPT":
-				recipient = line
-			case "DATA":
-				_ = client.PrintfLine("354 go on")
-				text, _ := io.ReadAll(quotedprintable.NewReader(client.DotReader()))
-				received <- [2]string{recipient, string(text)}
-			}
-			_ = client.PrintfLine("250 ok")
-		}
-	}()
-	return listener.Addr().(*net.TCPAddr).Port, received
-}
+	"portlyn/internal/domain"
+)
 
 func TestAnInvitationIsMailed(t *testing.T) {
 	h := newPeopleHub(t)
@@ -70,8 +31,16 @@ func TestAnInvitationIsMailed(t *testing.T) {
 	if out.Mail != mailSent {
 		t.Fatalf("not sent: %q", out.Mail)
 	}
-	if got := <-received; !strings.Contains(got[0], "<lena@example.com>") || !strings.Contains(got[1], out.Link) {
-		t.Fatalf("wrong recipient or no link: %v", got)
+	if got := <-received; !strings.Contains(got, "<lena@example.com>") || !strings.Contains(got, out.Link) || !strings.Contains(got, "Set up your account") {
+		t.Fatalf("wrong recipient or no link: %s", got)
+	}
+	if err := h.db.Model(&domain.User{}).Where("email = ?", "admin@example.com").Update("language", "de").Error; err != nil {
+		t.Fatal(err)
+	}
+	h.auth.InvalidateAll()
+	h.invite(map[string]any{"email": "max@example.com"})
+	if got := <-received; !strings.Contains(got, "Du bist zu ") || !strings.Contains(got, "Richte dein Konto ein") || !strings.Contains(got, `lang="de"`) {
+		t.Fatalf("not in the language of the admin: %s", got)
 	}
 
 	settings.SMTPPort = 1

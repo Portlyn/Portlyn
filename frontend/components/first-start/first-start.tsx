@@ -12,14 +12,16 @@ import { Button } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { Form, Segments, TextField } from "@/components/ui/field";
 import { mergeAuthUI } from "@/lib/auth-ui";
+import { languageReady, useT } from "@/lib/language";
 
 const ui = mergeAuthUI();
 
 /** The page of a hub without any account. */
 export function FirstStart({ initialCode }: { initialCode: string }) {
+  const t = useT();
   const router = useRouter();
   const [code, setCode] = useState(initialCode);
-  const [state, setState] = useState<{ step: "checking" } | { step: "code"; error?: string } | { step: "open"; fixedAddress: string }>({
+  const [state, setState] = useState<{ step: "checking" } | { step: "code"; error?: unknown } | { step: "open"; fixedAddress: string }>({
     step: "checking"
   });
   const [way, setWay] = useState<"new" | "restore">("new");
@@ -28,6 +30,7 @@ export function FirstStart({ initialCode }: { initialCode: string }) {
     async (value: string) => {
       try {
         const { fixed_address } = await checkCode(value);
+        await languageReady();
         setState({ step: "open", fixedAddress: fixed_address });
       } catch (err) {
         const found = setupState(err);
@@ -35,8 +38,8 @@ export function FirstStart({ initialCode }: { initialCode: string }) {
           router.replace("/login");
           return;
         }
-        const wrong = value ? "This code is not valid. A restart makes a new one." : undefined;
-        setState({ step: "code", error: found === "wrong-code" ? wrong : authMessage(err, "The hub does not answer.") });
+        await languageReady();
+        setState({ step: "code", error: found === "wrong-code" && !value ? undefined : err });
       }
     },
     [router]
@@ -48,38 +51,40 @@ export function FirstStart({ initialCode }: { initialCode: string }) {
     return <LoadingPage />;
   }
   if (state.step === "code") {
+    const wrong = setupState(state.error) === "wrong-code";
+    const problem = state.error ? (wrong ? t("start.codeWrong") : authMessage(state.error, t("start.noAnswer"))) : undefined;
     return (
-      <AuthFrame ui={ui} title="Set up Portlyn">
+      <AuthFrame ui={ui} title={t("start.title")}>
         <Form onSubmit={() => void check(code.trim())}>
           <TextField
-            label="Setup code"
-            hint="Printed in the log of the server"
+            label={t("start.code")}
+            hint={t("start.codeHint")}
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
             value={code}
             onChange={setCode}
-            error={state.error}
+            error={problem}
             mono
             large
           />
           <Button type="submit" variant="primary" wide>
-            Continue
+            {t("action.continue")}
           </Button>
         </Form>
       </AuthFrame>
     );
   }
   return (
-    <AuthFrame ui={ui} title="Set up Portlyn">
+    <AuthFrame ui={ui} title={t("start.title")}>
       <div>
         <Segments
-          label="How to begin"
+          label={t("start.way")}
           value={way}
           onChange={setWay}
           options={[
-            { value: "new", label: "Start new" },
-            { value: "restore", label: "Restore a backup" }
+            { value: "new", label: t("start.new") },
+            { value: "restore", label: t("start.restoreBackup") }
           ]}
         />
       </div>

@@ -31,6 +31,7 @@ func (s *Service) RequireAuth(next http.Handler) http.Handler {
 var bootstrapAllowedPaths = map[string]struct{}{
 	"/api/v1/me":                              {},
 	"/api/v1/me/account-setup":                {},
+	"/api/v1/me/language":                     {},
 	"/api/v1/me/password":                     {},
 	"/api/v1/me/mfa":                          {},
 	"/api/v1/me/mfa/setup":                    {},

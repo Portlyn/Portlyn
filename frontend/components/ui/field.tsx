@@ -11,6 +11,7 @@ import { IconCheck, IconEye, IconEyeOff } from "@tabler/icons-react";
 import { type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, useId, useState } from "react";
 
 import { cx } from "@/lib/cx";
+import { useT } from "@/lib/language";
 import styles from "./field.module.css";
 
 /** Does not submit while a tags field still holds an entry it could not read. */
@@ -101,6 +102,7 @@ export function TextField({ label, hint, error, action, value, onChange, mono, l
 
 export function PasswordField({ label, hint, error, action, value, onChange, large, ...props }: TextProps) {
   const [shown, setShown] = useState(false);
+  const t = useT();
   return (
     <Field label={label} hint={hint} error={error} action={action}>
       {({ id, describedBy, invalid }) => (
@@ -115,7 +117,7 @@ export function PasswordField({ label, hint, error, action, value, onChange, lar
             {...props}
             type={shown ? "text" : "password"}
           />
-          <button type="button" tabIndex={-1} aria-label={shown ? "Hide" : "Show"} onClick={() => setShown(!shown)}>
+          <button type="button" tabIndex={-1} aria-label={t(shown ? "action.hide" : "action.show")} onClick={() => setShown(!shown)}>
             {shown ? <IconEyeOff /> : <IconEye />}
           </button>
         </div>
@@ -154,22 +156,23 @@ export function TextArea({
 export function SearchInput({
   value,
   onChange,
-  label = "Search",
-  placeholder = "Search"
+  label,
+  placeholder
 }: {
   value: string;
   onChange: (value: string) => void;
   label?: string;
   placeholder?: string;
 }) {
+  const t = useT();
   return (
     <input
       type="search"
       className={cx(styles.input, styles.search)}
       value={value}
       onChange={(event) => onChange(event.currentTarget.value)}
-      aria-label={label}
-      placeholder={placeholder}
+      aria-label={label ?? t("action.search")}
+      placeholder={placeholder ?? t("action.search")}
     />
   );
 }
@@ -329,6 +332,7 @@ export function CodeInput({
   letters?: boolean;
   autoFocus?: boolean;
 }) {
+  const t = useT();
   return (
     <OTPField.Root
       className={styles.code}
@@ -342,7 +346,7 @@ export function CodeInput({
       {Array.from({ length }, (_, index) => (
         <OTPField.Input
           key={index}
-          aria-label={`${label}, character ${index + 1} of ${length}`}
+          aria-label={t("code.character", { label, index: index + 1, length })}
           autoFocus={autoFocus && index === 0}
         />
       ))}

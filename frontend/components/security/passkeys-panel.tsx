@@ -17,23 +17,11 @@ import { Panel, PanelHead } from "@/components/ui/panel";
 import { type Column, DataTable } from "@/components/ui/table";
 import { toast } from "@/components/ui/toast";
 import { apiFetch } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { useSpeech } from "@/lib/language";
 import type { UserCredential } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 
 const FORM = "passkey-form";
-
-const columns: Column<UserCredential>[] = [
-  {
-    key: "used",
-    label: "Last used",
-    width: "minmax(130px, 1fr)",
-    show: "all",
-    render: (item) => formatDateTime(item.last_used_at)
-  }
-];
-
-const nameOf = (item: UserCredential) => item.label || "Unnamed passkey";
 
 export function PasskeysPanel({ items, error, reload }: { items: UserCredential[] | null; error: string | null; reload: () => Promise<void> }) {
   const config = useAuthConfig();
@@ -42,6 +30,17 @@ export function PasskeysPanel({ items, error, reload }: { items: UserCredential[
   const [name, setName] = useState("");
   const { busy, error: refused, setError, run } = useSubmit();
   const removal = useAction();
+  const { t, date } = useSpeech();
+  const nameOf = (item: UserCredential) => item.label || t("passkey.unnamed");
+  const columns: Column<UserCredential>[] = [
+    {
+      key: "used",
+      label: t("passkey.lastUsed"),
+      width: "minmax(130px, 1fr)",
+      show: "all",
+      render: (item) => date(item.last_used_at, t("passkey.never"))
+    }
+  ];
 
   const show = () => {
     setName("");
@@ -49,9 +48,9 @@ export function PasskeysPanel({ items, error, reload }: { items: UserCredential[
     setAdding(true);
   };
   const add = async () => {
-    if (await run("add", () => registerPasskey(name), "The passkey could not be added.")) {
+    if (await run("add", () => registerPasskey(name), t("passkey.addFailed"))) {
       setAdding(false);
-      toast.success("Passkey added");
+      toast.success(t("passkey.added"));
       await reload();
     }
   };
@@ -59,7 +58,7 @@ export function PasskeysPanel({ items, error, reload }: { items: UserCredential[
     if (!removing) return;
     const done = await removal.run(
       () => apiFetch(`/api/v1/me/passkeys/${removing.id}`, { method: "DELETE" }),
-      "The passkey could not be removed."
+      t("passkey.removeFailed")
     );
     if (done) {
       setRemoving(null);
@@ -69,8 +68,8 @@ export function PasskeysPanel({ items, error, reload }: { items: UserCredential[
 
   return (
     <Panel>
-      <PanelHead title="Passkeys">
-        {config?.passkeys_here ? <Button onClick={show}>Add passkey</Button> : null}
+      <PanelHead title={t("passkey.title")}>
+        {config?.passkeys_here ? <Button onClick={show}>{t("passkey.add")}</Button> : null}
       </PanelHead>
       {error ? <LoadError message={error} onRetry={() => void reload()} /> : null}
       {items ? (
@@ -79,7 +78,7 @@ export function PasskeysPanel({ items, error, reload }: { items: UserCredential[
           rowKey={(item) => item.id}
           main={(item) => ({
             title: nameOf(item),
-            sub: `Added ${formatDateTime(item.created_at)}${item.user_verified ? "" : ", without PIN or fingerprint"}`,
+            sub: t(item.user_verified ? "passkey.addedOn" : "passkey.addedOnUnverified", { date: date(item.created_at, "") }),
             icon: (
               <IconTile>
                 <IconFingerprint />
@@ -89,11 +88,11 @@ export function PasskeysPanel({ items, error, reload }: { items: UserCredential[
           columns={columns}
           actions={(item) => (
             <RowMenu
-              label={`Actions for ${nameOf(item)}`}
-              entries={[{ label: "Remove", icon: <IconTrash />, danger: true, onSelect: () => setRemoving(item) }]}
+              label={t("passkey.actions", { name: nameOf(item) })}
+              entries={[{ label: t("action.remove"), icon: <IconTrash />, danger: true, onSelect: () => setRemoving(item) }]}
             />
           )}
-          empty="Sign in with your fingerprint, face or a security key."
+          empty={t("passkey.empty")}
         />
       ) : error ? null : (
         <LoadingRows rows={1} />
@@ -102,12 +101,12 @@ export function PasskeysPanel({ items, error, reload }: { items: UserCredential[
       <Drawer
         open={adding}
         onClose={() => setAdding(false)}
-        title="Add passkey"
-        footer={<DrawerButtons form={FORM} busy={busy !== null} onCancel={() => setAdding(false)} submitLabel="Add" />}
+        title={t("passkey.add")}
+        footer={<DrawerButtons form={FORM} busy={busy !== null} onCancel={() => setAdding(false)} submitLabel={t("action.add")} />}
       >
         <Form id={FORM} onSubmit={() => void add()}>
           {refused ? <Notice>{refused}</Notice> : null}
-          <TextField label="Name" placeholder="MacBook" value={name} onChange={setName} />
+          <TextField label={t("field.name")} placeholder="MacBook" value={name} onChange={setName} />
         </Form>
       </Drawer>
 
@@ -115,8 +114,8 @@ export function PasskeysPanel({ items, error, reload }: { items: UserCredential[
         open={removing !== null}
         onClose={() => setRemoving(null)}
         onConfirm={() => void remove()}
-        title={removing ? `Remove ${nameOf(removing)}?` : ""}
-        confirmLabel="Remove"
+        title={removing ? t("passkey.confirmRemove", { name: nameOf(removing) }) : ""}
+        confirmLabel={t("action.remove")}
         busy={removal.busy}
       />
     </Panel>

@@ -161,6 +161,14 @@ func (s *Server) handleUpdateAuthSettings(w stdhttp.ResponseWriter, r *stdhttp.R
 	if req.SMTPInsecureSkipVerify != nil {
 		item.SMTPInsecureSkipVerify = *req.SMTPInsecureSkipVerify
 	}
+	if req.AuthTexts != nil {
+		kept, message := cleanAuthTexts(*req.AuthTexts)
+		if message != "" {
+			writeError(w, stdhttp.StatusBadRequest, "validation_error", message)
+			return
+		}
+		item.AuthTexts = kept
+	}
 	if message := s.validateAuthSettings(r.Context(), item); message != "" {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", message)
 		return
@@ -231,6 +239,7 @@ func (s *Server) authSettingsResponse(item *domain.AppSettings) map[string]any {
 		"auth_route_email_send_label":    item.AuthRouteEmailSendLabel,
 		"auth_route_email_verify_label":  item.AuthRouteEmailVerifyLabel,
 		"auth_forbidden_retry_label":     item.AuthForbiddenRetryLabel,
+		"auth_texts":                     item.AuthTexts,
 		"local_login_disabled":           item.LocalLoginDisabled,
 		"otp_enabled":                    item.OTPEnabled,
 		"otp_token_ttl_seconds":          item.OTPTokenTTLSeconds,

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "@/lib/api";
+import { speaksEnglish } from "@/lib/language";
 
 /**
  * Loads data for a page. `data` stays null until the first answer and keeps the
@@ -20,7 +21,7 @@ export function useResource<T>(load: () => Promise<T>, fallback: string, refresh
       setData(await loadRef.current());
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : fallback);
+      setError(err instanceof ApiError && speaksEnglish() ? err.message : fallback);
     }
   }, [fallback]);
 

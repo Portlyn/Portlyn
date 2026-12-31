@@ -11,16 +11,19 @@ import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { LinkButton } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { Notice } from "@/components/ui/notice";
+import { ApiError } from "@/lib/api";
 import { finishProviderLogin } from "@/lib/auth";
+import { useT } from "@/lib/language";
 import { endTrip } from "@/lib/sign-in-providers";
 import type { User } from "@/lib/types";
 
 function CallbackContent() {
+  const t = useT();
   const params = useSearchParams();
   const config = useAuthConfig();
   const started = useRef(false);
   const [factor, setFactor] = useState<{ token: string; next?: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ApiError | null>(null);
 
   const enter = useCallback((user: User, next?: string) => window.location.replace(landingPath(next, user.role)), []);
 
@@ -29,17 +32,17 @@ function CallbackContent() {
     started.current = true;
     const code = params.get("code");
     const state = params.get("state");
-    const fail = (message: string) => {
-      const back = endTrip({ error: message });
+    const fail = (code: string | undefined, message: string) => {
+      const back = endTrip({ error: { code, message } });
       if (back) {
         window.location.replace(back);
       } else {
-        setError(message);
+        setFailure(new ApiError(message, 0, code));
       }
     };
     if (!code || !state) {
       const reason = params.get("error_description") || params.get("error");
-      fail(reason ? `The provider answered: ${reason}` : "The answer of the provider is incomplete.");
+      fail(reason ? "provider_refused" : "incomplete_answer", reason ?? "");
       return;
     }
     finishProviderLogin(code, state)
@@ -52,7 +55,7 @@ function CallbackContent() {
           enter(answer.user, answer.next);
         }
       })
-      .catch((err) => fail(ssoMessage(err)));
+      .catch((err) => (err instanceof ApiError ? fail(err.code, err.message) : fail("sign_in_failed", "")));
   }, [enter, params]);
 
   if (!config) {
@@ -62,18 +65,18 @@ function CallbackContent() {
   if (factor) {
     return <SecondFactor look={look} token={factor.token} onSignedIn={(user) => enter(user, factor.next)} />;
   }
-  if (error) {
+  if (failure) {
     return (
-      <AuthFrame {...look} title="Sign-in failed">
-        <Notice>{error}</Notice>
+      <AuthFrame {...look} title={t("sso.failed")}>
+        <Notice>{ssoMessage(failure)}</Notice>
         <LinkButton href="/login" variant="primary" wide>
-          Back to sign in
+          {t("sso.back")}
         </LinkButton>
       </AuthFrame>
     );
   }
   return (
-    <AuthFrame {...look} title="One moment">
+    <AuthFrame {...look} title={t("sso.oneMoment")}>
       <Spinner />
     </AuthFrame>
   );

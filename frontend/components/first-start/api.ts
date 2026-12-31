@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from "@/lib/api";
+import { t } from "@/lib/language";
 import type { LoginResponse } from "@/lib/types";
 
 /** Nobody is signed in on these pages, a refusal must not lead to the sign-in page. */
@@ -41,5 +42,5 @@ export async function waitForHub(ready: () => Promise<unknown>, pause = 700, tri
       await new Promise((resolve) => setTimeout(resolve, pause));
     }
   }
-  throw new Error("Portlyn did not start again. Its log says why.");
+  throw new Error(t("start.notBack"));
 }

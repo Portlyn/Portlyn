@@ -9,6 +9,7 @@ import { useSubmit } from "@/components/auth/use-submit";
 import { Button } from "@/components/ui/button";
 import { Form, PasswordField, TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
+import { useT } from "@/lib/language";
 import { acceptWithPassword, type OpenInvitation } from "@/lib/people";
 import type { AuthConfigResponse, User } from "@/lib/types";
 
@@ -26,6 +27,7 @@ export function InvitationForm({
   person: OpenInvitation;
   onSignedIn: (user: User) => void;
 }) {
+  const t = useT();
   const [email, setEmail] = useState(person.email);
   const [name, setName] = useState(person.name);
   const [password, setPassword] = useState("");
@@ -41,14 +43,14 @@ export function InvitationForm({
       setChecked("all");
       return;
     }
-    void run("password", async () => onSignedIn(await acceptWithPassword(account, password)), "Your account could not be created. Try again.");
+    void run("password", async () => onSignedIn(await acceptWithPassword(account, password)), t("invite.failed"));
   };
   const withPasskey = () => {
     if (problem) {
       setChecked("email");
       return;
     }
-    void run("passkey", async () => onSignedIn(await createInvitationPasskey(account)), "The passkey could not be created. Try again.");
+    void run("passkey", async () => onSignedIn(await createInvitationPasskey(account)), t("invite.passkeyFailed"));
   };
 
   const providers = (
@@ -79,7 +81,7 @@ export function InvitationForm({
         <input type="email" name="email" autoComplete="username" value={person.email} readOnly hidden />
       ) : (
         <TextField
-          label="Email"
+          label={t("signIn.email")}
           type="email"
           name="email"
           autoComplete="username"
@@ -89,23 +91,23 @@ export function InvitationForm({
           large
         />
       )}
-      <TextField label="Your name" name="name" autoComplete="name" placeholder="None" maxLength={255} value={name} onChange={setName} large />
+      <TextField label={t("invite.yourName")} name="name" autoComplete="name" placeholder={t("field.none")} maxLength={255} value={name} onChange={setName} large />
       <PasswordField
-        label="Password"
+        label={t("password.title")}
         name="password"
         autoComplete="new-password"
         value={password}
         onChange={setPassword}
-        error={checked === "all" && tooShort && `At least ${MIN_PASSWORD} characters`}
+        error={checked === "all" && tooShort && t("password.length")}
         large
       />
       {error ? <Notice>{error}</Notice> : null}
       <Button type="submit" variant="primary" wide busy={busy === "password"} disabled={busy !== null}>
-        Create account
+        {t("account.create")}
       </Button>
       {config.passkeys_here && passkeysSupported() ? (
         <Button wide busy={busy === "passkey"} disabled={busy !== null} onClick={withPasskey}>
-          Use a passkey instead
+          {t("invite.passkey")}
         </Button>
       ) : null}
     </Form>

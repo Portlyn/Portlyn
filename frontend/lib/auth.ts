@@ -1,5 +1,6 @@
 import { apiFetch, setApiToken } from "@/lib/api";
 import { type ProviderAnswer, type ProviderSignOut, visitProvider } from "@/lib/sign-in-providers";
+import type { Language } from "@/lib/language";
 import type { AuthConfigResponse, LoginResponse, MFASetup, MFAStatus, RouteAuthService, User } from "@/lib/types";
 
 function completeLogin(response: LoginResponse) {
@@ -64,6 +65,10 @@ export async function finishProviderLogin(code: string, state: string) {
 
 export async function getCurrentUser() {
   return apiFetch<User>("/api/v1/me", undefined, { handleUnauthorized: false });
+}
+
+export function saveLanguage(language: Language) {
+  return apiFetch<void>("/api/v1/me/language", { method: "PUT", body: JSON.stringify({ language }) });
 }
 
 export async function completeAccountSetup(email: string, password: string) {

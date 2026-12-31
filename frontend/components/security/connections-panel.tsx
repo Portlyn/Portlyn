@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { ssoMessage } from "@/components/auth/messages";
 import { ProviderIcon } from "@/components/auth/provider-buttons";
 import { IconTile } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
@@ -10,8 +11,8 @@ import { Notice } from "@/components/ui/notice";
 import { Panel, PanelHead } from "@/components/ui/panel";
 import { type Column, DataTable } from "@/components/ui/table";
 import { toast } from "@/components/ui/toast";
-import { apiFetch } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { ApiError, apiFetch } from "@/lib/api";
+import { useSpeech } from "@/lib/language";
 import { type Connection, tripResult, visitProvider } from "@/lib/sign-in-providers";
 import { useAction } from "@/lib/use-action";
 import { useLayer } from "@/lib/use-layer";
@@ -21,25 +22,32 @@ const URL = "/api/v1/me/connections";
 const PAGE = "/security";
 
 export function ConnectionsPanel() {
-  const { data: items, reload } = useResource(() => apiFetch<Connection[]>(URL), "The sign-in providers could not be loaded.");
+  const { t, date } = useSpeech();
+  const { data: items, reload } = useResource(() => apiFetch<Connection[]>(URL), t("connection.loadFailed"));
   const removal = useLayer<Connection>();
   const { busy, run } = useAction();
-  const [error, setError] = useState<string | null>(null);
+  const [connected, setConnected] = useState<string | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
 
   useEffect(() => {
     const result = tripResult(PAGE);
-    if (result?.connected) toast.success(`${result.provider} connected`);
-    if (result?.error) setError(result.error);
+    if (result?.connected) setConnected(result.provider);
+    if (result?.error) setError(new ApiError(result.error.message, 0, result.error.code));
   }, []);
+  useEffect(() => {
+    if (!connected) return;
+    toast.success(t("connection.done", { provider: connected }));
+    setConnected(null);
+  }, [connected, t]);
 
   const connect = (item: Connection) =>
     run(
       () =>
         visitProvider(() => apiFetch(`${URL}/${item.id}`, { method: "POST" }), { back: PAGE, provider: item.name, providerId: item.id }),
-      `${item.name} could not be opened.`
+      t("connection.openFailed", { provider: item.name })
     );
   const disconnect = async () => {
-    if (await run(() => apiFetch(`${URL}/${removal.item?.id}`, { method: "DELETE" }), "The provider could not be disconnected.")) {
+    if (await run(() => apiFetch(`${URL}/${removal.item?.id}`, { method: "DELETE" }), t("connection.failed"))) {
       removal.close();
       await reload();
     }
@@ -48,10 +56,10 @@ export function ConnectionsPanel() {
   const columns: Column<Connection>[] = [
     {
       key: "used",
-      label: "Last used",
+      label: t("passkey.lastUsed"),
       width: "minmax(130px, 1fr)",
       show: "tablet",
-      render: (item) => (item.connected ? formatDateTime(item.last_used_at) : "")
+      render: (item) => (item.connected ? date(item.last_used_at, t("passkey.never")) : "")
     },
     {
       key: "change",
@@ -60,10 +68,10 @@ export function ConnectionsPanel() {
       align: "end",
       render: (item) =>
         item.connected ? (
-          <Button onClick={() => removal.show(item)}>Disconnect</Button>
+          <Button onClick={() => removal.show(item)}>{t("connection.disconnect")}</Button>
         ) : (
           <Button disabled={busy} onClick={() => void connect(item)}>
-            Connect
+            {t("connection.connect")}
           </Button>
         )
     }
@@ -74,14 +82,14 @@ export function ConnectionsPanel() {
   }
   return (
     <Panel>
-      <PanelHead title="Single sign-on" />
-      {error ? <Notice>{error}</Notice> : null}
+      <PanelHead title={t("connection.title")} />
+      {error ? <Notice>{ssoMessage(error)}</Notice> : null}
       <DataTable
         items={items}
         rowKey={(item) => item.id}
         main={(item) => ({
           title: item.name,
-          sub: item.connected ? item.email || "Connected" : "Not connected",
+          sub: item.connected ? item.email || t("connection.connected") : t("connection.none"),
           icon: (
             <IconTile>
               <ProviderIcon kind={item.kind} />
@@ -95,11 +103,11 @@ export function ConnectionsPanel() {
         open={removal.open}
         onClose={removal.close}
         onConfirm={() => void disconnect()}
-        title={`Disconnect ${removal.item?.name}?`}
-        confirmLabel="Disconnect"
+        title={t("connection.confirm", { provider: removal.item?.name ?? "" })}
+        confirmLabel={t("connection.disconnect")}
         busy={busy}
       >
-        <p>You can no longer sign in with it, and groups that it gave you are gone.</p>
+        <p>{t("connection.confirmText")}</p>
       </ConfirmDialog>
     </Panel>
   );

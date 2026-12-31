@@ -12,9 +12,11 @@ import { Button } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { Form, PasswordField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
+import { useT } from "@/lib/language";
 
 /** Opened with the link from "portlyn rescue". */
 export function RescueForm() {
+  const t = useT();
   const config = useAuthConfig();
   const { busy, error, run } = useSubmit();
   const [token, setToken] = useState<string | null>(null);
@@ -29,8 +31,8 @@ export function RescueForm() {
   }
   if (!token) {
     return (
-      <AuthFrame ui={config.ui} title="This link is not complete">
-        <Notice>Copy the whole link that portlyn rescue printed.</Notice>
+      <AuthFrame ui={config.ui} title={t("invite.incomplete")}>
+        <Notice>{t("rescue.copyAll")}</Notice>
       </AuthFrame>
     );
   }
@@ -39,18 +41,18 @@ export function RescueForm() {
     window.location.replace(landingPath(null, user.role));
   };
   return (
-    <AuthFrame ui={config.ui} title="Set a new password">
+    <AuthFrame ui={config.ui} title={t("rescue.title")}>
       <Form
         onSubmit={() => {
           setChecked(true);
-          if (!problem) void run("save", save, "The password could not be saved.");
+          if (!problem) void run("save", save, t("rescue.saveFailed"));
         }}
       >
         <PasswordField
-          label="New password"
+          label={t("password.new")}
           name="new-password"
           autoComplete="new-password"
-          hint="At least 8 characters"
+          hint={t("password.length")}
           value={password}
           onChange={setPassword}
           error={checked && problem}
@@ -58,7 +60,7 @@ export function RescueForm() {
         />
         {error ? <Notice>{error}</Notice> : null}
         <Button type="submit" variant="primary" wide busy={busy !== null}>
-          Save and sign in
+          {t("rescue.save")}
         </Button>
       </Form>
     </AuthFrame>

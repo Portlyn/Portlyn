@@ -187,7 +187,7 @@ func (s *Server) deliverInvitation(r *stdhttp.Request, item *domain.Invitation, 
 		return response
 	}
 	response.Mail = mailSent
-	if err := s.auth.SendInvitation(r.Context(), item.Email, response.Link, item.ExpiresAt); err != nil {
+	if err := s.auth.SendInvitation(r.Context(), s.languageOf(r), item.Email, response.Link, item.ExpiresAt); err != nil {
 		s.logger.Error("invitation could not be sent", "error", err)
 		response.Mail = mailFailed
 	}

@@ -8,6 +8,7 @@ import { Empty, LoadingRows } from "@/components/ui/empty";
 import { SearchInput } from "@/components/ui/field";
 import { LoadError } from "@/components/ui/notice";
 import { apiFetch } from "@/lib/api";
+import { useT } from "@/lib/language";
 import { useAction } from "@/lib/use-action";
 import { useResource } from "@/lib/use-resource";
 import { appURL, arrange, type MyApp, matching } from "./apps";
@@ -20,19 +21,21 @@ function remember(app: MyApp) {
 }
 
 function AppLink({ app, className }: { app: MyApp; className: string }) {
+  const t = useT();
   return (
     <a className={className} href={appURL(app)} target="_blank" rel="noopener noreferrer" onClick={() => remember(app)}>
       <AppIcon hints={[app.name, app.host]} large={className === styles.tile} />
       <span>
         <strong>{app.name}</strong>
-        {app.down ? <small className={styles.down}>Not answering</small> : <small>{app.host}</small>}
+        {app.down ? <small className={styles.down}>{t("home.down")}</small> : <small>{app.host}</small>}
       </span>
     </a>
   );
 }
 
 export function Home() {
-  const { data, error, reload, setData } = useResource(() => apiFetch<{ apps: MyApp[] }>("/api/v1/me/apps"), "Your apps could not be loaded.", 60_000);
+  const t = useT();
+  const { data, error, reload, setData } = useResource(() => apiFetch<{ apps: MyApp[] }>("/api/v1/me/apps"), t("home.loadFailed"), 60_000);
   const [query, setQuery] = useState("");
   const { run } = useAction();
   const apps = data?.apps ?? [];
@@ -43,7 +46,7 @@ export function Home() {
     setData({ apps: apps.map((item) => (item.id === app.id ? { ...item, pinned } : item)) });
     const saved = await run(
       () => apiFetch(`/api/v1/me/apps/${app.id}/pin`, { method: "PUT", body: JSON.stringify({ pinned }) }),
-      "The app could not be pinned."
+      t("home.pinFailed")
     );
     if (!saved) await reload();
   };
@@ -55,8 +58,8 @@ export function Home() {
         type="button"
         className={styles.pin}
         aria-pressed={app.pinned}
-        aria-label={app.pinned ? `Unpin ${app.name}` : `Pin ${app.name}`}
-        title={app.pinned ? "Unpin" : "Pin"}
+        aria-label={t(app.pinned ? "home.unpinApp" : "home.pinApp", { app: app.name })}
+        title={t(app.pinned ? "home.unpin" : "home.pin")}
         onClick={() => void pin(app)}
       >
         {app.pinned ? <IconPinnedFilled /> : <IconPin />}
@@ -66,14 +69,14 @@ export function Home() {
 
   return (
     <div className={styles.home}>
-      <h1 className={styles.hidden}>Your apps</h1>
+      <h1 className={styles.hidden}>{t("home.title")}</h1>
       {error ? <LoadError message={error} onRetry={reload} /> : null}
-      {apps.length >= SEARCH_FROM ? <SearchInput label="Search" value={query} onChange={setQuery} /> : null}
+      {apps.length >= SEARCH_FROM ? <SearchInput value={query} onChange={setQuery} /> : null}
       {data ? (
         top.length > 0 ? (
           <ul className={styles.top}>{top.map((app) => item(app, styles.tile))}</ul>
         ) : (
-          <Empty title={query ? "Nothing found." : "Nothing is shared with you yet."} />
+          <Empty title={query ? t("home.noMatch") : t("home.empty")} />
         )
       ) : error ? null : (
         <LoadingRows />

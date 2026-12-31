@@ -42,11 +42,11 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if err := open(r.Context(), route.ServiceID, token, remoteAddr); err != nil {
 		refuse(w, r, http.StatusForbidden, "invalid_magic_link", "magic link is invalid or expired",
-			visitorPage{Title: "This link no longer works", Text: "Ask the person who sent it for a new one."})
+			visitorPage{Title: say("page.linkExpired"), Text: say("page.askForNewLink")})
 		return true
 	}
 	if r.Method != http.MethodPost {
-		writeVisitorPage(w, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
+		writeVisitorPage(w, r, http.StatusOK, visitorPage{Title: say("page.shared", "service", route.ServiceName), Text: verbatim(host), Submit: say("page.open")})
 		return true
 	}
 	if err := m.auth.SetRouteAccessCookie(w, auth.RouteGrant{ServiceID: route.ServiceID, Method: sharedLinkMethod}); err != nil {

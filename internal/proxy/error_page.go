@@ -4,16 +4,38 @@ import (
 	"html/template"
 	"net/http"
 	"time"
+
+	"portlyn/internal/locale"
 )
 
 // visitorPage is what people see in the browser when the proxy answers itself.
 type visitorPage struct {
-	Title string
-	Text  string
+	Title message
+	Text  message
 	// Retry offers to load the same address again.
 	Retry bool
 	// Submit is the label of a button that posts to the same address.
-	Submit string
+	Submit message
+}
+
+// message is a text in the language of whoever reads it.
+type message func(language string) string
+
+// say names a text in frontend/locales. Values are pairs of a placeholder and its content.
+func say(key string, values ...string) message {
+	return func(language string) string { return locale.Text(language, key, values...) }
+}
+
+// verbatim is the same in every language, like an address.
+func verbatim(text string) message {
+	return func(string) string { return text }
+}
+
+func (m message) in(language string) string {
+	if m == nil {
+		return ""
+	}
+	return m(language)
 }
 
 const visitorPageStyle = `:root{color-scheme:dark}
@@ -26,7 +48,7 @@ button{background:#7a55b3;color:#fff}
 a:focus-visible,button:focus-visible{outline:2px solid #a88bdc;outline-offset:2px}`
 
 var visitorPageTemplate = template.Must(template.New("visitor").Parse(`<!doctype html>
-<html lang="en">
+<html lang="{{.Language}}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
@@ -35,20 +57,31 @@ var visitorPageTemplate = template.Must(template.New("visitor").Parse(`<!doctype
 <main>
 <h1>{{.Title}}</h1>
 {{with .Text}}<p>{{.}}</p>{{end}}
-{{if .Retry}}<a href="">Try again</a>{{end}}
+{{with .Retry}}<a href="">{{.}}</a>{{end}}
 {{with .Submit}}<form method="post"><button>{{.}}</button></form>{{end}}
 </main>
 </html>
 `))
 
-func writeVisitorPage(w http.ResponseWriter, status int, page visitorPage) {
+func writeVisitorPage(w http.ResponseWriter, r *http.Request, status int, page visitorPage) {
+	language := locale.Of(r)
+	retry := ""
+	if page.Retry {
+		retry = locale.Text(language, "action.retry")
+	}
 	header := w.Header()
 	header.Set("Content-Type", "text/html; charset=utf-8")
 	header.Set("Cache-Control", "no-store")
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.WriteHeader(status)
-	_ = visitorPageTemplate.Execute(w, page)
+	_ = visitorPageTemplate.Execute(w, map[string]string{
+		"Language": language,
+		"Title":    page.Title.in(language),
+		"Text":     page.Text.in(language),
+		"Retry":    retry,
+		"Submit":   page.Submit.in(language),
+	})
 }
 
 // refuse answers browsers with a page and everything else with JSON.
@@ -57,31 +90,44 @@ func refuse(w http.ResponseWriter, r *http.Request, status int, code, message st
 		writeProxyError(w, status, code, message)
 		return
 	}
-	writeVisitorPage(w, status, page)
+	writeVisitorPage(w, r, status, page)
 }
 
 func notFromHere(route Route, clientIP string) visitorPage {
-	return visitorPage{Title: route.ServiceName + " is not available from here", Text: "Your address is " + clientIP, Retry: true}
+	return visitorPage{Title: say("page.notFromHere", "service", route.ServiceName), Text: say("page.yourAddress", "ip", clientIP), Retry: true}
 }
 
 func notAnswering(route Route) visitorPage {
-	return visitorPage{Title: route.ServiceName + " is not answering", Text: "Try again in a few minutes.", Retry: true}
+	return visitorPage{Title: say("page.notAnswering", "service", route.ServiceName), Text: say("page.retryLater"), Retry: true}
 }
 
 func notAvailable(route Route) visitorPage {
-	return visitorPage{Title: route.ServiceName + " is not available right now", Text: "Try again in a few minutes.", Retry: true}
+	return visitorPage{Title: say("page.notAvailable", "service", route.ServiceName), Text: say("page.retryLater"), Retry: true}
 }
 
 func closedPage(route Route, now time.Time) visitorPage {
-	page := visitorPage{Title: route.ServiceName + " is closed right now", Retry: true}
+	page := visitorPage{Title: say("page.closed", "service", route.ServiceName), Retry: true}
 	if opening, ok := nextOpening(route.CompiledWindows, now); ok {
 		if local := now.In(opening.Location()); local.YearDay() != opening.YearDay() || local.Year() != opening.Year() {
-			page.Text = opening.Format("Opens Monday at 15:04 MST")
+			page.Text = opensOn(opening)
 		} else {
-			page.Text = opening.Format("Opens at 15:04 MST")
+			page.Text = say("page.opensAt", "time", opening.Format("15:04 MST"))
 		}
 	}
 	return page
+}
+
+func opensOn(opening time.Time) message {
+	return func(language string) string {
+		day := "page.on" + opening.Weekday().String()
+		return locale.Text(language, "page.opensOn", "day", locale.Text(language, day), "time", opening.Format("15:04 MST"))
+	}
+}
+
+// expiredBridge is for people who come back to a sign-in that is over.
+func expiredBridge(r *http.Request) visitorPage {
+	host := normalizeHost(r.Host)
+	return visitorPage{Title: say("page.linkExpired"), Text: say("page.openAgain", "address", host)}
 }
 
 // nextOpening returns the earliest start of a window after now.

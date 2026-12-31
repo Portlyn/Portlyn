@@ -5,6 +5,7 @@ import { useState } from "react";
 import { routeLoginPath } from "@/components/auth/route-target";
 import { Button } from "@/components/ui/button";
 import { logoutRequest } from "@/lib/auth";
+import { useT } from "@/lib/language";
 
 /** Signs out and goes back to the sign-in page of the same service. */
 export function SwitchAccount({
@@ -16,6 +17,7 @@ export function SwitchAccount({
   returnTo: string | null;
   variant?: "primary" | "default";
 }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   return (
     <Button
@@ -30,7 +32,7 @@ export function SwitchAccount({
         });
       }}
     >
-      Switch account
+      {t("service.switchAccount")}
     </Button>
   );
 }

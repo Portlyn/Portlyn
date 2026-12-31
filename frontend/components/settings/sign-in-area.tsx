@@ -7,6 +7,8 @@ import { ColorField, isColor } from "@/components/settings/color-field";
 import { type Scene, SignInPreview } from "@/components/settings/sign-in-preview";
 import { Button } from "@/components/ui/button";
 import { FieldRow, Segments, TextField } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
+import { isLanguage, languages, loadSpeech, type Speech, t as englishText } from "@/lib/language";
 import styles from "./settings.module.css";
 
 type Key = keyof LookForm;
@@ -29,34 +31,36 @@ const colors: Array<[Key, string]> = [
   ["auth_muted_text_color", "Quiet text"]
 ];
 
+const languageOptions = Object.entries(languages).map(([value, label]) => ({ value, label }));
+
 const pages: Array<{ value: Page; label: string }> = [
   { value: "login", label: "Dashboard" },
   { value: "service", label: "Service" },
   { value: "denied", label: "No access" }
 ];
 
-const textsFor = (provider: string): Record<Page, Text[]> => ({
+const textsFor = (provider: string, t: Speech["t"]): Record<Page, Text[]> => ({
   login: [
-    { key: "auth_login_title", label: "Title", standard: "Sign in", scene: "login" },
+    { key: "auth_login_title", label: "Title", standard: t("signIn.title"), scene: "login" },
     { key: "auth_login_subtitle", label: "Text below", standard: "None", scene: "login" },
-    { key: "auth_login_password_label", label: "Main button", standard: "Sign in", scene: "login" },
-    { key: "auth_login_oidc_label", label: "Single sign-on", standard: `Continue with ${provider}`, scene: "login" },
-    { key: "auth_login_otp_request_label", label: "Ask for a code", standard: "Email me a code", scene: "login" },
-    { key: "auth_login_otp_verify_label", label: "Confirm the code", standard: "Sign in", scene: "loginCode" }
+    { key: "auth_login_password_label", label: "Main button", standard: t("signIn.button"), scene: "login" },
+    { key: "auth_login_oidc_label", label: "Single sign-on", standard: t("signIn.sso", { provider }), scene: "login" },
+    { key: "auth_login_otp_request_label", label: "Ask for a code", standard: t("signIn.emailCode"), scene: "login" },
+    { key: "auth_login_otp_verify_label", label: "Confirm the code", standard: t("signIn.button"), scene: "loginCode" }
   ],
   service: [
-    { key: "auth_route_login_title", label: "Title", standard: "Sign in to (service)", scene: "service" },
+    { key: "auth_route_login_title", label: "Title", standard: t("service.signInTo", { service: "(service)" }), scene: "service" },
     { key: "auth_route_login_subtitle", label: "Text below", standard: "Address of the service", scene: "service" },
-    { key: "auth_route_continue_label", label: "Main button", standard: "Sign in", scene: "service" },
-    { key: "auth_route_oidc_label", label: "Single sign-on", standard: `Continue with ${provider}`, scene: "serviceSso" },
-    { key: "auth_route_pin_label", label: "Confirm the PIN", standard: "Open", scene: "pin" },
-    { key: "auth_route_email_send_label", label: "Ask for a code", standard: "Send code", scene: "email" },
-    { key: "auth_route_email_verify_label", label: "Confirm the code", standard: "Open", scene: "emailCode" }
+    { key: "auth_route_continue_label", label: "Main button", standard: t("signIn.button"), scene: "service" },
+    { key: "auth_route_oidc_label", label: "Single sign-on", standard: t("signIn.sso", { provider }), scene: "serviceSso" },
+    { key: "auth_route_pin_label", label: "Confirm the PIN", standard: t("service.open"), scene: "pin" },
+    { key: "auth_route_email_send_label", label: "Ask for a code", standard: t("code.send"), scene: "email" },
+    { key: "auth_route_email_verify_label", label: "Confirm the code", standard: t("service.open"), scene: "emailCode" }
   ],
   denied: [
-    { key: "auth_forbidden_title", label: "Title", standard: "You do not have access to (service)", scene: "denied" },
+    { key: "auth_forbidden_title", label: "Title", standard: t("service.noAccessTo", { service: "(service)" }), scene: "denied" },
     { key: "auth_forbidden_subtitle", label: "Text below", standard: "None", scene: "denied" },
-    { key: "auth_forbidden_retry_label", label: "Second button", standard: "Try again", scene: "denied" }
+    { key: "auth_forbidden_retry_label", label: "Second button", standard: t("action.retry"), scene: "denied" }
   ]
 });
 
@@ -65,18 +69,26 @@ export function SignInArea({ form, update, save, busy }: AuthArea) {
   const [scene, setScene] = useState<Scene>("login");
   const providers = useAuthConfig()?.providers ?? [];
   const provider = providers[0]?.name ?? "SSO";
-  const [title, note, ...buttons] = textsFor(provider)[page];
+  const [speech, setSpeech] = useState<Speech | null>(null);
+  const language = speech?.language;
+  const [title, note, ...buttons] = textsFor(provider, speech?.t ?? englishText)[page];
   const set = (key: Key, value: string) => update({ [key]: value } as Partial<LookForm>);
+
+  const ownKey = (key: Key) => key.slice("auth_".length);
+  const setText = (key: Key, value: string) =>
+    language
+      ? update({ auth_texts: { ...form.auth_texts, [language]: { ...form.auth_texts[language], [ownKey(key)]: value } } })
+      : set(key, value);
 
   const text = ({ key, label, standard, scene: target }: Text) => (
     <TextField
       key={key}
       label={label}
-      placeholder={standard}
+      placeholder={(language && form[key]) || standard}
       maxLength={255}
-      value={form[key]}
+      value={language ? (form.auth_texts[language]?.[ownKey(key)] ?? "") : form[key]}
       onFocus={() => setScene(target)}
-      onChange={(value) => set(key, value)}
+      onChange={(value) => setText(key, value)}
     />
   );
 
@@ -91,7 +103,7 @@ export function SignInArea({ form, update, save, busy }: AuthArea) {
       title="Sign-in page"
       busy={busy}
       onSave={submit}
-      aside={<SignInPreview form={form} scene={scene} sso={providers.length > 0} codes={form.otp_enabled} provider={provider} />}
+      aside={<SignInPreview form={form} speech={speech} scene={scene} sso={providers.length > 0} codes={form.otp_enabled} provider={provider} />}
     >
       <FieldRow>
         <TextField label="Name" value={form.auth_brand_name} onChange={(value) => set("auth_brand_name", value)} />
@@ -119,6 +131,13 @@ export function SignInArea({ form, update, save, busy }: AuthArea) {
         </div>
       </FieldGroup>
       <FieldGroup title="Texts">
+        <Select
+          label="Language"
+          value={language ?? null}
+          clearLabel="All languages"
+          options={languageOptions}
+          onChange={(next) => void (isLanguage(next) ? loadSpeech(next).then(setSpeech) : setSpeech(null))}
+        />
         <div>
           <Segments
             label="Page"

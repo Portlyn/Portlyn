@@ -9,12 +9,14 @@ import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { LinkButton } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { homeFor } from "@/lib/navigation";
+import { useT } from "@/lib/language";
 import { type OpenInvitation, openInvitation } from "@/lib/people";
 
 export default function InvitePage() {
+  const t = useT();
   const config = useAuthConfig();
   const [invitation, setInvitation] = useState<{ token: string; person: OpenInvitation } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     // The token stays behind the #, so it never shows up in a server log.
@@ -23,12 +25,12 @@ export default function InvitePage() {
       setInvitation(null);
       setError(null);
       if (!token) {
-        setError("This link is incomplete.");
+        setError("incomplete");
         return;
       }
       openInvitation(token)
         .then((person) => setInvitation({ token, person }))
-        .catch((err) => setError(authMessage(err, "The server did not answer.")));
+        .catch(setError);
     };
     read();
     window.addEventListener("hashchange", read);
@@ -40,16 +42,16 @@ export default function InvitePage() {
   }
   if (!invitation) {
     return (
-      <AuthFrame ui={config.ui} title="This invitation does not work" note={error}>
+      <AuthFrame ui={config.ui} title={t("invite.broken")} note={error === "incomplete" ? t("invite.incomplete") : authMessage(error, t("service.noAnswer"))}>
         <LinkButton href="/login" wide>
-          Sign in
+          {t("signIn.button")}
         </LinkButton>
       </AuthFrame>
     );
   }
   const { token, person } = invitation;
   return (
-    <AuthFrame ui={config.ui} title={person.name ? `Welcome, ${person.name}` : "Welcome"} note={person.email}>
+    <AuthFrame ui={config.ui} title={person.name ? t("invite.welcomeName", { name: person.name }) : t("invite.welcome")} note={person.email}>
       <InvitationForm key={token} config={config} token={token} person={person} onSignedIn={(user) => window.location.replace(homeFor(user.role))} />
     </AuthFrame>
   );

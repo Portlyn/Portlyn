@@ -51,9 +51,49 @@
 .foot {
   display: flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   color: var(--text-3);
   font-size: 12.5px;
+}
+
+.foot > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.language {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  border-radius: var(--radius-s);
+  color: var(--text-2);
+}
+
+.language svg {
+  width: 15px;
+  height: 15px;
+}
+
+.language select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.language:hover {
+  color: var(--text);
+}
+
+.language:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 
 .foot img {

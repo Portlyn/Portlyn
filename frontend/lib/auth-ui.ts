@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
-import type { AuthUISettings } from "@/lib/types";
+import { type Speech, t } from "@/lib/language";
+import type { AuthTexts, AuthUISettings } from "@/lib/types";
 
 export const defaultAuthUI: AuthUISettings = {
   brand_name: "Portlyn",
@@ -28,6 +29,9 @@ export const defaultAuthUI: AuthUISettings = {
   route_email_verify_label: "Verify code",
   forbidden_retry_label: "Try again"
 };
+
+/** With the own texts for the language of the page, which win over the ones for all languages. */
+export type LocalUI = AuthUISettings & { own?: AuthTexts[string] };
 
 type ColorKey = "background_color" | "background_accent" | "panel_color" | "button_color" | "text_color" | "muted_text_color";
 
@@ -59,14 +63,18 @@ export function hasOwnLogo(ui: AuthUISettings) {
 }
 
 /** The text an admin has set, or `standard` as long as the setting was never changed. */
-export function ownText(ui: AuthUISettings, key: keyof AuthUISettings, standard: string) {
+export function ownText(ui: LocalUI, key: keyof AuthUISettings, standard: string) {
+  const own = ui.own?.[key]?.trim();
+  if (own) {
+    return own;
+  }
   const text = ui[key]?.trim();
   return text && text !== defaultAuthUI[key] ? text : standard;
 }
 
 /** With several providers a text of the admin would be on every button, so it only counts for a single one. */
-export function ssoLabel(ui: AuthUISettings, key: "login_oidc_label" | "route_oidc_label", provider: string, only: boolean) {
-  const standard = `Continue with ${provider}`;
+export function ssoLabel(ui: LocalUI, key: "login_oidc_label" | "route_oidc_label", provider: string, only: boolean, say: Speech["t"] = t) {
+  const standard = say("signIn.sso", { provider });
   return only ? ownText(ui, key, standard) : standard;
 }
 

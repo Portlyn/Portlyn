@@ -1,8 +1,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { SignIn } from "@/components/auth/sign-in";
 import { mergeAuthUI } from "@/lib/auth-ui";
+
+vi.mock("@/components/providers", () => ({ useAuth: () => ({ user: null }) }));
 
 afterEach(cleanup);
 

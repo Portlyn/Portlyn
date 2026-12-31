@@ -6,6 +6,7 @@ import { ssoMessage } from "@/components/auth/messages";
 import { Button } from "@/components/ui/button";
 import { startProviderLogin } from "@/lib/auth";
 import { ssoLabel } from "@/lib/auth-ui";
+import { useT } from "@/lib/language";
 import type { OfferedProvider, ProviderKind } from "@/lib/sign-in-providers";
 import type { AuthUISettings } from "@/lib/types";
 
@@ -39,6 +40,7 @@ export function ProviderButtons({
   busy: string | null;
   run: (name: string, action: () => Promise<unknown>, failure: string) => Promise<unknown>;
 }) {
+  const t = useT();
   return providers.map((provider) => (
     <Button
       key={provider.id}
@@ -52,7 +54,7 @@ export function ProviderButtons({
             startProviderLogin(provider.id, next).catch((err) => {
               throw new Error(ssoMessage(err));
             }),
-          "The provider could not be opened."
+          t("sso.openFailed")
         )
       }
     >
