@@ -180,6 +180,7 @@ func newIntegrationServer(t *testing.T, mutate ...func(*config.Config)) (*Server
 	if err != nil {
 		t.Fatalf("new auth service: %v", err)
 	}
+	authService.SetVisitStore(store.NewVisitStore(db))
 
 	auditStore := store.NewAuditStore(db, []byte("test-audit-hmac-secret"))
 	auditLogger := audit.NewLogger(noopAuditSink{})

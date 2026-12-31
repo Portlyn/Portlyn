@@ -280,6 +280,7 @@ func main() {
 		authService.SetAuthCache(auth.NewRedisAuthCache(redisClient, "portlyn:auth:cache"))
 	}
 	authService.SetAPITokenStore(store.NewAPITokenStore(db))
+	authService.SetVisitStore(store.NewVisitStore(db))
 	if err := authService.SeedInitialAdmin(context.Background(), cfg.AdminEmail, cfg.AdminPassword); err != nil {
 		logger.Error("failed to seed admin user", "error", err)
 		os.Exit(1)
@@ -498,6 +499,7 @@ func main() {
 		server.SetNodeRateLimiter(rate.NewRedisLimiter(redisClient, "portlyn:node:ratelimit"))
 	}
 	authService.StartCacheJanitor(rootCtx)
+	authService.StartVisitCleanup(rootCtx)
 	forwarderReports := store.NewForwarderReportStore(db)
 	proxyManager.SetForwarderReportHook(func(ctx context.Context, report domain.ForwarderReport) {
 		if err := forwarderReports.Save(ctx, report); err != nil && ctx.Err() == nil {

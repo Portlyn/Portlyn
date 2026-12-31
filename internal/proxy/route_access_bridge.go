@@ -28,7 +28,7 @@ func (m *Manager) handleRouteAccessBridge(w http.ResponseWriter, r *http.Request
 		writeProxyError(w, http.StatusUnauthorized, "invalid_token", "route access bridge token already used")
 		return true
 	}
-	if err := m.auth.SetRouteAccessCookie(w, claims.RouteGrant); err != nil {
+	if err := m.auth.StartVisit(r.Context(), w, claims.RouteGrant, m.visitor(r)); err != nil {
 		writeProxyError(w, http.StatusInternalServerError, "cookie_error", "could not establish route access")
 		return true
 	}

@@ -106,7 +106,7 @@ func (s *UserStore) UpdateColumns(ctx context.Context, id uint, values map[strin
 
 func (s *UserStore) Delete(ctx context.Context, id uint) error {
 	return deleteRow(s.db.WithContext(ctx), &domain.User{}, id, "user_id",
-		&domain.Session{}, &domain.LoginToken{}, &domain.UserCredential{}, &domain.GroupMembership{})
+		&domain.Session{}, &domain.LoginToken{}, &domain.UserCredential{}, &domain.GroupMembership{}, &domain.Visit{})
 }
 
 func (s *UserStore) CountActiveAdmins(ctx context.Context, excludeUserID *uint) (int64, error) {

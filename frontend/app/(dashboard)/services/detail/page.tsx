@@ -13,7 +13,7 @@ import { RulesForm } from "@/components/services/rules-form";
 import { RulesPanel } from "@/components/services/rules-panel";
 import { serviceState } from "@/components/services/service-state";
 import { ServiceTitle } from "@/components/services/service-title";
-import { ShareDialog } from "@/components/services/share-dialog";
+import { SharingPanels } from "@/components/services/sharing-panels";
 import { TargetPanel } from "@/components/services/target-panel";
 import { UptimePanel } from "@/components/services/uptime-panel";
 import { Crumbs } from "@/components/shell/crumbs";
@@ -135,6 +135,7 @@ function ServiceDetail({ id }: { id: number }) {
           onDelete={() => layer.show("delete")}
         />
         <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={() => layer.show("access")} />
+        <SharingPanels service={item} open={shows("share")} onClose={layer.close} />
         <RulesPanel rules={item.access_rules ?? []} onEdit={() => layer.show("rules")} />
         <UptimePanel serviceID={item.id} />
         <RecentRequests serviceID={item.id} />
@@ -148,7 +149,6 @@ function ServiceDetail({ id }: { id: number }) {
       >
         {form}
       </Drawer>
-      <ShareDialog service={item} open={shows("share")} onClose={layer.close} />
       <ConfirmDialog open={shows("delete")} onClose={layer.close} onConfirm={() => void remove()} title={`Delete ${item.name}?`} busy={busy}>
         <p>{serviceHostname(item)} stops working right away.</p>
       </ConfirmDialog>
