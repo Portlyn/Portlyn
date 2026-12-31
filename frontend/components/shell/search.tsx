@@ -58,6 +58,9 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
   const router = useRouter();
   const [query, setQuery] = useState("");
   const known = useKnown(open);
+  useEffect(() => {
+    if (open) setQuery("");
+  }, [open]);
   const groups = useMemo(() => find([...knownEntries(known), pageEntries()], query), [known, query]);
 
   const go = (entry: Entry) => {
@@ -66,11 +69,7 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
   };
 
   return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={(next) => (next ? undefined : onClose())}
-      onOpenChangeComplete={(next) => (next ? undefined : setQuery(""))}
-    >
+    <Dialog.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <Dialog.Portal>
         <Dialog.Backdrop className={dialog.backdrop} />
         <Dialog.Popup className={styles.popup} aria-label="Search">
