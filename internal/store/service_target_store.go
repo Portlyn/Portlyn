@@ -85,7 +85,7 @@ func saveTargets(tx *gorm.DB, item *domain.Service) error {
 func (s *ServiceStore) ClaimWake(ctx context.Context, targetID uint, now time.Time, pause time.Duration) (bool, error) {
 	result := s.db.WithContext(ctx).Model(&domain.ServiceTarget{}).
 		Where("id = ? AND (woken_at IS NULL OR woken_at <= ?)", targetID, now.Add(-pause)).
-		UpdateColumn("woken_at", now)
+		UpdateColumns(map[string]any{"woken_at": now, "wake_missed": false})
 	return result.RowsAffected > 0, result.Error
 }
 
@@ -106,6 +106,11 @@ func (s *MonitorStore) TargetStates(ctx context.Context) ([]domain.MonitorState,
 	var states []domain.MonitorState
 	err := s.db.WithContext(ctx).Where("kind = ?", domain.MonitorKindTarget).Find(&states).Error
 	return states, err
+}
+
+// MissedWake is for packets that did not get to the network of the machine.
+func (s *ServiceStore) MissedWake(ctx context.Context, targetID uint) error {
+	return s.db.WithContext(ctx).Model(&domain.ServiceTarget{}).Where("id = ?", targetID).UpdateColumn("wake_missed", true).Error
 }
 
 // ForgetWake lets the next one try right away, because no packet went out.

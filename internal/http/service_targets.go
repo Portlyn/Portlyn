@@ -118,7 +118,8 @@ func (s *Server) targetsFromRequest(ctx context.Context, current []domain.Servic
 			known = slices.IndexFunc(left, func(other domain.ServiceTarget) bool { return sameAddress(other, target) })
 		}
 		if known >= 0 {
-			target.ID, target.TunnelPort, target.WokenAt = left[known].ID, left[known].TunnelPort, left[known].WokenAt
+			target.ID, target.TunnelPort = left[known].ID, left[known].TunnelPort
+			target.WokenAt, target.WakeMissed = left[known].WokenAt, left[known].WakeMissed
 			left = slices.Delete(left, known, known+1)
 		}
 		out = append(out, target)
@@ -161,7 +162,10 @@ func targetsResponse(item domain.Service, health serviceHealthInfo) []serviceTar
 	targets := item.AllTargets()
 	out := make([]serviceTargetResponse, 0, len(targets))
 	for _, target := range targets {
-		entry := serviceTargetResponse{ID: target.ID, URL: target.URL, NodeID: target.NodeID, MAC: target.MAC, WokenAt: target.WokenAt, Status: "pending"}
+		entry := serviceTargetResponse{ID: target.ID, URL: target.URL, NodeID: target.NodeID, MAC: target.MAC, Status: "pending"}
+		if !target.WakeMissed {
+			entry.WokenAt = target.WokenAt
+		}
 		state, known := health.Targets[target.ID]
 		if len(item.Targets) == 0 {
 			state, known = health, true

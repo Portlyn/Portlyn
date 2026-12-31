@@ -32,6 +32,8 @@ type ServiceTarget struct {
 	// its port, so that the node does not have to learn a new one first.
 	TunnelPort int        `gorm:"not null" json:"tunnel_port"`
 	WokenAt    *time.Time `json:"woken_at"`
+	// WakeMissed says that the last packet went out, but not into its network.
+	WakeMissed bool `gorm:"not null" json:"wake_missed"`
 }
 
 // Port is what the node of the target listens on for it. Unlike the position it

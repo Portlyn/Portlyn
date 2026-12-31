@@ -56,11 +56,9 @@ func (s *Server) wakeTarget(ctx context.Context, target domain.ServiceTarget) (w
 		return wake.Answer{MAC: order.MAC, SameNetwork: true}, nil
 	}
 	if err != nil {
-		err = errors.Join(failure, err, s.services.ForgetWake(ctx, target.ID))
-	} else if failure != nil {
-		err = failure
+		return answer, errors.Join(failure, err, s.services.ForgetWake(ctx, target.ID))
 	}
-	return answer, err
+	return answer, errors.Join(failure, s.services.MissedWake(ctx, target.ID))
 }
 
 func (s *Server) wakeFromEverywhere(ctx context.Context, except *uint, order wake.Order) (wake.Answer, error) {

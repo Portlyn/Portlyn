@@ -264,23 +264,40 @@ func TestWakingThroughTheAPI(t *testing.T) {
 	item := f.service([]domain.ServiceTarget{{URL: "http://192.0.2.1", MAC: "00:11:22:33:44:55"}, {URL: "http://192.0.2.2"}}, nil)
 	var orders []wake.Order
 	f.wakeSender = func(_ context.Context, order wake.Order) (wake.Answer, error) {
-		if len(orders) == 0 {
-			orders = append(orders, order)
+		orders = append(orders, order)
+		if len(orders) == 1 {
 			return wake.Answer{}, wake.ErrNoNetwork
 		}
-		orders = append(orders, order)
-		return wake.Answer{MAC: order.MAC, SameNetwork: true}, nil
+		return wake.Answer{MAC: order.MAC, SameNetwork: len(orders) > 2}, nil
 	}
 	path := func(id uint) string { return fmt.Sprintf("/api/v1/services/%d/targets/%d/wake", item.ID, id) }
+	woken := func() *time.Time {
+		state, err := f.services.GetByID(t.Context(), item.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return targetsResponse(*state, serviceHealthInfo{})[0].WokenAt
+	}
 	f.call(http.MethodPost, path(item.Targets[0].ID), "", 502)
 	f.call(http.MethodPost, path(item.Targets[0].ID), "", 200)
+	if woken() != nil {
+		t.Fatal("a packet in another network wakes nobody")
+	}
+	f.call(http.MethodPost, path(item.Targets[0].ID), "", 429)
+	if err := f.db.Exec("UPDATE service_targets SET woken_at = ?", time.Now().UTC().Add(-time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	f.call(http.MethodPost, path(item.Targets[0].ID), "", 200)
+	if woken() == nil {
+		t.Fatal("the machine is waking up")
+	}
 	f.call(http.MethodPost, path(item.Targets[0].ID), "", 429)
 	f.call(http.MethodPost, path(item.Targets[1].ID), "", 409)
 	f.call(http.MethodPost, path(999), "", 404)
-	if len(orders) != 2 || orders[1] != (wake.Order{MAC: "00:11:22:33:44:55", Host: "192.0.2.1"}) {
+	if len(orders) != 3 || orders[1] != (wake.Order{MAC: "00:11:22:33:44:55", Host: "192.0.2.1"}) {
 		t.Fatalf("%+v", orders)
 	}
-	if err := f.wakeForVisitor(t.Context(), item, item.Targets[0]); err != nil || len(orders) != 2 {
+	if err := f.wakeForVisitor(t.Context(), item, item.Targets[0]); err != nil || len(orders) != 3 {
 		t.Fatalf("%v, %d packets", err, len(orders))
 	}
 	f.call(http.MethodGet, "/api/v1/mac-address?host=169.254.169.254", "", 400)
