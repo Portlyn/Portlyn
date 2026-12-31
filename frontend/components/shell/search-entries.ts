@@ -19,6 +19,8 @@ export interface EntryGroup {
 }
 
 const otherWords: Record<string, string> = {
+  "/overview": "lockdown emergency panic close everything",
+  "/networks": "home office address ip dynamic dns allowlist",
   "/system": "backup restore version update database health",
   "/audit-webhooks": "notifications webhook discord slack ntfy outage",
   "/audit-logs": "history changes activity",

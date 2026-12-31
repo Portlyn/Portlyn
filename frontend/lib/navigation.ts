@@ -50,6 +50,7 @@ export const sections: Section[] = [
     pages: [
       { label: "Users", href: "/users" },
       { label: "Groups", href: "/groups" },
+      { label: "Networks", href: "/networks" },
       { label: "Tester", href: "/access-tester" }
     ],
     roles: ["admin"]
