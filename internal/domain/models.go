@@ -653,6 +653,10 @@ type AppSettings struct {
 	CrowdSecPollIntervalSecs  int             `gorm:"not null;default:60" json:"crowdsec_poll_interval_secs"`
 	UpdateCheckDisabled       bool            `gorm:"not null;default:false" json:"update_check_disabled"`
 	AlertEmails               JSONStringSlice `gorm:"type:text;not null;default:'[]'" json:"alert_emails"`
+	RequestLogDisabled        bool            `gorm:"not null;default:false" json:"request_log_disabled"`
+	RequestLogDays            int             `gorm:"not null;default:7" json:"request_log_days"`
+	RequestLogAddresses       string          `gorm:"size:16;not null;default:'full'" json:"request_log_addresses"`
+	TrafficLimitGB            int             `gorm:"not null;default:0" json:"traffic_limit_gb"`
 	CreatedAt                 time.Time       `json:"created_at"`
 	UpdatedAt                 time.Time       `json:"updated_at"`
 }

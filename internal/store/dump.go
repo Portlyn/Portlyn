@@ -49,6 +49,8 @@ func models() []any {
 		&domain.ServiceExposureReport{},
 		&domain.MonitorState{},
 		&domain.UptimeHour{},
+		&domain.TrafficHour{},
+		&domain.TrafficVisitors{},
 	}
 }
 
