@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,17 @@ import (
 type hubClient struct {
 	http *http.Client
 	api  string
+}
+
+// hubTransport stays with HTTP/1.1. A request that times out closes its
+// connection there, HTTP/2 would keep a dead one for up to 15 minutes after the
+// hub or this machine got another address.
+func hubTransport(config *tls.Config) *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = config
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
+	return transport
 }
 
 type statusError struct {
