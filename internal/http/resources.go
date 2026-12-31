@@ -298,6 +298,10 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		s.internalError(w, err)
 		return
 	}
+	if err := s.linkContainer(r.Context(), item, req.Container); err != nil {
+		s.internalError(w, err)
+		return
+	}
 
 	deployed, err := s.proxy.ApplyServiceChange(r.Context(), item.ID)
 	if err != nil {
@@ -360,7 +364,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	before := placeRulesOf(*item)
 
 	var req updateServiceRequest
-	if !s.decodeAndValidate(w, r, &req) {
+	if !s.decodeAndValidate(w, r, &req) || s.refuseLabelled(w, r, item, req) {
 		return
 	}
 	if req.Name != nil {
@@ -523,6 +527,9 @@ func (s *Server) handleDeleteService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 	id := item.ID
+	if s.refuseLabelledDelete(w, r, id) {
+		return
+	}
 	host := domain.ServiceHost(*item)
 	if err := s.services.Delete(r.Context(), id); err != nil {
 		s.handleStoreError(w, err)

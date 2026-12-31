@@ -193,6 +193,7 @@ type createServiceRequest struct {
 	NodeID             *uint                     `json:"node_id"`
 	Node               string                    `json:"node" validate:"omitempty,max=255"`
 	ClearNodeID        *bool                     `json:"clear_node_id"`
+	Container          *serviceContainerRequest  `json:"container"`
 }
 
 type updateServiceRequest struct {

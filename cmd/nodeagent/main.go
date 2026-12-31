@@ -218,6 +218,13 @@ func main() {
 		ports.reconcile(result.PortForwards)
 	}
 	refreshTargets()
+	targetsChanged := make(chan struct{}, 1)
+	go watchContainers(ctx, client, api, state, func() {
+		select {
+		case targetsChanged <- struct{}{}:
+		default:
+		}
+	})
 
 	heartbeatEndpoint := fmt.Sprintf("%s/api/v1/nodes/%d/heartbeat", api, state.NodeID)
 	heartbeatTicker := time.NewTicker(*interval)
@@ -235,6 +242,8 @@ func main() {
 		case <-heartbeatTicker.C:
 			sendHeartbeat(client, heartbeatEndpoint, state.HeartbeatToken, *versionFlag, wgClient)
 		case <-targetTicker.C:
+			refreshTargets()
+		case <-targetsChanged:
 			refreshTargets()
 		}
 	}

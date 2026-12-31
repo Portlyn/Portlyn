@@ -83,6 +83,7 @@ type Server struct {
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
 	monitoring       *store.MonitorStore
+	containers       *containerBook
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -159,6 +160,7 @@ func NewServer(
 		users:            userStore,
 		apiTokens:        store.NewAPITokenStore(db),
 		portForwards:     store.NewPortForwardStore(db),
+		containers:       newContainerBook(store.NewContainerStore(db)),
 		countryUploads:   store.NewCountryDatabaseStore(db),
 		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
@@ -258,6 +260,7 @@ func (s *Server) Router() stdhttp.Handler {
 		r.Post("/nodes/{id}/heartbeat", s.handleHeartbeatNode)
 		r.Post("/nodes/{id}/wg-bootstrap", s.handleNodeSelfBootstrap)
 		r.Get("/nodes/{id}/tunnel-targets", s.handleNodeTunnelTargets)
+		r.Post("/nodes/{id}/containers", s.handleReportContainers)
 		r.Get("/route-auth/service/{id}", s.handleGetRouteAuthService)
 		r.Post("/route-auth/pin", s.handleRoutePIN)
 		r.Post("/route-auth/request-email-code", s.handleRouteRequestEmailCode)
@@ -380,6 +383,9 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Put("/services", s.handleUpsertService)
 				r.Patch("/services/{id}", s.handleUpdateService)
 				r.Delete("/services/{id}", s.handleDeleteService)
+				r.Get("/containers", s.handleListContainers)
+				r.Put("/containers/hidden", s.handleHideContainer)
+				r.Put("/containers/labels", s.handleAllowContainerLabels)
 				r.Get("/node-enrollment-tokens", s.handleListNodeEnrollmentTokens)
 				r.Post("/node-enrollment-tokens", s.handleCreateNodeEnrollmentToken)
 				r.Delete("/node-enrollment-tokens/{id}", s.handleDeleteNodeEnrollmentToken)

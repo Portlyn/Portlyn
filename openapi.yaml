@@ -102,6 +102,66 @@ components:
         allowed_countries: { type: array, items: { type: string }, description: ISO 3166 codes. A new code answers 409 while the country database is not loaded. }
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+        container:
+          type: object
+          description: The container behind target_url. The target follows when its address changes.
+          required: [name, port]
+          properties:
+            name: { type: string, maxLength: 255 }
+            port: { type: integer, minimum: 1, maximum: 65535, description: Port inside the container }
+    Container:
+      type: object
+      properties:
+        name: { type: string, maxLength: 255 }
+        image: { type: string, maxLength: 512 }
+        labels: { type: object, additionalProperties: { type: string }, description: The portlyn labels without their prefix }
+        ports:
+          type: array
+          items:
+            type: object
+            properties:
+              protocol: { type: string, enum: [tcp, udp] }
+              host: { type: string, description: Address as the server of the container reaches it }
+              port: { type: integer }
+              container_port: { type: integer }
+    ContainerList:
+      type: object
+      properties:
+        servers:
+          type: array
+          description: Servers that reported in the last three minutes. A node_id of null is the hub itself.
+          items:
+            type: object
+            properties:
+              node_id: { type: integer, nullable: true }
+              labels_allowed: { type: boolean }
+              error: { type: string }
+              reported_at: { type: string, format: date-time }
+        containers:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/Container"
+              - type: object
+                properties:
+                  node_id: { type: integer, nullable: true }
+                  hidden: { type: boolean }
+                  wants_service: { type: boolean, description: Has the label portlyn.enable }
+                  service_id: { type: integer, nullable: true, description: The service that leads to it }
+                  problem: { type: string, description: What is wrong with its labels }
+        services:
+          type: array
+          description: Services that belong to a container, also while it is gone
+          items:
+            type: object
+            properties:
+              service_id: { type: integer }
+              node_id: { type: integer, nullable: true }
+              container: { type: string }
+              by_label: { type: boolean, description: Address and target of the service are read-only }
+              fixed: { type: array, items: { type: string, enum: [name, access] }, description: What else the labels decide }
+              paused: { type: boolean }
+              problem: { type: string }
     Service:
       type: object
       description: Service response. Includes the nested access_policy (mirroring the request) plus flat fields for backward compatibility and read-only derived fields.
@@ -951,10 +1011,54 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/Service" } } }
       responses:
         "200": { description: Updated }
+        "409": { description: The labels of a container decide this }
     delete:
       summary: Delete service
       responses:
         "204": { description: Deleted }
+        "409": { description: A running container asks for the service by label }
+
+  /containers:
+    get:
+      summary: List the containers found on the hub and its nodes
+      description: Kept in memory. With several hubs, each one knows the nodes that report to it.
+      responses:
+        "200": { description: Containers, content: { application/json: { schema: { $ref: "#/components/schemas/ContainerList" } } } }
+
+  /containers/hidden:
+    put:
+      summary: Hide a container or show it again
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                node_id: { type: integer, nullable: true, description: Null for the hub itself }
+                name: { type: string, maxLength: 255 }
+                hidden: { type: boolean }
+      responses:
+        "200": { description: Containers, content: { application/json: { schema: { $ref: "#/components/schemas/ContainerList" } } } }
+        "404": { description: Node not found }
+
+  /containers/labels:
+    put:
+      summary: Allow containers of a server to publish themselves by label
+      description: Without the permission, services made by labels are paused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                node_id: { type: integer, nullable: true, description: Null for the hub itself }
+                allowed: { type: boolean }
+      responses:
+        "200": { description: Containers, content: { application/json: { schema: { $ref: "#/components/schemas/ContainerList" } } } }
+        "404": { description: Node not found }
 
   /services/{id}/magic-link:
     parameters:
@@ -1952,6 +2056,36 @@ paths:
                 tunnel_status: { type: string, enum: [inactive, provisioned, connected, stale] }
       responses:
         "200": { description: Accepted }
+        "401": { description: Heartbeat token or certificate rejected }
+
+  /nodes/{id}/containers:
+    post:
+      summary: Containers running on the machine of a node
+      description: Called by the agent with the same credentials as the heartbeat.
+      security: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                containers: { type: array, maxItems: 300, items: { $ref: "#/components/schemas/Container" } }
+                error: { type: string, maxLength: 255, description: Why the containers could not be read }
+      responses:
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  targets_changed: { type: boolean, description: The agent should fetch its tunnel targets again }
         "401": { description: Heartbeat token or certificate rejected }
 
   /nodes/{id}/tunnel-targets:

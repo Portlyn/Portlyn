@@ -117,6 +117,13 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 
 	var existingConfig domain.JSONObject
 	if existing != nil {
+		if link, err := s.labelLink(r.Context(), existing.ID); err != nil {
+			s.internalError(w, err)
+			return
+		} else if link != nil {
+			writeError(w, stdhttp.StatusConflict, "set_by_label", fmt.Sprintf("the labels of the container %s decide this", link.Name))
+			return
+		}
 		existingConfig = existing.AccessMethodConfig
 	}
 	item := buildServiceFromCreateRequest(req, subdomain, existingConfig)
@@ -171,6 +178,10 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 	}
 	if err := s.services.ReplaceServiceGroups(r.Context(), item.ID, req.ServiceGroupIDs); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	if err := s.linkContainer(r.Context(), item, req.Container); err != nil {
 		s.internalError(w, err)
 		return
 	}
