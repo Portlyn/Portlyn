@@ -49,6 +49,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 
 - Per service routes by domain and path
 - Raw TCP and UDP port forwards for game servers, SSH and the like, directly or through a node
+- Game servers: ports of 36 games, friends join by a link, many Minecraft servers on one port, players online
 - Access modes: `public`, `authenticated`, `restricted`
 - Access methods per route: session, OIDC SSO, PIN, email code, magic link
 - User groups and service groups for reusable policy
