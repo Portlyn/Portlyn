@@ -128,7 +128,11 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	client := &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: transport}
 	if item.NodeID != nil && item.Node != nil && s.tunnel != nil {
 		nodeTarget, viaNode := domain.ResolveNodeTarget(item, item.TargetURL)
-		if srv := s.tunnel.Server(); viaNode && srv != nil && srv.Started() {
+		srv := s.tunnel.Server()
+		if srv != nil && srv.Started() && domain.WaitsForNode(item) {
+			return serviceHealthInfo{Status: "unhealthy", Error: "the node has not connected yet", Reason: "target_probe_failed", CheckedAt: checkedAt}
+		}
+		if viaNode && srv != nil && srv.Started() {
 			probeURL, probeHost = nodeTarget.URL, nodeTarget.Host
 			tunnelTransport := &stdhttp.Transport{DialContext: srv.DialContext, DisableKeepAlives: true}
 			defer tunnelTransport.CloseIdleConnections()
