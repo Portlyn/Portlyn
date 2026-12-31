@@ -46,10 +46,11 @@ describe("deviceState", () => {
   const now = Date.parse("2026-12-30T12:00:00Z");
 
   it("puts an outdated config first", () => {
-    expect(deviceState(true, "2026-12-30T11:59:00Z", now)).toEqual({ tone: "warn", label: "Needs a new config" });
-    expect(deviceState(false, "2026-12-30T11:59:00Z", now)).toEqual({ tone: "ok", label: "Connected" });
-    expect(deviceState(false, "2026-12-30T09:00:00Z", now)).toEqual({ tone: "off", label: "Connected 3 hours ago" });
-    expect(deviceState(false, null, now).label).toBe("Not connected");
+    expect(deviceState({ outdated: true, enabled: true }, "2026-12-30T11:59:00Z", now)).toEqual({ tone: "warn", label: "Needs a new config" });
+    expect(deviceState({ outdated: false, enabled: true }, "2026-12-30T11:59:00Z", now)).toEqual({ tone: "ok", label: "Connected" });
+    expect(deviceState({ outdated: false, enabled: true }, "2026-12-30T09:00:00Z", now)).toEqual({ tone: "off", label: "Connected 3 hours ago" });
+    expect(deviceState({ outdated: false, enabled: true }, null, now).label).toBe("Not connected");
+    expect(deviceState({ outdated: true, enabled: false }, "2026-12-30T11:59:00Z", now).label).toBe("Blocked");
   });
 });
 

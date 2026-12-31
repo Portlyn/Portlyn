@@ -38,7 +38,8 @@ type DeviceChange struct {
 	Access      *DeviceAccess
 	Ports       *string
 	// UserID gives the device to a person, 0 takes it away again.
-	UserID *uint
+	UserID  *uint
+	Enabled *bool
 }
 
 func (m *Manager) ProvisionClient(ctx context.Context, name, description string, access DeviceAccess) (*ClientBundle, *domain.Client, error) {
@@ -104,7 +105,8 @@ func (m *Manager) provision(ctx context.Context, device NewDevice, limited bool)
 }
 
 // UpdateClient changes a device. Its config stays valid, a new one is only
-// needed to reach networks that the old one does not contain.
+// needed to reach networks that the old one does not contain, and when the
+// device is taken from somebody, who still has the old one.
 func (m *Manager) UpdateClient(ctx context.Context, clientID uint, change DeviceChange) (*domain.Client, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -127,10 +129,17 @@ func (m *Manager) UpdateClient(ctx context.Context, clientID uint, change Device
 		client.Ports = formatPorts(ports)
 	}
 	if change.UserID != nil {
+		before := client.UserID
 		client.UserID = nil
 		if *change.UserID != 0 {
 			client.UserID = change.UserID
 		}
+		if before != nil && (client.UserID == nil || *before != *client.UserID) {
+			client.WGPublicKey = ""
+		}
+	}
+	if change.Enabled != nil {
+		client.Enabled = *change.Enabled
 	}
 	if change.Access != nil {
 		nodes, err := m.nodes.List(ctx)
@@ -204,7 +213,7 @@ func (m *Manager) MarkOutdated(ctx context.Context, clients []domain.Client) err
 }
 
 func outdated(client domain.Client, settings *domain.AppSettings, nodes []domain.Node) bool {
-	if client.IssuedConfig != "" && client.IssuedConfig != domain.IssuedConfig(settings, client.WGTunnelIP) {
+	if client.WGPublicKey == "" || client.IssuedConfig != "" && client.IssuedConfig != domain.IssuedConfig(settings, client.WGTunnelIP) {
 		return true
 	}
 	known := parsePrefixes(splitCSV(client.WGAllowedIPs))

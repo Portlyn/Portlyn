@@ -258,7 +258,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 			FailedCertificates:   failed,
 			OfflineNodes:         offlineNodeItems,
 			RiskyServices:        riskyServices,
-			Config:               slices.Concat(summarizeConfigWarnings(settings), countryWarnings, waitingAccounts(users)),
+			Config:               slices.Concat(summarizeConfigWarnings(settings), countryWarnings, waitingAccounts(users), s.hiddenVisitorWarnings()),
 		},
 		Health: SystemHealthBreakdown{
 			Livez:    StatusCondition{Name: "process", Scope: "livez", Level: HealthLevelOK, Summary: "process is serving requests", Required: true, CheckedAt: now},

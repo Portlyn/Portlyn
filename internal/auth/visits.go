@@ -100,22 +100,34 @@ func (s *Service) SeeAccount(ctx context.Context, sessionCookie, host string, se
 	if err != nil || claims.UserID != user.ID || claims.SessionID == 0 || s.visits == nil {
 		return "", nil
 	}
-	now := time.Now().UTC()
-	visit := &domain.Visit{
-		ID:          fmt.Sprintf("account-%d-%d", claims.SessionID, serviceID),
-		ServiceID:   serviceID,
-		Method:      domain.VisitMethodAccount,
-		SessionID:   &claims.SessionID,
-		UserID:      &user.ID,
-		Email:       user.Email,
-		RemoteAddr:  visitor.RemoteAddr,
-		UserAgent:   shortAgent(visitor.UserAgent),
-		Country:     visitor.Country,
-		FirstSeenAt: now,
-		LastSeenAt:  now,
-		ExpiresAt:   now.Add(s.refreshTokenTTL),
+	return s.see(ctx, domain.Visit{Method: domain.VisitMethodAccount, SessionID: &claims.SessionID}, claims.SessionID, serviceID, user, visitor)
+}
+
+// VisitSource is what lets somebody in without a sign-in.
+type VisitSource struct {
+	Method string
+	ID     uint
+	Name   string
+}
+
+// SeeSource is SeeAccount for somebody who comes with a device, a key or a
+// certificate. The user is nil when it belongs to nobody.
+func (s *Service) SeeSource(ctx context.Context, source VisitSource, serviceID uint, user *domain.User, visitor Visitor) (string, error) {
+	if s.visits == nil {
+		return "", nil
 	}
-	return visit.ID, s.visits.StartOrSee(ctx, visit)
+	return s.see(ctx, domain.Visit{Method: source.Method, SourceID: &source.ID, SourceName: source.Name}, source.ID, serviceID, user, visitor)
+}
+
+func (s *Service) see(ctx context.Context, visit domain.Visit, id, serviceID uint, user *domain.User, visitor Visitor) (string, error) {
+	now := time.Now().UTC()
+	visit.ID, visit.ServiceID = fmt.Sprintf("%s-%d-%d", visit.Method, id, serviceID), serviceID
+	if user != nil {
+		visit.UserID, visit.Email = &user.ID, user.Email
+	}
+	visit.RemoteAddr, visit.UserAgent, visit.Country = visitor.RemoteAddr, shortAgent(visitor.UserAgent), visitor.Country
+	visit.FirstSeenAt, visit.LastSeenAt, visit.ExpiresAt = now, now, now.Add(s.refreshTokenTTL)
+	return visit.ID, s.visits.StartOrSee(ctx, &visit)
 }
 
 func (s *Service) Visits(ctx context.Context, serviceID uint) ([]domain.Visit, error) {
@@ -127,6 +139,9 @@ func (s *Service) RemainingVisits(ctx context.Context, ids []string) ([]string, 
 	return s.visits.Remaining(ctx, ids, time.Now().UTC())
 }
 
+// ErrVisitHasSource is about a visit that would start again right away.
+var ErrVisitHasSource = errors.New("block the device, or revoke the key or the certificate, to end this visit")
+
 // EndVisit signs an account out in that browser, it would be let in again right
 // away otherwise.
 func (s *Service) EndVisit(ctx context.Context, serviceID uint, id string) (*domain.Visit, error) {
@@ -134,6 +149,9 @@ func (s *Service) EndVisit(ctx context.Context, serviceID uint, id string) (*dom
 	visit, err := s.visits.Get(ctx, serviceID, id, now)
 	if err != nil {
 		return nil, err
+	}
+	if visit.SourceID != nil {
+		return nil, ErrVisitHasSource
 	}
 	if visit.SessionID != nil && visit.UserID != nil {
 		if err := s.RevokeSession(ctx, *visit.UserID, *visit.SessionID); err != nil && !errors.Is(err, store.ErrNotFound) {

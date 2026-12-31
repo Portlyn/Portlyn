@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -459,6 +460,8 @@ func main() {
 			TunnelDialer:                tunnelServer,
 			Limits:                      visitorLimits,
 			Lockdown:                    lock,
+			Changes:                     store.NewChangeStore(db),
+			ContainerGateway:            portforward.ContainerGateway(),
 			ServiceDeploymentStore:      serviceStore,
 			BlockPrivateUpstreams:       !cfg.AllowPrivateUpstreams,
 			ClientCertHeaderSecret:      cfg.SessionBridgeSecret,
@@ -573,6 +576,11 @@ func main() {
 	lock.OnChange(func(ctx context.Context) {
 		if err := portForwards.Sync(ctx); err != nil {
 			logger.Warn("port forwards: sync failed", "error", err)
+		}
+	})
+	proxyManager.OnChange(func(ctx context.Context) {
+		if err := errors.Join(networkBook.Refresh(ctx), portForwards.Sync(ctx), tunnelManager.ApplyPeers(ctx)); err != nil && ctx.Err() == nil {
+			logger.Warn("following a change failed", "error", err)
 		}
 	})
 	lock.Start(rootCtx)

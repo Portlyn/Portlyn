@@ -59,6 +59,12 @@ describe("problemsOf", () => {
     ]);
   });
 
+  it("says what to do when all visitors have the same address", () => {
+    const [problem] = problemsOf(overview({ config: [{ code: "visitors_hidden_by_container", message: "", address: "172.17.0.1" }] }), now);
+    expect(problem).toMatchObject({ tone: "warn", title: "All visitors seem to come from 172.17.0.1", area: "Server" });
+    expect(problem.text).toContain("host networking");
+  });
+
   it("does not complain about services that are public on purpose", () => {
     const service = { domain_name: "", path: "/", access_mode: "public", access_method: "session", risk_score: "high", use_group_policy: false } as const;
     const problems = problemsOf(

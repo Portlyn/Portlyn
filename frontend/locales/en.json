@@ -83,6 +83,7 @@
   "device.addFailed": "The device could not be added.",
   "device.addedOn": "Added {date}",
   "device.config": "WireGuard config for {name}",
+  "device.blocked": "Blocked",
   "device.configFailed": "The config could not be created.",
   "device.configOnce": "This config is shown only once.",
   "device.confirmConfig": "New config for {name}?",
@@ -394,6 +395,7 @@
   "join.unseen": "The server cannot see your address. Ask the owner to let you in.",
   "join.until": "Open until {date}",
 
+  "terminal.lockdown": "A lockdown ended the session.",
   "terminal.accessRemoved": "You no longer have access.",
   "terminal.blocked": "Portlyn is not allowed to connect to this address.",
   "terminal.clipboardDenied": "The browser does not allow reading the clipboard.",

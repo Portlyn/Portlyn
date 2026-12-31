@@ -140,6 +140,12 @@ func (m *Manager) EnsureDashboard(ctx context.Context) ([]domain.Certificate, er
 	return m.ensure(ctx, wanted)
 }
 
+// NeededByDashboard tells whether one of the certificates is for the address of
+// the dashboard.
+func (m *Manager) NeededByDashboard(ctx context.Context, items []domain.Certificate) bool {
+	return slices.ContainsFunc(m.dashboardHosts(ctx), func(host string) bool { return domain.HostCoveredByCertificates(host, items) })
+}
+
 func (m *Manager) wantedForDashboard(ctx context.Context) ([]wantedHost, error) {
 	var wanted []wantedHost
 	for _, host := range m.dashboardHosts(ctx) {

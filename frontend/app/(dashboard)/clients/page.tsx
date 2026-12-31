@@ -1,6 +1,6 @@
 "use client";
 
-import { IconDeviceMobile, IconPencil, IconRefresh, IconTrash } from "@tabler/icons-react";
+import { IconBan, IconCircleCheck, IconDeviceMobile, IconPencil, IconRefresh, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { ConfigDialog, type DeviceConfig } from "@/components/devices/config-dialog";
@@ -39,13 +39,14 @@ export default function DevicesPage() {
   const [adding, setAdding] = useState(false);
   const [drawer, setDrawer] = useState({ open: false, id: 0, editing: false });
   const [config, setConfig] = useState<{ open: boolean; value: DeviceConfig | null }>({ open: false, value: null });
-  const [confirm, setConfirm] = useState<{ open: boolean; action: "delete" | "rotate"; device?: MeshClient }>({
+  const [confirm, setConfirm] = useState<{ open: boolean; action: "delete" | "rotate" | "block"; device?: MeshClient }>({
     open: false,
     action: "delete"
   });
   const { busy, run } = useAction();
   const setup = useTunnelSetup();
   const [devices, nodes, tunnel, users] = data ?? [null, [], null, []];
+  const verb = confirm.action === "block" ? "Block" : "Delete";
   const selected = devices?.find((device) => device.id === drawer.id);
 
   const showConfig = async (path: string, payload?: object) => {
@@ -73,10 +74,20 @@ export default function DevicesPage() {
 
   const save = (draft: DeviceDraft) =>
     void run(async () => {
-      await apiFetch(`/api/v1/clients/${drawer.id}`, { method: "PATCH", body: JSON.stringify(await prepare(draft)) });
+      const path = `/api/v1/clients/${drawer.id}`;
+      const saved = await apiFetch<MeshClient>(path, { method: "PATCH", body: JSON.stringify(await prepare(draft)) });
       setDrawer({ ...drawer, editing: false });
+      if (selected?.wg_public_key && !saved.wg_public_key) {
+        await showConfig(`${path}/rotate`);
+      }
       await reload();
     }, "The device could not be saved.");
+
+  const setEnabled = (device: MeshClient, enabled: boolean) =>
+    run(
+      () => apiFetch(`/api/v1/clients/${device.id}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+      enabled ? "The device could not be unblocked." : "The device could not be blocked."
+    );
 
   const confirmed = async () => {
     const { action, device } = confirm;
@@ -85,7 +96,9 @@ export default function DevicesPage() {
     const done =
       action === "rotate"
         ? await run(() => showConfig(`${path}/rotate`), "The config could not be created.")
-        : await run(() => apiFetch(path, { method: "DELETE" }), "The device could not be deleted.");
+        : action === "block"
+          ? await setEnabled(device, false)
+          : await run(() => apiFetch(path, { method: "DELETE" }), "The device could not be deleted.");
     if (done) {
       setConfirm({ ...confirm, open: false });
       setDrawer({ ...drawer, open: false });
@@ -142,7 +155,7 @@ export default function DevicesPage() {
                 width: "minmax(140px, 0.8fr)",
                 wrap: true,
                 render: (device) => {
-                  const state = deviceState(device.outdated, device.wg_last_handshake);
+                  const state = deviceState(device, device.wg_last_handshake);
                   return <Status tone={state.tone}>{state.label}</Status>;
                 }
               }
@@ -158,6 +171,9 @@ export default function DevicesPage() {
                     onSelect: () => setConfirm({ open: true, action: "rotate", device })
                   },
                   "line",
+                  device.enabled
+                    ? { label: "Block", icon: <IconBan />, danger: true, onSelect: () => setConfirm({ open: true, action: "block", device }) }
+                    : { label: "Unblock", icon: <IconCircleCheck />, onSelect: () => void setEnabled(device, true).then(reload) },
                   {
                     label: "Delete",
                     icon: <IconTrash />,
@@ -201,8 +217,8 @@ export default function DevicesPage() {
         open={confirm.open}
         onClose={() => setConfirm({ ...confirm, open: false })}
         onConfirm={() => void confirmed()}
-        title={confirm.action === "rotate" ? `New config for ${confirm.device?.name}?` : `Delete ${confirm.device?.name}?`}
-        confirmLabel={confirm.action === "rotate" ? "Create" : "Delete"}
+        title={confirm.action === "rotate" ? `New config for ${confirm.device?.name}?` : `${verb} ${confirm.device?.name}?`}
+        confirmLabel={confirm.action === "rotate" ? "Create" : verb}
         busy={busy}
       >
         <p>{confirm.action === "rotate" ? "The current one stops working right away." : "The device can no longer connect."}</p>

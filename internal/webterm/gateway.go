@@ -48,6 +48,7 @@ const (
 	ClosedByUser      Reason = "closed"
 	EndedByAdmin      Reason = "ended_by_admin"
 	AccessRemoved     Reason = "access_removed"
+	Lockdown          Reason = "lockdown"
 	Idle              Reason = "idle"
 	HubStopped        Reason = "hub_stopped"
 	TooManySessions   Reason = "too_many_sessions"
@@ -104,8 +105,9 @@ type Visit struct {
 	Service    domain.Service
 	User       domain.User
 	RemoteAddr string
-	// Allowed repeats the access checks while a session with this machine runs.
-	Allowed func(ctx context.Context, machine domain.Service) bool
+	// Refused repeats the access checks while a session with this machine runs.
+	// It is empty for as long as the session may go on.
+	Refused func(ctx context.Context, machine domain.Service) Reason
 }
 
 func New(options Options) *Gateway {

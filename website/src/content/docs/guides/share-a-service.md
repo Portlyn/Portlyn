@@ -21,9 +21,9 @@ The address is shown only once, Portlyn keeps just a hash of it.
 
 ## Who is in
 
-**Who is in** lists everybody with access to the service right now: account, PIN, email code or link, address, browser, country if a [country database](/guides/countries/) is on, first and last seen. Last seen is up to a minute old. Services that are open to anyone have no list.
+**Who is in** lists everybody with access to the service right now: account, device, certificate, key, PIN, email code or link, address, browser, country if a [country database](/guides/countries/) is on, first and last seen. Last seen is up to a minute old. Services that are open to anyone have no list.
 
-Ending a visit with an account signs that browser out of Portlyn and all services. Visitors with a PIN or a code can enter it again, so change the PIN to keep them out.
+Ending a visit with an account signs that browser out of Portlyn and all services. Visitors with a PIN or a code can enter it again, so change the PIN to keep them out. For somebody who came with a device, a certificate or a key, **End** blocks the device or revokes the certificate or the key.
 
 ## API
 

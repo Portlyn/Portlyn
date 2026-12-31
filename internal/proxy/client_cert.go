@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"portlyn/internal/clientcert"
+	"portlyn/internal/domain"
 )
 
 const (
@@ -42,15 +43,22 @@ type clientCertKey struct{}
 
 // clientCertName is for the request log.
 func clientCertName(r *http.Request) string {
-	name, _ := r.Context().Value(clientCertKey{}).(string)
-	return name
+	if item := knownClientCert(r); item != nil {
+		return item.Name
+	}
+	return ""
+}
+
+func knownClientCert(r *http.Request) *domain.ClientCertificate {
+	item, _ := r.Context().Value(clientCertKey{}).(*domain.ClientCertificate)
+	return item
 }
 
 func withClientCertName(r *http.Request, result clientcert.Result) *http.Request {
 	if result.Certificate == nil {
 		return r
 	}
-	return r.WithContext(context.WithValue(r.Context(), clientCertKey{}, result.Certificate.Name))
+	return r.WithContext(context.WithValue(r.Context(), clientCertKey{}, result.Certificate))
 }
 
 // madeForAnotherHost is about a connection that the browser uses again, because

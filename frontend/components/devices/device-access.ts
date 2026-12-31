@@ -56,7 +56,14 @@ export function toAccess(selected: string[], nodes: Node[]): { access: DeviceAcc
 
 const CONNECTED_MS = 180_000;
 
-export function deviceState(outdated: boolean, lastHandshake?: string | null, now = Date.now()): { tone: Tone; label: string } {
+export function deviceState(
+  { outdated, enabled }: { outdated: boolean; enabled: boolean },
+  lastHandshake?: string | null,
+  now = Date.now()
+): { tone: Tone; label: string } {
+  if (!enabled) {
+    return { tone: "bad", label: "Blocked" };
+  }
   if (outdated) {
     return { tone: "warn", label: "Needs a new config" };
   }

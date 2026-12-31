@@ -83,6 +83,7 @@
   "device.addFailed": "Het apparaat kon niet worden toegevoegd.",
   "device.addedOn": "Toegevoegd op {date}",
   "device.config": "WireGuard-configuratie voor {name}",
+  "device.blocked": "Geblokkeerd",
   "device.configFailed": "De configuratie kon niet worden gemaakt.",
   "device.configOnce": "Deze configuratie wordt maar één keer getoond.",
   "device.confirmConfig": "Nieuwe configuratie voor {name}?",
@@ -394,6 +395,7 @@
   "join.unseen": "De server kan je adres niet zien. Vraag de eigenaar om je binnen te laten.",
   "join.until": "Open tot {date}",
 
+  "terminal.lockdown": "Een vergrendeling heeft de sessie beëindigd.",
   "terminal.accessRemoved": "Je hebt geen toegang meer.",
   "terminal.blocked": "Portlyn mag geen verbinding maken met dit adres.",
   "terminal.clipboardDenied": "De browser staat het lezen van het klembord niet toe.",

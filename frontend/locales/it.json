@@ -83,6 +83,7 @@
   "device.addFailed": "Impossibile aggiungere il dispositivo.",
   "device.addedOn": "Aggiunto il {date}",
   "device.config": "Configurazione WireGuard per {name}",
+  "device.blocked": "Bloccato",
   "device.configFailed": "Impossibile creare la configurazione.",
   "device.configOnce": "Questa configurazione viene mostrata una sola volta.",
   "device.confirmConfig": "Nuova configurazione per {name}?",
@@ -394,6 +395,7 @@
   "join.unseen": "Il server non vede il tuo indirizzo. Chiedi al proprietario di farti entrare.",
   "join.until": "Aperto fino al {date}",
 
+  "terminal.lockdown": "Un blocco ha chiuso la sessione.",
   "terminal.accessRemoved": "Non hai più accesso.",
   "terminal.blocked": "Portlyn non può connettersi a questo indirizzo.",
   "terminal.clipboardDenied": "Il browser non consente di leggere gli appunti.",

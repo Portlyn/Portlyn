@@ -18,6 +18,8 @@ const maxPortBlocklist = 500
 type blockLists struct {
 	domains []domain.Domain
 	ports   []domain.PortForward
+	// named returns the addresses of a named network.
+	named func(id uint) []netip.Prefix
 }
 
 func (s *Server) blockLists(ctx context.Context) (blockLists, error) {
@@ -26,7 +28,7 @@ func (s *Server) blockLists(ctx context.Context) (blockLists, error) {
 		return blockLists{}, err
 	}
 	ports, err := s.portForwards.List(ctx)
-	return blockLists{domains, ports}, err
+	return blockLists{domains, ports, s.networks.Prefixes}, err
 }
 
 func (l blockLists) contain(address string) bool {
@@ -34,18 +36,21 @@ func (l blockLists) contain(address string) bool {
 	if !ok || len(l.domains)+len(l.ports) == 0 {
 		return false
 	}
-	return !slices.ContainsFunc(l.domains, func(item domain.Domain) bool { return !covers(item.IPBlocklist, network) }) &&
-		!slices.ContainsFunc(l.ports, func(item domain.PortForward) bool { return !covers(item.IPBlocklist, network) })
+	return !slices.ContainsFunc(l.domains, func(item domain.Domain) bool { return !l.covers(item.IPBlocklist, network) }) &&
+		!slices.ContainsFunc(l.ports, func(item domain.PortForward) bool { return !l.covers(item.IPBlocklist, network) })
 }
 
-func covers(list []string, network netip.Prefix) bool {
-	return slices.ContainsFunc(limits.ParseLists(nil, list).Block, func(other netip.Prefix) bool {
-		return other.Bits() <= network.Bits() && other.Contains(network.Addr())
-	})
+func (l blockLists) covers(list []string, network netip.Prefix) bool {
+	rules := limits.ParseLists(nil, list)
+	wider := func(other netip.Prefix) bool { return other.Bits() <= network.Bits() && other.Contains(network.Addr()) }
+	return slices.ContainsFunc(rules.Block, wider) ||
+		slices.ContainsFunc(rules.BlockNamed, func(id uint) bool { return slices.ContainsFunc(l.named(id), wider) })
 }
 
 type blockAddressRequest struct {
 	Address string `json:"address" validate:"required,max=64"`
+	// Own is the consent to block an address of the own network.
+	Own bool `json:"own"`
 }
 
 func (s *Server) handleBlockAddress(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -57,8 +62,11 @@ func (s *Server) handleBlockAddress(w stdhttp.ResponseWriter, r *stdhttp.Request
 	if !ok {
 		return
 	}
-	s.changeBlockLists(w, r, "block_address", network, func(list domain.JSONStringSlice) domain.JSONStringSlice {
-		if covers(list, network) {
+	if !req.Own && !s.belongsToNobody(w, r, network) {
+		return
+	}
+	s.changeBlockLists(w, r, "block_address", network, func(lists blockLists, list domain.JSONStringSlice) domain.JSONStringSlice {
+		if lists.covers(list, network) {
 			return list
 		}
 		return append(slices.Clone(list), networkText(network))
@@ -71,12 +79,28 @@ func (s *Server) handleUnblockAddress(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", "address is not an IP address or network")
 		return
 	}
-	s.changeBlockLists(w, r, "unblock_address", network, func(list domain.JSONStringSlice) domain.JSONStringSlice {
+	s.changeBlockLists(w, r, "unblock_address", network, func(_ blockLists, list domain.JSONStringSlice) domain.JSONStringSlice {
 		return slices.DeleteFunc(slices.Clone(list), func(item string) bool {
 			other, ok := limits.ParsePrefix(item)
 			return ok && other == network
 		})
 	})
+}
+
+func (s *Server) belongsToNobody(w stdhttp.ResponseWriter, r *stdhttp.Request, network netip.Prefix) bool {
+	lists, err := s.blockLists(r.Context())
+	owner := ""
+	if err == nil {
+		owner, err = s.ownerOf(r.Context(), network, lists)
+	}
+	if err != nil {
+		s.internalError(w, err)
+		return false
+	}
+	if owner != "" {
+		writeError(w, stdhttp.StatusConflict, "own_network", networkText(network)+" belongs to "+owner)
+	}
+	return owner == ""
 }
 
 // blockableNetwork refuses what would lock out the admin or everybody.
@@ -129,7 +153,7 @@ func networkText(network netip.Prefix) string {
 	return network.String()
 }
 
-func (s *Server) changeBlockLists(w stdhttp.ResponseWriter, r *stdhttp.Request, action string, network netip.Prefix, change func(domain.JSONStringSlice) domain.JSONStringSlice) {
+func (s *Server) changeBlockLists(w stdhttp.ResponseWriter, r *stdhttp.Request, action string, network netip.Prefix, with func(blockLists, domain.JSONStringSlice) domain.JSONStringSlice) {
 	s.blocking.Lock()
 	defer s.blocking.Unlock()
 	lists, err := s.blockLists(r.Context())
@@ -141,6 +165,7 @@ func (s *Server) changeBlockLists(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 		writeError(w, stdhttp.StatusConflict, "nothing_to_protect", "there is no domain or port yet")
 		return
 	}
+	change := func(list domain.JSONStringSlice) domain.JSONStringSlice { return with(lists, list) }
 	for i := range lists.ports {
 		if len(change(lists.ports[i].IPBlocklist)) > maxPortBlocklist {
 			writeError(w, stdhttp.StatusConflict, "list_full", "the blocked networks of "+lists.ports[i].Name+" are full")
@@ -175,7 +200,7 @@ func (s *Server) changeBlockLists(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 		}
 	}
 	if action == "unblock_address" && lists.contain(networkText(network)) {
-		writeError(w, stdhttp.StatusConflict, "still_blocked", "a larger blocked network contains this address")
+		writeError(w, stdhttp.StatusConflict, "still_blocked", "a larger blocked network or a named one contains this address")
 		return
 	}
 	writeJSON(w, stdhttp.StatusOK, map[string]any{"address": networkText(network), "blocked": lists.contain(networkText(network))})

@@ -24,6 +24,19 @@ function listed(names: string[]) {
   return names.length > 3 ? `${shown} and ${names.length - 3} more` : shown;
 }
 
+const hiddenVisitors: Record<string, string> = {
+  visitors_hidden_by_container: "Run the container with host networking.",
+  visitors_hidden: "Let the proxy in front send X-Forwarded-For and add its address to TRUSTED_PROXY_CIDRS.",
+  proxy_not_trusted: "Add the address of this proxy to TRUSTED_PROXY_CIDRS."
+};
+
+function hiddenProblem({ code, address }: SystemOverview["warnings"]["config"][number]): Problem | null {
+  const fix = hiddenVisitors[code];
+  if (!fix) return null;
+  const title = code === "proxy_not_trusted" ? `A proxy at ${address} hides who your visitors are` : `All visitors seem to come from ${address}`;
+  return { key: `config-${code}-${address}`, tone: "warn", title, text: `${fix} Country rules, limits and join links do not work until then.`, area: "Server" };
+}
+
 function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["config"][number], now: number): Problem | null {
   const base = { key: `config-${code}`, area: "Settings", href: "/settings?area=network" };
   if (code === "country_database_missing") {
@@ -128,8 +141,8 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
   const settings = warnings.config
     .filter((item) => item.code !== "admin_mfa_required")
     .map((item): Problem => {
-      const database = databaseProblem(item, now);
-      if (database) return database;
+      const problem = databaseProblem(item, now) ?? hiddenProblem(item);
+      if (problem) return problem;
       const known = settingsWarnings[item.code];
       return {
         key: `config-${item.code}`,

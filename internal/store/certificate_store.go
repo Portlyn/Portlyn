@@ -30,6 +30,12 @@ func (s *CertificateStore) List(ctx context.Context) ([]domain.Certificate, erro
 	return items, err
 }
 
+func (s *CertificateStore) ListByDomainID(ctx context.Context, domainID uint) ([]domain.Certificate, error) {
+	var items []domain.Certificate
+	err := s.db.WithContext(ctx).Preload("Domain").Preload("SANs").Where("domain_id = ?", domainID).Order("id asc").Find(&items).Error
+	return items, err
+}
+
 func (s *CertificateStore) Create(ctx context.Context, item *domain.Certificate) error {
 	return s.db.WithContext(ctx).Create(item).Error
 }

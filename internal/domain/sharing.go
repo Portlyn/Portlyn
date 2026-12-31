@@ -5,6 +5,10 @@ import "time"
 const (
 	VisitMethodAccount = "account"
 	VisitMethodLink    = "link"
+
+	VisitMethodDevice      = "device"
+	VisitMethodKey         = "key"
+	VisitMethodCertificate = "certificate"
 )
 
 // SharedLink lets people without an account into one service.
@@ -28,9 +32,12 @@ type Visit struct {
 	ID        string `gorm:"primaryKey;size:64" json:"id"`
 	ServiceID uint   `gorm:"index;not null" json:"service_id"`
 	// Method is one of the VisitMethod or AccessMethod values.
-	Method         string     `gorm:"size:32;not null" json:"method"`
-	LinkID         *uint      `gorm:"index" json:"link_id"`
-	SessionID      *uint      `gorm:"index" json:"-"`
+	Method    string `gorm:"size:32;not null" json:"method"`
+	LinkID    *uint  `gorm:"index" json:"link_id"`
+	SessionID *uint  `gorm:"index" json:"-"`
+	// Source is the device, key or certificate the visitor came with.
+	SourceID       *uint      `json:"source_id"`
+	SourceName     string     `gorm:"size:255;not null;default:''" json:"source_name"`
 	UserID         *uint      `gorm:"index" json:"user_id"`
 	Email          string     `gorm:"size:255;not null" json:"email"`
 	PINFingerprint string     `gorm:"size:64;not null" json:"-"`

@@ -735,7 +735,9 @@ components:
       properties:
         id: { type: string }
         service_id: { type: integer }
-        method: { type: string, enum: [account, pin, email_code, link] }
+        method: { type: string, enum: [account, pin, email_code, link, device, key, certificate] }
+        source_id: { type: integer, nullable: true, description: 'The device, key or certificate that lets the visitor in' }
+        source_name: { type: string }
         link_id: { type: integer, nullable: true }
         user_id: { type: integer, nullable: true }
         email: { type: string }
@@ -806,6 +808,7 @@ components:
         ports: { type: string, description: 'Ports the device may reach behind its nodes, such as 443,8000-8100. Empty for all.' }
         user_id: { type: integer, nullable: true, description: The person who is signed in by this device }
         outdated: { type: boolean, description: The device needs a new config }
+        enabled: { type: boolean, description: A blocked device cannot connect }
         wg_last_handshake: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
     MyDevice:
@@ -814,6 +817,7 @@ components:
         id: { type: integer }
         name: { type: string }
         outdated: { type: boolean, description: The device needs a new config }
+        enabled: { type: boolean, description: A blocked device cannot connect }
         last_handshake: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
     ClientConfig:
@@ -2273,6 +2277,7 @@ paths:
       responses:
         "204": { description: Ended }
         "404": { description: Not found or already over }
+        "409": { description: 'The visitor came with a device, a key or a certificate and would be let in again. Block or revoke that instead.' }
 
   /services/{id}/uptime:
     get:
@@ -2616,17 +2621,18 @@ paths:
               required: [address]
               properties:
                 address: { type: string, description: "An IP address, or a network of at most /24 or /48" }
+                own: { type: boolean, description: "Also block an address of a named network, a node or a device. Without it those are refused with own_network." }
       responses:
         "200": { description: Blocked }
         "400": { description: Not an address or too large }
-        "409": { description: "The own address, the address of a proxy, an address in the tunnel, a domain or port from the setup file, or nothing to protect" }
+        "409": { description: "The own address, the address of a proxy, an address in the tunnel or of the own network, a domain or port from the setup file, or nothing to protect" }
     delete:
       summary: Remove an address from the blocked networks of every domain and port (admin only)
       parameters:
         - { in: query, name: address, required: true, schema: { type: string } }
       responses:
         "200": { description: No longer blocked }
-        "409": { description: "A larger blocked network contains the address, or nothing to protect" }
+        "409": { description: "A larger or a named blocked network contains the address, or nothing to protect" }
 
   /settings/request-log:
     get:
@@ -2762,9 +2768,10 @@ paths:
       responses:
         "200": { description: Updated }
     delete:
-      summary: Delete domain
+      summary: Delete domain together with the certificates the hub requested for it
       responses:
         "204": { description: Deleted }
+        "409": { description: A service, an uploaded certificate or the dashboard still needs it }
 
   /domains/dns:
     get:
@@ -3666,7 +3673,8 @@ paths:
       summary: Update a client
       description: |
         The config of the device stays valid. It is marked as outdated if it
-        lacks a network that the device may reach now.
+        lacks a network that the device may reach now. When the device is taken
+        from a person its config stops working, it needs a new one.
       parameters:
         - in: path
           name: id
@@ -3690,6 +3698,7 @@ paths:
                   items: { type: string }
                 ports: { type: string, maxLength: 512, description: Empty for all ports }
                 user_id: { type: integer, description: 0 for nobody }
+                enabled: { type: boolean, description: False blocks the device }
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }
         "400": { description: Invalid request or a network that no chosen node announces }

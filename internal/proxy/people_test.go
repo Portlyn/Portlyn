@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/store"
 )
 
 func TestOnlyNamedPeopleGetIn(t *testing.T) {
@@ -50,14 +51,16 @@ func TestOpenConnectionsEndWithTheAccount(t *testing.T) {
 	for name, end := range map[string]func(t *testing.T, gate *gate, userID uint){
 		"on this hub": func(_ *testing.T, gate *gate, userID uint) { gate.manager.EndConnections(userID) },
 		"on another hub": func(t *testing.T, gate *gate, userID uint) {
-			gate.manager.endClosedAccounts(context.Background())
-			if len(gate.manager.connections.users()) != 1 {
+			gate.manager.changes = store.NewChangeStore(gate.db)
+			watch := changeWatch{}
+			gate.manager.followChanges(context.Background(), &watch)
+			if len(gate.manager.connections.all()) != 1 {
 				t.Error("ended although the account is open")
 			}
 			if err := gate.users.UpdateColumns(context.Background(), userID, map[string]any{"active": false}); err != nil {
 				t.Fatal(err)
 			}
-			gate.manager.endClosedAccounts(context.Background())
+			gate.manager.followChanges(context.Background(), &watch)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -88,7 +91,7 @@ func TestOpenConnectionsEndWithTheAccount(t *testing.T) {
 				t.Fatalf("still open: %v", err)
 			}
 			for range 100 {
-				if len(gate.manager.connections.users()) == 0 {
+				if len(gate.manager.connections.all()) == 0 {
 					return
 				}
 				time.Sleep(10 * time.Millisecond)

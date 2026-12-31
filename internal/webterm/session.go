@@ -100,14 +100,14 @@ func (s *session) watch(ctx context.Context) {
 		}
 		checkCtx, stop := context.WithTimeout(ctx, storeTimeout)
 		alive, err := s.gateway.Store.TouchSession(checkCtx, s.item.ID, time.Now().UTC())
-		allowed := s.visit.Allowed(checkCtx, *s.machine.Load())
+		refused := s.visit.Refused(checkCtx, *s.machine.Load())
 		stop()
 		if err == nil && !alive {
 			s.cancel(EndedByAdmin)
 			return
 		}
-		if !allowed {
-			s.cancel(AccessRemoved)
+		if refused != "" {
+			s.cancel(refused)
 			return
 		}
 		if time.Since(lastPing) >= pingInterval {

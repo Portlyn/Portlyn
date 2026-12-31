@@ -215,6 +215,61 @@ func TestAPauseByHandStays(t *testing.T) {
 	}
 }
 
+func TestAPauseThroughTheAPIStaysWhenTheContainerComesBack(t *testing.T) {
+	h := newContainerHub(t)
+	h.allow(true)
+	who := labelled("whoami", "172.17.0.2", "host", "who.example.com")
+	h.report(who)
+	h.goneSince(11 * time.Minute)
+	h.report()
+	if code := h.patch(fmt.Sprintf("/api/v1/services/%d", h.all()[0].ID), `{"enabled":false}`); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	h.report(who)
+	if h.all()[0].Enabled {
+		t.Fatal("the container ended a pause that somebody wanted")
+	}
+}
+
+func TestContainersMayExchangeTheirHosts(t *testing.T) {
+	h := newContainerHub(t)
+	h.allow(true)
+	const a, b, c = "a.example.com", "b.example.com", "c.example.com"
+	report := func(aa, bb, cc string) {
+		h.report(labelled("aa", "172.17.0.2", "host", aa), labelled("bb", "172.17.0.3", "host", bb), labelled("cc", "172.17.0.4", "host", cc))
+	}
+	check := func(step, aa, bb, cc string) {
+		t.Helper()
+		for i, want := range []string{aa, bb, cc} {
+			service := h.all()[i]
+			host := ""
+			if service.Enabled {
+				host = service.Subdomain + ".example.com"
+			}
+			if host != want {
+				t.Errorf("%s: %s has %q, want %q", step, service.Name, host, want)
+			}
+		}
+	}
+	report(a, b, c)
+	check("first", a, b, c)
+	report(b, a, c)
+	check("two swap", b, a, c)
+	report(a, c, b)
+	check("all in a circle", a, c, b)
+
+	own := &domain.Service{Name: "Mine", DomainID: h.site.ID, Subdomain: "mine", Path: "/", TargetURL: "http://10.0.0.1", TLSMode: "offload", Enabled: true}
+	if err := h.services.Create(t.Context(), own); err != nil {
+		t.Fatal(err)
+	}
+	report(c, "mine.example.com", a)
+	check("whoever cannot move keeps the others waiting", "", "", "")
+	report(c, b, a)
+	check("solved", c, b, a)
+	report(b, a, a)
+	check("two want what the third keeps", "", "", a)
+}
+
 func TestABadLabelOnlyAffectsItsContainer(t *testing.T) {
 	h := newContainerHub(t)
 	h.allow(true)

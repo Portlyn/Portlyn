@@ -13,6 +13,7 @@ import (
 	"portlyn/internal/accesslog"
 	"portlyn/internal/domain"
 	"portlyn/internal/routing"
+	"portlyn/internal/webterm"
 )
 
 // laptop is a device in the tunnel that can be taken away.
@@ -72,18 +73,18 @@ func TestATerminalEndsWithItsDevice(t *testing.T) {
 	login, landing := g.signIn(t, "lena@example.com", boxHost, "/")
 	of := &laptop{&domain.Client{ID: 1, Name: "Laptop", UserID: &login.User.ID}}
 	opened, _ := g.manager.matchRoute(t.Context(), boxHost, "/")
-	var allowed func(context.Context, domain.Service) bool
+	var refused func(context.Context, domain.Service) webterm.Reason
 	open := httptest.NewRequest(http.MethodGet, box+terminalConnPath, nil)
 	open.RemoteAddr = "10.42.0.7:4000"
 	open.AddCookie(hostCookie(t, landing))
 	FromTunnel(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		allowed = g.manager.terminalStillAllowed(r, opened, login.User.ID)
+		refused = g.manager.terminalRefused(r, opened, login.User.ID)
 	}), of.find).ServeHTTP(httptest.NewRecorder(), open)
-	if !allowed(t.Context(), opened.Service) {
+	if refused(t.Context(), opened.Service) != "" {
 		t.Fatal("not allowed with the device")
 	}
 	of.device = nil
-	if allowed(t.Context(), opened.Service) {
+	if refused(t.Context(), opened.Service) == "" {
 		t.Fatal("goes on without the device")
 	}
 }

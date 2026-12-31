@@ -61,13 +61,16 @@ func (s *DomainStore) Update(ctx context.Context, item *domain.Domain) error {
 	return conflict(s.db.WithContext(ctx).Save(item).Error)
 }
 
+// Delete takes the certificates of the domain with it. The hub can request those
+// again, but not one that somebody uploaded.
 func (s *DomainStore) Delete(ctx context.Context, id uint) error {
-	db := s.db.WithContext(ctx)
-	if err := inUse(db, &domain.Service{}, "name", "domain_id", id); err != nil {
-		return err
-	}
-	if err := inUse(db, &domain.Certificate{}, "primary_domain", "domain_id", id); err != nil {
-		return err
-	}
-	return deleteRow(db, &domain.Domain{}, id, "")
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := inUse(tx, &domain.Service{}, "name", "domain_id", id); err != nil {
+			return err
+		}
+		if err := inUse(tx.Where("imported = ?", true), &domain.Certificate{}, "primary_domain", "domain_id", id); err != nil {
+			return err
+		}
+		return deleteRow(tx, &domain.Domain{}, id, "domain_id", &domain.Certificate{})
+	})
 }

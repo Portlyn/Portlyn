@@ -10,6 +10,7 @@ import (
 	"portlyn/internal/domain"
 	"portlyn/internal/limits"
 	"portlyn/internal/routing"
+	"portlyn/internal/webterm"
 )
 
 const box = "https://" + boxHost
@@ -86,9 +87,13 @@ func TestALockdownAndALostCertificateEndTerminals(t *testing.T) {
 	r := certRequest(deviceCert, http.MethodGet, box+terminalConnPath)
 	r.AddCookie(hostCookie(t, landing))
 	opened, _ := g.manager.matchRoute(t.Context(), boxHost, "/")
+	var why webterm.Reason
 	open := func() func() bool {
-		allowed := g.manager.terminalStillAllowed(r, opened, login.User.ID)
-		return func() bool { return allowed(t.Context(), opened.Service) }
+		refused := g.manager.terminalRefused(r, opened, login.User.ID)
+		return func() bool {
+			why = refused(t.Context(), opened.Service)
+			return why == ""
+		}
 	}
 
 	before := open()
@@ -97,8 +102,8 @@ func TestALockdownAndALostCertificateEndTerminals(t *testing.T) {
 	}
 	turn(t, lock, true)
 	during := open()
-	if before() || !during() {
-		t.Fatal("a lockdown has to end the sessions of before, and only those")
+	if before() || why != webterm.Lockdown || !during() {
+		t.Fatalf("a lockdown has to end the sessions of before, and only those: %q", why)
 	}
 	turn(t, lock, false)
 	if !during() {
@@ -118,7 +123,7 @@ func TestALockdownAndALostCertificateEndTerminals(t *testing.T) {
 		t.Fatal("a service that stays open loses its sessions")
 	}
 	certs[deviceCert] = clientcert.Result{Certificate: &domain.ClientCertificate{Name: "tablet"}, Reason: clientcert.Revoked}
-	if exempt() {
+	if exempt() || why != webterm.AccessRemoved {
 		t.Fatal("a revoked certificate keeps the session")
 	}
 }

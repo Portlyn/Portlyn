@@ -23,15 +23,17 @@ import { useResource } from "@/lib/use-resource";
 const FORM = "my-device-form";
 const PATH = "/api/v1/me/devices";
 
-function stateOf({ outdated, last_handshake }: MyDevice, { t, date }: Speech) {
-  const { tone } = deviceState(outdated, last_handshake);
+function stateOf(device: MyDevice, { t, date }: Speech) {
+  const { tone } = deviceState(device, device.last_handshake);
   switch (tone) {
+    case "bad":
+      return { tone, label: t("device.blocked") };
     case "warn":
       return { tone, label: t("device.outdated") };
     case "ok":
       return { tone, label: t("device.connected") };
     case "off":
-      return { tone, label: t("device.lastConnected", { date: date(last_handshake, "") }) };
+      return { tone, label: t("device.lastConnected", { date: date(device.last_handshake, "") }) };
     default:
       return { tone, label: t("device.notConnected") };
   }

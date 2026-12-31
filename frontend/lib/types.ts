@@ -420,6 +420,7 @@ export interface MyDevice {
   id: number;
   name: string;
   outdated: boolean;
+  enabled: boolean;
   last_handshake: string | null;
   created_at: string;
 }
@@ -732,7 +733,7 @@ export interface SystemOverview {
       use_group_policy: boolean;
       inherited_from_group?: string;
     }>;
-    config: Array<{ code: string; message: string; names?: string[]; built_at?: string }>;
+    config: Array<{ code: string; message: string; names?: string[]; built_at?: string; address?: string }>;
   };
   health: {
     livez: { name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string };

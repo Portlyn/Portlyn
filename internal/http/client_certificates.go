@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode"
 
 	"portlyn/internal/clientcert"
 	"portlyn/internal/domain"
@@ -113,10 +112,6 @@ func (s *Server) handleCreateClientCertificate(w stdhttp.ResponseWriter, r *stdh
 	}
 	ctx, now := r.Context(), time.Now().UTC()
 	name := strings.TrimSpace(req.Name)
-	if name == "" || strings.ContainsFunc(name, unicode.IsControl) {
-		writeError(w, stdhttp.StatusBadRequest, "invalid_name", "a name is needed, without control characters")
-		return
-	}
 	email := ""
 	if req.UserID != nil {
 		user, err := s.users.GetByID(ctx, *req.UserID)

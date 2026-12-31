@@ -95,10 +95,14 @@ func (s *VisitStore) Start(ctx context.Context, visit *domain.Visit) error {
 	return s.db.WithContext(ctx).Create(visit).Error
 }
 
-// currentVisits leaves out visits with an account whose session is over.
+// currentVisits leaves out visits with an account whose session is over, and
+// those with a device, key or certificate that does not count any more.
 func currentVisits(db *gorm.DB, now time.Time) *gorm.DB {
 	return db.Where("ended_at IS NULL AND expires_at > ?", now).
-		Where("(session_id IS NULL OR session_id IN (SELECT id FROM sessions WHERE revoked_at IS NULL AND expires_at > ?))", now)
+		Where("(session_id IS NULL OR session_id IN (SELECT id FROM sessions WHERE revoked_at IS NULL AND expires_at > ?))", now).
+		Where("(method <> ? OR source_id IN (SELECT id FROM clients WHERE enabled = ?))", domain.VisitMethodDevice, true).
+		Where("(method <> ? OR source_id IN (SELECT id FROM service_keys WHERE expires_at IS NULL OR expires_at > ?))", domain.VisitMethodKey, now).
+		Where("(method <> ? OR source_id IN (SELECT id FROM client_certificates WHERE revoked_at IS NULL AND expires_at > ?))", domain.VisitMethodCertificate, now)
 }
 
 func (s *VisitStore) Get(ctx context.Context, serviceID uint, id string, now time.Time) (*domain.Visit, error) {
@@ -152,12 +156,13 @@ func (s *VisitStore) Seen(ctx context.Context, id, remoteAddr, country string, n
 		Updates(map[string]any{"last_seen_at": now, "remote_addr": remoteAddr, "country": country}).Error
 }
 
-// StartOrSee is for visits with an account, their ID follows from the session.
+// StartOrSee is for visits whose ID follows from the session, the device, the
+// key or the certificate.
 func (s *VisitStore) StartOrSee(ctx context.Context, visit *domain.Visit) error {
 	return s.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "id"}},
 		Where:     clause.Where{Exprs: []clause.Expression{gorm.Expr("service_visits.last_seen_at <= ?", visit.LastSeenAt.Add(-VisitSeenInterval))}},
-		DoUpdates: clause.AssignmentColumns([]string{"email", "remote_addr", "user_agent", "country", "last_seen_at", "expires_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"user_id", "source_name", "email", "remote_addr", "user_agent", "country", "last_seen_at", "expires_at"}),
 	}).Create(visit).Error
 }
 

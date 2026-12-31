@@ -145,6 +145,20 @@ func (s *Server) visitAllowed(ctx context.Context, service domain.Service, visit
 		return terms.Method == visit.Method && visit.PINFingerprint == s.auth.PINFingerprint(stringValueFromAny(terms.Config["pin_hash"])), nil
 	case domain.AccessMethodEmailCode:
 		return terms.Method == visit.Method && validateRouteEmailDomain(visit.Email, terms.Config) == nil, nil
+	case domain.VisitMethodKey:
+		return !terms.AccountsOnly && terms.AsksToSignIn(), nil
+	case domain.VisitMethodCertificate:
+		if demand := terms.CertificateDemand(); demand != domain.ClientCertOnly && demand != domain.ClientCertAccepted {
+			return false, nil
+		}
+		if terms.Policy.AccessMode != domain.AccessModeRestricted {
+			return true, nil
+		}
+		terms.Method = domain.AccessMethodSession
+	case domain.VisitMethodDevice:
+		if !terms.DeviceSignIn || terms.Method != domain.AccessMethodSession {
+			return false, nil
+		}
 	}
 	if visit.UserID == nil || terms.Method != domain.AccessMethodSession && terms.Method != domain.AccessMethodOIDCOnly {
 		return false, nil
@@ -174,6 +188,10 @@ func (s *Server) handleEndVisit(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	visit, err := s.auth.EndVisit(r.Context(), serviceID, chi.URLParam(r, "visitId"))
+	if errors.Is(err, auth.ErrVisitHasSource) {
+		writeError(w, stdhttp.StatusConflict, "visit_has_source", err.Error())
+		return
+	}
 	if err != nil {
 		s.handleStoreError(w, err)
 		return

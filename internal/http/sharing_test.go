@@ -112,6 +112,23 @@ func TestSharedLinksAndVisitsOfAService(t *testing.T) {
 	}
 	call(http.MethodDelete, "visits/"+visits[0].ID, "", http.StatusNoContent, nil)
 	call(http.MethodDelete, "visits/"+visits[0].ID, "", http.StatusNotFound, nil)
+
+	key := &domain.ServiceKey{ServiceID: photos.ID, Name: "Player", Prefix: "abc", KeyHash: "x"}
+	if err := server.db.Create(key).Error; err != nil {
+		t.Fatal(err)
+	}
+	id, err := server.auth.SeeSource(ctx, auth.VisitSource{Method: domain.VisitMethodKey, ID: key.ID, Name: key.Name}, photos.ID, nil, auth.Visitor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	visits = nil
+	call(http.MethodGet, "visits", "", http.StatusOK, &visits)
+	if len(visits) != 1 || visits[0].ID != id || visits[0].SourceName != "Player" {
+		t.Fatalf("%+v", visits)
+	}
+	call(http.MethodDelete, "visits/"+id, "", http.StatusConflict, nil)
+	call(http.MethodDelete, fmt.Sprintf("keys/%d", key.ID), "", http.StatusNoContent, nil)
+	call(http.MethodDelete, "visits/"+id, "", http.StatusNotFound, nil)
 }
 
 func TestVisitsWithAccountsFollowTheAccessOfToday(t *testing.T) {
@@ -123,16 +140,35 @@ func TestVisitsWithAccountsFollowTheAccessOfToday(t *testing.T) {
 	if err := server.users.Create(ctx, viewer); err != nil {
 		t.Fatal(err)
 	}
-	visit := domain.Visit{Method: domain.VisitMethodAccount, UserID: &viewer.ID}
+	const account, device, key, certificate = domain.VisitMethodAccount, domain.VisitMethodDevice, domain.VisitMethodKey, domain.VisitMethodCertificate
+	public := domain.Service{AccessMode: domain.AccessModePublic}
+	everybody := domain.Service{AccessMode: domain.AccessModeAuthenticated}
+	admins := domain.Service{AccessMode: domain.AccessModeRestricted, AllowedRoles: domain.JSONStringSlice{domain.RoleAdmin}}
+	pin := domain.Service{AccessMode: domain.AccessModeAuthenticated, AccessMethod: domain.AccessMethodPIN}
+	noDevices := domain.Service{AccessMode: domain.AccessModeAuthenticated, DeviceSignInDisabled: true}
+	certificates := domain.Service{AccessMode: domain.AccessModeAuthenticated, AccessMethod: domain.AccessMethodClientCert}
+	adminCertificates := admins
+	adminCertificates.AccessMethod = domain.AccessMethodClientCert
 	for name, tt := range map[string]struct {
+		method  string
 		service domain.Service
 		want    bool
 	}{
-		"account":    {domain.Service{AccessMode: domain.AccessModeAuthenticated}, true},
-		"admins":     {domain.Service{AccessMode: domain.AccessModeRestricted, AllowedRoles: domain.JSONStringSlice{domain.RoleAdmin}}, false},
-		"sso":        {domain.Service{AccessMode: domain.AccessModeAuthenticated, AccessMethod: domain.AccessMethodOIDCOnly}, false},
-		"PIN by now": {domain.Service{AccessMode: domain.AccessModeAuthenticated, AccessMethod: domain.AccessMethodPIN}, false},
+		"account":                      {account, everybody, true},
+		"admins":                       {account, admins, false},
+		"sso":                          {account, domain.Service{AccessMode: domain.AccessModeAuthenticated, AccessMethod: domain.AccessMethodOIDCOnly}, false},
+		"PIN by now":                   {account, pin, false},
+		"device":                       {device, everybody, true},
+		"device, admins":               {device, admins, false},
+		"device, PIN by now":           {device, pin, false},
+		"device, not wanted":           {device, noDevices, false},
+		"key":                          {key, admins, true},
+		"key, public by now":           {key, public, false},
+		"certificate":                  {certificate, certificates, true},
+		"certificate, admins":          {certificate, adminCertificates, false},
+		"certificate, no longer asked": {certificate, everybody, false},
 	} {
+		visit := domain.Visit{Method: tt.method, UserID: &viewer.ID}
 		if got, err := server.visitAllowed(ctx, tt.service, visit, map[uint]bool{}); err != nil || got != tt.want {
 			t.Errorf("%s: %t, %v", name, got, err)
 		}

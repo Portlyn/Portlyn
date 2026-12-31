@@ -40,6 +40,7 @@ type containerSync struct {
 	labelled map[string]*domain.ServiceContainer
 	wanting  map[string]domain.Container
 	problems map[string]string
+	wishes   map[string]*containerWish
 }
 
 // syncContainers returns what is wrong with labels, by container.
@@ -102,11 +103,7 @@ func (s *Server) syncContainers(ctx context.Context, nodeID uint, running []doma
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	for _, name := range names {
-		if err := run.label(ctx, wanting[name], domains); err != nil {
-			run.failed(name, err)
-		}
-	}
+	run.labelAll(ctx, names, domains)
 	return run.problems, nil
 }
 
@@ -222,18 +219,15 @@ func shortProblem(problem string) string {
 
 // label creates or updates the service a container asks for. What is wrong with
 // the labels closes the service, because the access they meant is not known.
-func (c *containerSync) label(ctx context.Context, container domain.Container, domains []domain.Domain) error {
-	wish, err := readContainerLabels(container, domains, normalizeBridgeHost(c.s.cfg.FrontendBaseURL))
+func (c *containerSync) label(ctx context.Context, container domain.Container) error {
+	wish, err := c.wishes[container.Name].labelledService, c.wishes[container.Name].err
 	link := c.labelled[container.Name]
 	var service *domain.Service
 	if link != nil {
 		service = c.service(link.ServiceID)
 	}
-	if err == nil && (link == nil || link.TargetURL != wish.targetURL) {
-		err = validateServiceTargetURL(wish.targetURL)
-	}
 	if err == nil {
-		if other := c.holderOf(wish, service); other != nil {
+		if other := c.holderOf(wish.host, service); other != nil && !c.leaves(other.ID, wish.host) {
 			if abandoned := c.abandoned(other.ID); link == nil && abandoned != nil {
 				link, service = abandoned, other
 			} else {
@@ -269,9 +263,9 @@ func (c *containerSync) label(ctx context.Context, container domain.Container, d
 
 // holderOf finds a service that already uses the host. Labels never win
 // against it, whatever its path is.
-func (c *containerSync) holderOf(wish labelledService, own *domain.Service) *domain.Service {
+func (c *containerSync) holderOf(host string, own *domain.Service) *domain.Service {
 	for i := range c.services {
-		if (own == nil || c.services[i].ID != own.ID) && domain.ServiceHost(c.services[i]) == wish.host {
+		if (own == nil || c.services[i].ID != own.ID) && domain.ServiceHost(c.services[i]) == host {
 			return &c.services[i]
 		}
 	}

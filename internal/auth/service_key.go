@@ -89,6 +89,16 @@ func (s *Service) CheckServiceKey(ctx context.Context, value string, serviceID u
 	return nil, err
 }
 
+// ServiceKeyOf looks a key up without counting the attempt, for a request that
+// was let in with it before.
+func (s *Service) ServiceKeyOf(ctx context.Context, value string, serviceID uint) (*domain.ServiceKey, error) {
+	parts := serviceKeyPattern.FindStringSubmatch(value)
+	if parts == nil || s.serviceKeys == nil {
+		return nil, ErrInvalidToken
+	}
+	return s.findServiceKey(ctx, parts[1], value, serviceID, time.Now().UTC())
+}
+
 func (s *Service) findServiceKey(ctx context.Context, prefix, value string, serviceID uint, now time.Time) (*domain.ServiceKey, error) {
 	if prefix == "" {
 		return nil, ErrInvalidToken

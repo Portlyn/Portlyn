@@ -64,6 +64,7 @@ type Manager struct {
 	deniedAudit               *denialThrottle
 	forwarders                *forwarderDetector
 	terminals                 *webterm.Gateway
+	hidden                    hiddenVisitors
 	forwarderHook             func(context.Context, domain.ForwarderReport)
 	visits                    *visitTracker
 	clientCerts               ClientCertChecker
@@ -71,6 +72,8 @@ type Manager struct {
 	wakes                     wakeBook
 	look                      lookSource
 	dashboardHosts            atomic.Pointer[[]string]
+	changes                   ChangeSource
+	changeListeners           []func(context.Context)
 }
 
 type RuntimeRoute struct {
@@ -134,6 +137,8 @@ type ManagerOptions struct {
 	TunnelDialer                TunnelDialer
 	Limits                      limits.Checker
 	Lockdown                    *lockdown.Switch
+	Changes                     ChangeSource
+	ContainerGateway            netip.Addr
 	ServiceDeploymentStore      ServiceDeploymentStore
 	BlockPrivateUpstreams       bool
 	ClientCertHeaderSecret      string
@@ -211,6 +216,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 
 	manager := &Manager{
 		forwarders:                newForwarderDetector(),
+		hidden:                    hiddenVisitors{gateway: options.ContainerGateway},
 		targets:                   newTargetBook(),
 		routes:                    routingStore,
 		services:                  options.ServiceDeploymentStore,
@@ -236,6 +242,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		accessLog:                 options.AccessLog,
 		deniedAudit:               newDenialThrottle(time.Minute, 60),
 		visits:                    newVisitTracker(),
+		changes:                   options.Changes,
 		look:                      lookSource{auth: authService},
 	}
 	if options.EmbeddedAdminUI != nil {
@@ -262,7 +269,9 @@ func (m *Manager) Start(ctx context.Context) {
 			go m.runForwarderDetection(ctx)
 		}
 		go m.watchVisits(ctx)
-		go m.watchAccounts(ctx)
+		if m.changes != nil {
+			go m.watchChanges(ctx)
+		}
 		if m.bus == nil {
 			return
 		}
@@ -501,7 +510,7 @@ func (m *Manager) Handler() http.Handler {
 				return
 			}
 			way = entry.Way
-			tracked, done := m.connections.track(r, user)
+			tracked, done := m.connections.track(r, route, key, path, user)
 			defer done()
 			tied, leave := m.followVisit(tracked, route, user, way)
 			defer leave()
@@ -659,6 +668,10 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		"client_ip_trusted", clientIPTrusted,
 		"user_agent", r.UserAgent(),
 		"way", way,
+	}
+
+	if outcome != "admin" {
+		m.observeVisitor(r)
 	}
 
 	var userID *uint

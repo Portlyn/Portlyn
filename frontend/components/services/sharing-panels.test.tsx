@@ -10,6 +10,8 @@ const visit = {
   id: "abc",
   method: "link",
   link_id: 4,
+  source_id: null as number | null,
+  source_name: "",
   email: "",
   remote_addr: "203.0.113.5",
   user_agent: "Firefox/140",
@@ -19,10 +21,12 @@ const visit = {
   own: false
 };
 
+let visits = [visit];
 let requests: Array<[method: string, path: string, body: unknown]>;
 
 beforeEach(() => {
   requests = [];
+  visits = [visit];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string, init: RequestInit = {}) => {
@@ -32,7 +36,7 @@ beforeEach(() => {
       if (method === "POST") {
         return new Response(JSON.stringify({ ...link, url: "https://photos.example.com/_portlyn/magic/SECRET?service=3" }), { status: 201 });
       }
-      return new Response(JSON.stringify(path.endsWith("/links") ? [link] : [visit]), { status: 200 });
+      return new Response(JSON.stringify(path.endsWith("/links") ? [link] : visits), { status: 200 });
     })
   );
 });
@@ -59,6 +63,25 @@ it("ends a single visit", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "End the visit of Party, Firefox, 203.0.113.5, Germany" }));
   fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "End" }));
   await waitFor(() => expect(written()).toEqual([["DELETE", "/api/v1/services/3/visits/abc", null]]));
+});
+
+it.each([
+  ["device", "Block Laptop?", "Block", ["PATCH", "/api/v1/clients/7", { enabled: false }]],
+  ["key", "Revoke Laptop?", "Revoke", ["DELETE", "/api/v1/services/3/keys/7", null]],
+  ["certificate", "Revoke Laptop?", "Revoke", ["POST", "/api/v1/client-certificates/7/revoke", null]]
+])("ends a visit with a %s for good", async (method, title, button, request) => {
+  visits = [{ ...visit, method, link_id: 0, source_id: 7, source_name: "Laptop" }];
+  render(<SharingPanels service={service} open={false} onClose={() => undefined} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^End the visit of Laptop/ }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent(title);
+  fireEvent.click(within(dialog).getByRole("button", { name: button }));
+  await waitFor(() => expect(written()).toEqual([request]));
+});
+
+it("tells how often a link was opened", async () => {
+  render(<SharingPanels service={service} open={false} onClose={() => undefined} />);
+  expect(await screen.findByText(/^Opened 2 of 5 times, last /)).toBeInTheDocument();
 });
 
 it("makes a link for one person until tonight and hands it to other apps", async () => {
