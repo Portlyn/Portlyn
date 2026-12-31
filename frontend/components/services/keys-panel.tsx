@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, Drawer, DrawerButtons } from "@/components/ui/dialog";
 import { RowMenu } from "@/components/ui/menu";
 import { CopyLine, LoadError } from "@/components/ui/notice";
-import { Panel, PanelHead } from "@/components/ui/panel";
+import { Panel, PanelActions, PanelHead } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import { type Column, DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
@@ -99,12 +99,14 @@ export function KeysPanel({ service, onRules, busy }: { service: Service; onRule
   return (
     <Panel>
       <PanelHead title="Keys for apps" note={items?.length === 0 ? "none" : undefined}>
-        {app && !letsAppIn(rules, app, service.path) ? (
-          <Button busy={busy} onClick={() => opening.show(app)}>
-            Let the mobile app in
-          </Button>
-        ) : null}
-        <Button onClick={() => form.show(true)}>New key</Button>
+        <PanelActions>
+          {app && !letsAppIn(rules, app, service.path) ? (
+            <Button busy={busy} onClick={() => opening.show(app)}>
+              Let the mobile app in
+            </Button>
+          ) : null}
+          <Button onClick={() => form.show(true)}>New key</Button>
+        </PanelActions>
       </PanelHead>
       {error ? <LoadError message={error} onRetry={reload} /> : null}
       {items?.length ? (

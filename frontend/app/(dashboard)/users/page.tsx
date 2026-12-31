@@ -7,7 +7,7 @@ import { LoadingRows } from "@/components/ui/empty";
 import { SearchInput } from "@/components/ui/field";
 import { RowMenu } from "@/components/ui/menu";
 import { LoadError } from "@/components/ui/notice";
-import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
+import { PageStack, Panel, PanelFilters, PanelHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { type Column, DataTable } from "@/components/ui/table";
 import { useInvitations } from "@/components/users/use-invitations";
@@ -64,15 +64,17 @@ export default function UsersPage() {
       {error ? <LoadError message={error} onRetry={reload} /> : null}
       <Panel>
         <PanelHead title="Users">
-          <SearchInput value={query} onChange={setQuery} label="Search users" />
-          <Select
-            bare
-            label="Filter"
-            clearLabel="All users"
-            value={filter}
-            onChange={setFilter}
-            options={Object.entries(filters).map(([value, { label }]) => ({ value, label }))}
-          />
+          <PanelFilters>
+            <SearchInput value={query} onChange={setQuery} label="Search users" />
+            <Select
+              bare
+              label="Filter"
+              clearLabel="All users"
+              value={filter}
+              onChange={setFilter}
+              options={Object.entries(filters).map(([value, { label }]) => ({ value, label }))}
+            />
+          </PanelFilters>
           <Button onClick={() => actions.openForm(null)}>New user</Button>
           <Button variant="primary" onClick={invitations.invite}>
             Invite

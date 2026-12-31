@@ -29,6 +29,16 @@
   font-weight: 400;
 }
 
+.filters,
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.actions {
+  margin-inline-start: auto;
+}
+
 .body {
   padding: 4px 16px 16px;
 }
@@ -88,6 +98,16 @@
 }
 
 @media (max-width: 640px) {
+  .filters,
+  .head > [role="group"]:not(:last-child) {
+    order: 5;
+    width: 100%;
+  }
+
+  .head > [role="group"]:not(:last-child) > button {
+    flex: 1;
+  }
+
   .head input[type="search"] {
     order: 5;
     width: 100%;

@@ -23,6 +23,16 @@ export function PanelHead({ title, note, children }: { title: ReactNode; note?: 
   );
 }
 
+/** Search and filter, on phones in a line of their own. */
+export function PanelFilters({ children }: { children: ReactNode }) {
+  return <div className={styles.filters}>{children}</div>;
+}
+
+/** Buttons that stay together when the title leaves no room. */
+export function PanelActions({ children }: { children: ReactNode }) {
+  return <div className={styles.actions}>{children}</div>;
+}
+
 export function PanelBody({ children }: { children: ReactNode }) {
   return <div className={styles.body}>{children}</div>;
 }
