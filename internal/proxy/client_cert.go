@@ -61,7 +61,7 @@ func (m *Manager) checkClientCert(w http.ResponseWriter, r **http.Request, route
 	req := *r
 	// A browser may reuse a connection for another host with the same server
 	// certificate. That one was never asked, or for something else.
-	if req.TLS != nil && req.TLS.ServerName != "" && normalizeHost(req.TLS.ServerName) != normalizeHost(req.Host) {
+	if !m.endsAtProxy(req) && req.TLS != nil && req.TLS.ServerName != "" && normalizeHost(req.TLS.ServerName) != normalizeHost(req.Host) {
 		writeProxyError(w, http.StatusMisdirectedRequest, misdirected, "this connection was made for another host")
 		return nil, misdirected
 	}
@@ -88,13 +88,18 @@ func (m *Manager) checkClientCert(w http.ResponseWriter, r **http.Request, route
 	return nil, result.Reason
 }
 
+// endsAtProxy tells whether the connection was made by a proxy in front. Its name
+// and its certificate are those of the proxy, not of the visitor.
+func (m *Manager) endsAtProxy(r *http.Request) bool {
+	return forwardingHeader(r) != "" && m.requestFromTrustedProxy(r)
+}
+
 func (m *Manager) clientCertOf(r *http.Request) clientcert.Result {
 	var state tls.ConnectionState
 	if r.TLS != nil {
 		state = *r.TLS
 	}
-	// Behind a proxy that ends TLS, the certificate would be the one of that proxy.
-	if forwardingHeader(r) != "" && (m.requestFromTrustedProxy(r) || len(state.PeerCertificates) == 0) {
+	if m.endsAtProxy(r) || forwardingHeader(r) != "" && len(state.PeerCertificates) == 0 {
 		return clientcert.Result{Reason: certBehindProxy}
 	}
 	if m.clientCerts == nil {
