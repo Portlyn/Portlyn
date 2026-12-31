@@ -315,12 +315,12 @@ func (m *Manager) InvalidateHost(ctx context.Context, host string) error {
 			invalidate = func() error { return m.cache.InvalidateAll(ctx) }
 		}
 		if err := invalidate(); err != nil {
-			return err
+			m.sharedCacheFailed(err)
 		}
 	}
 	if m.bus != nil {
 		if err := m.bus.PublishRouteChanged(ctx, host); err != nil {
-			return err
+			m.sharedCacheFailed(err)
 		}
 	}
 	if m.metrics != nil {
