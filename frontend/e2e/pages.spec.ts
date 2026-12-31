@@ -21,7 +21,7 @@ async function fill(lab: Lab) {
   await lab.api.post(`/services/${service.id}/keys`, { name: LONG });
   const add = async (path: string, data: unknown) => {
     const item = await lab.api.post(path, data);
-    const id = item.id ?? item[Object.keys(item)[0]]?.id;
+    const id = item.id ?? Object.values<{ id?: number } | null>(item).find((part) => part?.id)?.id;
     lab.onEnd(() => lab.api.delete(`${path}/${id}`));
     return item;
   };
