@@ -127,7 +127,11 @@ func (s *AppSettingsStore) SeedDefaults(ctx context.Context, cfg config.Config) 
 		return err
 	}
 
-	item := &domain.AppSettings{
+	return s.Upsert(ctx, DefaultAppSettings(cfg))
+}
+
+func DefaultAppSettings(cfg config.Config) *domain.AppSettings {
+	return &domain.AppSettings{
 		ID:                        appSettingsSingletonID,
 		FrontendBaseURL:           cfg.FrontendBaseURL,
 		AuthBrandName:             "Portlyn",
@@ -169,7 +173,6 @@ func (s *AppSettingsStore) SeedDefaults(ctx context.Context, cfg config.Config) 
 		SMTPPort:                  587,
 		SMTPEncryption:            "starttls",
 	}
-	return s.Upsert(ctx, item)
 }
 
 func (s *AppSettingsStore) MigrateStoredSecrets(ctx context.Context) (int, error) {

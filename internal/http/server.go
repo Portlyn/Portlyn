@@ -83,6 +83,7 @@ type Server struct {
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
 	monitoring       *store.MonitorStore
+	setup            setupControl
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -293,6 +294,10 @@ func (s *Server) Router() stdhttp.Handler {
 
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRole(domain.RoleAdmin))
+				r.Use(s.setupLockMiddleware)
+				r.Get("/setup", s.handleGetSetup)
+				r.Get("/setup/export", s.handleExportSetup)
+				r.Post("/setup/apply", s.handleApplySetup)
 				r.Get("/nodes", s.handleListNodes)
 				r.Get("/nodes/{id}", s.handleGetNode)
 				r.Get("/domains", s.handleListDomains)

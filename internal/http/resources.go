@@ -100,6 +100,9 @@ func (s *Server) certInfoForService(ctx context.Context, item domain.Service) ac
 
 func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service) serviceHealthInfo {
 	checkedAt := time.Now().UTC()
+	if s.setup.rehearsal {
+		return serviceHealthInfo{Status: "pending", Reason: "not_deployed", CheckedAt: checkedAt}
+	}
 	if !item.Enabled {
 		return serviceHealthInfo{Status: "paused", Reason: "paused", CheckedAt: checkedAt}
 	}

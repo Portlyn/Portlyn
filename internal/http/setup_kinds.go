@@ -1,0 +1,225 @@
+package http
+
+import (
+	"encoding/json"
+	stdhttp "net/http"
+	"reflect"
+	"slices"
+	"strings"
+
+	"portlyn/internal/domain"
+	"portlyn/internal/setup"
+)
+
+// setupKind says how the entries of one section map to the API. The fields
+// come from the request types, so a new field of the API works in files too.
+type setupKind struct {
+	section string
+	word    string
+	api     string
+	request any
+	// key is the field that names an entry.
+	key string
+	// rename lists request fields that refer to something else by number, and
+	// what they are called in the file, where they refer to it by name.
+	rename map[string]setupRef
+	skip   []string
+	// later are fields that only an update accepts.
+	later    []setupField
+	defaults map[string]any
+	create   func(*Server) stdhttp.HandlerFunc
+	update   func(*Server) stdhttp.HandlerFunc
+	remove   func(*Server) stdhttp.HandlerFunc
+}
+
+type setupRef struct {
+	field   string
+	section string
+}
+
+type setupField struct {
+	name string
+	typ  reflect.Type
+	tag  string
+	ref  *setupRef
+}
+
+var setupPolicyRefs = map[string]string{"allowed_groups": setup.Groups, "allowed_service_groups": setup.ServiceGroups}
+
+var setupKinds = []setupKind{
+	{
+		section: setup.Nodes, word: "node", api: "nodes", key: "name", request: createNodeRequest{},
+		skip:   []string{"last_seen_at", "version", "status"},
+		create: func(s *Server) stdhttp.HandlerFunc { return s.handleCreateNode },
+		update: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateNode },
+		remove: func(s *Server) stdhttp.HandlerFunc { return s.handleDeleteNode },
+		defaults: map[string]any{
+			"heartbeat_auth_mode": "token",
+		},
+	},
+	{
+		section: setup.Users, word: "user", api: "users", key: "email", request: createUserRequest{},
+		defaults: map[string]any{"role": domain.RoleViewer, "active": true},
+		create:   func(s *Server) stdhttp.HandlerFunc { return s.handleCreateUser },
+		update:   func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateUser },
+		remove:   func(s *Server) stdhttp.HandlerFunc { return s.handleDeleteUser },
+	},
+	{
+		section: setup.Groups, word: "group", api: "groups", key: "name", request: createGroupRequest{},
+		later:  []setupField{{name: "members", typ: reflect.TypeFor[[]string]()}},
+		create: func(s *Server) stdhttp.HandlerFunc { return s.handleCreateGroup },
+		update: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateGroup },
+		remove: func(s *Server) stdhttp.HandlerFunc { return s.handleDeleteGroup },
+	},
+	{
+		section: setup.DNSProviders, word: "DNS provider", api: "dns-providers", key: "name", request: createDNSProviderRequest{},
+		defaults: map[string]any{"is_active": true},
+		create:   func(s *Server) stdhttp.HandlerFunc { return s.handleCreateDNSProvider },
+		update:   func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateDNSProvider },
+		remove:   func(s *Server) stdhttp.HandlerFunc { return s.handleDeleteDNSProvider },
+	},
+	{
+		section: setup.Domains, word: "domain", api: "domains", key: "name", request: createDomainRequest{},
+		skip:     []string{"auto_certificate", "dns_provider_id"},
+		defaults: map[string]any{"type": "root"},
+		create:   func(s *Server) stdhttp.HandlerFunc { return s.handleCreateDomain },
+		update:   func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateDomain },
+		remove:   func(s *Server) stdhttp.HandlerFunc { return s.handleDeleteDomain },
+	},
+	{
+		section: setup.ServiceGroups, word: "service group", api: "service-groups", key: "name", request: createServiceGroupRequest{},
+		skip:     []string{"service_ids"},
+		defaults: map[string]any{"default_access_policy": map[string]any{"access_mode": domain.AccessModeAuthenticated}},
+		create:   func(s *Server) stdhttp.HandlerFunc { return s.handleCreateServiceGroup },
+		update:   func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateServiceGroup },
+		remove:   func(s *Server) stdhttp.HandlerFunc { return s.handleDeleteServiceGroup },
+	},
+	{
+		section: setup.Services, word: "service", api: "services", key: "name", request: createServiceRequest{},
+		rename: map[string]setupRef{
+			"domain_id":         {"domain", setup.Domains},
+			"node_id":           {"node", setup.Nodes},
+			"service_group_ids": {"service_groups", setup.ServiceGroups},
+		},
+		skip:  []string{"node", "clear_node_id", "auth_policy"},
+		later: []setupField{{name: "enabled", typ: reflect.TypeFor[bool]()}},
+		defaults: map[string]any{
+			"path": "/", "tls_mode": "offload", "enabled": true,
+			"access_policy": map[string]any{"access_mode": domain.AccessModeAuthenticated},
+		},
+		create: func(s *Server) stdhttp.HandlerFunc { return s.handleCreateService },
+		update: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateService },
+		remove: func(s *Server) stdhttp.HandlerFunc { return s.handleDeleteService },
+	},
+	{
+		section: setup.Ports, word: "port", api: "port-forwards", key: "name", request: createPortForwardRequest{},
+		rename:   map[string]setupRef{"node_id": {"node", setup.Nodes}},
+		defaults: map[string]any{"port_count": float64(1), "enabled": true, "protocol": domain.PortProtocolTCP},
+		create:   func(s *Server) stdhttp.HandlerFunc { return s.handleCreatePortForward },
+		update:   func(s *Server) stdhttp.HandlerFunc { return s.handleUpdatePortForward },
+		remove:   func(s *Server) stdhttp.HandlerFunc { return s.handleDeletePortForward },
+	},
+}
+
+func setupKindOf(section string) *setupKind {
+	for i := range setupKinds {
+		if setupKinds[i].section == section {
+			return &setupKinds[i]
+		}
+	}
+	return nil
+}
+
+// fields returns what an entry can contain, the name first.
+func (k *setupKind) fields() []setupField {
+	out := requestFields(reflect.TypeOf(k.request), func(field *setupField) bool {
+		if slices.Contains(k.skip, field.name) {
+			return false
+		}
+		if ref, ok := k.rename[field.name]; ok {
+			field.name, field.ref = ref.field, &ref
+		}
+		return true
+	})
+	return append(out, k.later...)
+}
+
+func requestFields(typ reflect.Type, keep func(*setupField) bool) []setupField {
+	var out []setupField
+	for i := range typ.NumField() {
+		item := typ.Field(i)
+		name, _, _ := strings.Cut(item.Tag.Get("json"), ",")
+		field := setupField{name: name, typ: item.Type, tag: item.Tag.Get("validate")}
+		if keep(&field) {
+			out = append(out, field)
+		}
+	}
+	return out
+}
+
+// SetupFieldOrder lists the fields of a section in the order of the API.
+func SetupFieldOrder(section string) []string {
+	kind := setupKindOf(section)
+	names := make([]string, 0, 32)
+	for _, field := range kind.fields() {
+		names = append(names, field.name)
+	}
+	return names
+}
+
+// setupSettings are the requests that change settings. The prefix keeps names
+// apart that only make sense on their own page.
+var setupSettings = []struct {
+	request any
+	prefix  string
+	skip    []string
+	handler func(*Server) stdhttp.HandlerFunc
+	// live settings also start or stop something in the running hub.
+	live bool
+}{
+	{request: updateAuthSettingsRequest{}, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateAuthSettings }},
+	{request: updateAlertSettingsRequest{}, prefix: "alert_", handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateAlertSettings }},
+	{request: updateNetworkSettingsRequest{}, live: true, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateNetworkSettings }},
+	{request: updateTunnelSettingsRequest{}, prefix: "tunnel_", live: true, handler: func(s *Server) stdhttp.HandlerFunc { return s.handleUpdateTunnelSettings }},
+}
+
+func setupSettingFields() []setupField {
+	var out []setupField
+	for _, group := range setupSettings {
+		out = append(out, requestFields(reflect.TypeOf(group.request), func(field *setupField) bool {
+			field.name = group.prefix + field.name
+			return true
+		})...)
+	}
+	return out
+}
+
+func jsonMap(value any) map[string]any {
+	data, _ := json.Marshal(value)
+	out := map[string]any{}
+	_ = json.Unmarshal(data, &out)
+	return out
+}
+
+func isEmptyValue(value any) bool {
+	switch typed := value.(type) {
+	case nil:
+		return true
+	case string:
+		return typed == ""
+	case bool:
+		return !typed
+	case float64:
+		return typed == 0
+	case []any:
+		return len(typed) == 0
+	case map[string]any:
+		for _, item := range typed {
+			if !isEmptyValue(item) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}

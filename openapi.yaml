@@ -1769,6 +1769,85 @@ paths:
         "200": { description: Rotated, content: { application/json: { schema: { $ref: "#/components/schemas/ClientConfig" } } } }
         "404": { description: Not found }
 
+  /setup:
+    get:
+      summary: Show the setup file the hub follows and what comes from it
+      responses:
+        "200":
+          description: Setup file
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  file: { type: string }
+                  checked_at: { type: string, format: date-time }
+                  problem: { type: string }
+                  notes: { type: array, items: { type: string } }
+                  entries:
+                    type: object
+                    description: IDs of the locked entries by section
+                    additionalProperties: { type: array, items: { type: integer } }
+                  settings: { type: array, items: { type: string } }
+
+  /setup/export:
+    get:
+      summary: Download the setup as a file, without secrets
+      parameters:
+        - in: query
+          name: service_id
+          description: Only this service
+          schema: { type: integer }
+      responses:
+        "200": { description: Setup, content: { application/yaml: { schema: { type: string } } } }
+        "404": { description: Service not found }
+
+  /setup/apply:
+    post:
+      summary: Apply a setup file completely or not at all
+      description: References to secrets are not looked up on the hub. Send the secrets themselves, or leave out those the hub already has.
+      parameters:
+        - in: query
+          name: dry_run
+          schema: { type: boolean }
+        - in: query
+          name: prune
+          description: Delete what is missing in the sections of the file
+          schema: { type: boolean }
+      requestBody:
+        required: true
+        content: { application/yaml: { schema: { type: string } } }
+      responses:
+        "200":
+          description: What changed, or would change
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  applied: { type: boolean }
+                  notes: { type: array, items: { type: string } }
+                  changes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        action: { type: string, enum: [create, change, delete] }
+                        section: { type: string }
+                        kind: { type: string }
+                        name: { type: string }
+                        id: { type: integer }
+                        fields:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              name: { type: string }
+                              from: { type: string }
+                              to: { type: string }
+                              secret: { type: boolean }
+        "400": { description: Problems in the file, one per line }
+
   /port-forwards:
     get:
       summary: List port forwards
