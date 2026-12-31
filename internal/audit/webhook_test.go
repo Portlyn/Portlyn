@@ -132,7 +132,9 @@ func TestAFloodOfEventsDoesNotPileUp(t *testing.T) {
 	dispatcher.client, dispatcher.pauses, dispatcher.waiting = server.Client(), []time.Duration{300 * time.Millisecond}, make(chan struct{}, 2)
 	var all sync.WaitGroup
 	for range 20 {
-		all.Go(func() { dispatcher.fire(domain.AuditWebhook{ID: 1, URL: server.URL}, webhookPayload{Event: "login_failed"}) })
+		all.Go(func() {
+			dispatcher.fire(domain.AuditWebhook{ID: 1, URL: server.URL}, webhookPayload{Event: "login_failed"})
+		})
 	}
 	all.Wait()
 	if got := sent.Load(); got < 20 || got > 30 {
