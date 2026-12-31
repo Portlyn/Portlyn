@@ -1,4 +1,4 @@
-import { serviceOrigin } from "@/lib/service-host";
+import { servicePublicURL } from "@/lib/service-host";
 
 export interface MyApp {
   id: number;
@@ -15,7 +15,7 @@ const FEW = 8;
 const RECENT = 4;
 
 export function appURL(app: MyApp) {
-  return `${serviceOrigin(app.host)}${app.path === "/" ? "" : app.path}`;
+  return servicePublicURL({ hostname: app.host, path: app.path });
 }
 
 function recentlyOpened(apps: MyApp[]) {

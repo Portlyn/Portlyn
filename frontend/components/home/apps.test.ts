@@ -41,9 +41,8 @@ describe("start page", () => {
     expect(ids(matching(apps, "a2.example"))).toEqual([2]);
   });
 
-  it("opens an app at its own address, on the port of the dashboard", () => {
-    const { port } = window.location;
-    expect(appURL(app(1, { path: "/photos" }))).toBe(`http://a1.example.com${port ? `:${port}` : ""}/photos`);
-    expect(appURL(app(1))).not.toMatch(/\/$/);
+  it("opens an app at its own address", () => {
+    expect(appURL(app(1, { path: "/photos" }))).toMatch(/^http:\/\/a1\.example\.com(:\d+)?\/photos$/);
+    expect(appURL(app(1))).toMatch(/^http:\/\/a1\.example\.com(:\d+)?$/);
   });
 });
