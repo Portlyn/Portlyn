@@ -92,6 +92,7 @@ type Server struct {
 	nodeChanges      nodeChanges
 	inContainer      bool
 	lookupHost       func(ctx context.Context, host string) ([]netip.Addr, error)
+	clientCerts      *store.ClientCertificateStore
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -194,6 +195,7 @@ func NewServer(
 		bootWarnings:     append([]StatusCondition(nil), bootWarnings...),
 		nodeChanges:      nodeChanges{trigger: make(chan struct{}, 1)},
 		inContainer:      updatecheck.InContainer(),
+		clientCerts:      store.NewClientCertificateStore(db, cfg.DataEncryptionSecrets()),
 		lookupHost: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		},
@@ -271,6 +273,7 @@ func (s *Server) Router() stdhttp.Handler {
 		r.Get("/auth/oidc/start", s.handleOIDCStart)
 		r.Get("/auth/oidc/callback", s.handleOIDCCallback)
 		r.Get("/auth/config", s.handleAuthConfig)
+		r.Get("/client-certificates/file", s.handleClientCertificateFile)
 		r.Post("/nodes/enroll", s.handleEnrollNode)
 		r.Post("/nodes/{id}/heartbeat", s.handleHeartbeatNode)
 		r.Post("/nodes/{id}/wg-bootstrap", s.handleNodeSelfBootstrap)
@@ -438,6 +441,13 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/services/{id}/keys", s.handleListServiceKeys)
 				r.Post("/services/{id}/keys", s.handleCreateServiceKey)
 				r.Delete("/services/{id}/keys/{keyId}", s.handleDeleteServiceKey)
+
+				r.Get("/client-certificates", s.handleListClientCertificates)
+				r.Post("/client-certificates", s.handleCreateClientCertificate)
+				r.Post("/client-certificates/{id}/revoke", s.handleRevokeClientCertificate)
+				r.Get("/client-authorities", s.handleListClientAuthorities)
+				r.Post("/client-authorities", s.handleCreateClientAuthority)
+				r.Delete("/client-authorities/{id}", s.handleDeleteClientAuthority)
 
 				r.Get("/audit-webhooks", s.handleListAuditWebhooks)
 				r.Post("/audit-webhooks", s.handleCreateAuditWebhook)

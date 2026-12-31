@@ -50,7 +50,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Per service routes by domain and path
 - Raw TCP and UDP port forwards for game servers, SSH and the like, directly or through a node
 - Access modes: `public`, `authenticated`, `restricted`
-- Access methods per route: session, OIDC SSO, PIN, email code, shared link
+- Access methods per route: session, OIDC SSO, PIN, email code, shared link, device certificate
 - Keys per service for mobile apps and scripts, limited to paths and reading if needed, and ready rules for the mobile apps of Jellyfin, Immich, Nextcloud, Home Assistant and others
 - User groups and service groups for reusable policy
 - Access windows with timezone aware weekday and time ranges

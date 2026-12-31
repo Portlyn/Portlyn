@@ -1,7 +1,7 @@
 "use client";
 
 import { Choices, Switch, TextField } from "@/components/ui/field";
-import { MultiSelect, TagsField } from "@/components/ui/select";
+import { MultiSelect, Select, TagsField } from "@/components/ui/select";
 import type { TagParseResult } from "@/lib/access-rules";
 import type { AccessDraft, Who } from "@/lib/service-access";
 import type { Group } from "@/lib/types";
@@ -16,7 +16,13 @@ const options: Array<{ value: Who; label: string; hint?: string }> = [
   { value: "members", label: "Only some groups" },
   { value: "email", label: "People with a code by email" },
   { value: "pin", label: "People who know a PIN" },
+  { value: "certificate", label: "Devices with a certificate" },
   { value: "public", label: "Anyone, without signing in" }
+];
+
+const certificateOptions = [
+  { value: "required", label: "Needed as well" },
+  { value: "accepted", label: "Replaces the sign-in" }
 ];
 
 export function WhoFields({
@@ -43,10 +49,10 @@ export function WhoFields({
         onChange={(who) => onChange({ who })}
         options={inheritLabel ? [{ value: "inherit", label: inheritLabel }, ...options] : options}
       />
-      {draft.who === "members" ? (
+      {draft.who === "members" || draft.who === "certificate" ? (
         <MultiSelect
           label="Groups"
-          placeholder="Choose"
+          placeholder={draft.who === "members" ? "Choose" : "Every certificate"}
           options={[
             { value: "role:admin", label: "Admins" },
             { value: "role:viewer", label: "Viewers" },
@@ -82,6 +88,16 @@ export function WhoFields({
       ) : null}
       {draft.who === "pin" || draft.who === "email" ? (
         <TextField label="Hint for visitors" placeholder="None" value={draft.hint} onChange={(hint) => onChange({ hint })} />
+      ) : null}
+      {["account", "members", "email", "pin"].includes(draft.who) ? (
+        <Select
+          label="Device certificate"
+          clearLabel="Not asked for"
+          placeholder="Not asked for"
+          options={certificateOptions}
+          value={draft.certificate || null}
+          onChange={(value) => onChange({ certificate: (value ?? "") as AccessDraft["certificate"] })}
+        />
       ) : null}
     </>
   );

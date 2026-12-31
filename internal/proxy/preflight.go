@@ -21,6 +21,11 @@ func isMarkedPreflight(r *http.Request) bool {
 }
 
 func openToEverybody(route Route) bool {
+	return opensWithoutSignIn(route) && route.clientCertDemand() == ""
+}
+
+// opensWithoutSignIn may still ask for a device certificate.
+func opensWithoutSignIn(route Route) bool {
 	mode := route.EffectivePolicy.AccessMode
 	return (mode == "" || mode == domain.AccessModePublic) && normalizedAccessMethod(route.EffectiveMethod) == domain.AccessMethodSession
 }

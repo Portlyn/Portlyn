@@ -20,6 +20,8 @@ func normalizeOptionalAccessMethod(value string) string {
 		return domain.AccessMethodPIN
 	case domain.AccessMethodEmailCode:
 		return domain.AccessMethodEmailCode
+	case domain.AccessMethodClientCert:
+		return domain.AccessMethodClientCert
 	default:
 		return ""
 	}
@@ -66,9 +68,21 @@ func buildAccessMethodConfig(method string, req accessMethodConfigRequest, exist
 			delete(out, "allowed_emails")
 		}
 	default:
-		return domain.JSONObject{}
+		out = domain.JSONObject{}
+		if value, ok := existing[domain.ClientCertKey]; ok {
+			out[domain.ClientCertKey] = value
+		}
 	}
+	setClientCert(out, method, req.ClientCert)
 	return out
+}
+
+func setClientCert(config domain.JSONObject, method string, value *string) {
+	if method == domain.AccessMethodClientCert || value != nil && *value == "" {
+		delete(config, domain.ClientCertKey)
+	} else if value != nil {
+		config[domain.ClientCertKey] = *value
+	}
 }
 
 func sanitizeAccessMethodConfig(method string, value domain.JSONObject) domain.JSONObject {
@@ -92,6 +106,9 @@ func sanitizeAccessMethodConfig(method string, value domain.JSONObject) domain.J
 		if allowedEmails := stringSliceFromAny(value["allowed_emails"]); len(allowedEmails) > 0 {
 			out["allowed_emails"] = normalizeAllowedEmails(allowedEmails)
 		}
+	}
+	if demand := domain.ClientCertDemand(method, value); demand != "" && demand != domain.ClientCertOnly {
+		out[domain.ClientCertKey] = demand
 	}
 	return out
 }
@@ -261,7 +278,8 @@ func serviceGroupServices(items []domain.Service) []map[string]any {
 func serviceRiskAssessment(item domain.Service, accessMode, method string, config domain.JSONObject, settings *domain.AppSettings) (string, []string) {
 	score := 0
 	reasons := make([]string, 0)
-	if accessMode == domain.AccessModePublic {
+	demand := domain.ClientCertDemand(method, config)
+	if accessMode == domain.AccessModePublic && (demand == "" || demand == domain.ClientCertAccepted) {
 		score += 3
 		reasons = append(reasons, "public access")
 	}

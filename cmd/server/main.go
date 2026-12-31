@@ -24,6 +24,7 @@ import (
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
 	"portlyn/internal/backup"
+	"portlyn/internal/clientcert"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
@@ -429,6 +430,15 @@ func main() {
 			AccessLog:                   accessLog,
 		},
 	)
+
+	clientCerts := store.NewClientCertificateStore(db, cfg.DataEncryptionSecrets())
+	if _, err := clientCerts.ReencryptKeys(context.Background()); err != nil {
+		logger.Error("failed to migrate the keys of client certificate authorities", "error", err)
+		os.Exit(1)
+	}
+	certChecker := &clientcert.Checker{Certificates: clientCerts, Users: userStore, Groups: groupStore, Logger: logger}
+	proxyManager.SetClientCertificates(certChecker)
+	acmeManager.SetClientCertificates(proxyManager.AsksForClientCert, certChecker.Pool)
 
 	healthChecks := []apihttp.HealthCheck{
 		apihttp.NewDBHealthCheck(func(ctx context.Context) error {

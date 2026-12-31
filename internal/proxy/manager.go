@@ -58,6 +58,7 @@ type Manager struct {
 	forwarders                *forwarderDetector
 	forwarderHook             func(context.Context, domain.ForwarderReport)
 	visits                    *visitTracker
+	clientCerts               ClientCertChecker
 }
 
 type RuntimeRoute struct {
@@ -494,12 +495,22 @@ func (m *Manager) Handler() http.Handler {
 		}
 		allowedByRule := matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
 		preflight := !allowedByRule && !openToEverybody(route) && isCORSPreflight(r)
+
+		var device *clientcert.Result
 		if !allowedByRule && !preflight {
-			if done, why := m.openWithKey(writer, r, &route, key, path); done != "" {
-				outcome, reason = done, why
+			var refused string
+			if device, refused = m.checkClientCert(writer, &r, route); refused != "" {
+				outcome = "denied"
+				reason = refused
 				return
 			}
-			allowedByRule = route.OpenedByKey != nil
+			if device == nil {
+				if done, why := m.openWithKey(writer, r, &route, key, path); done != "" {
+					outcome, reason = done, why
+					return
+				}
+				allowedByRule = route.OpenedByKey != nil
+			}
 		}
 
 		var groupIDs []uint
@@ -508,6 +519,11 @@ func (m *Manager) Handler() http.Handler {
 			r, ok = asPreflight(r), true
 		} else if allowedByRule {
 			ok = true
+		} else if device != nil {
+			user, groupIDs, ok, sharedLink = device.User, device.GroupIDs, true, false
+			if user == nil && route.EffectivePolicy.AccessMode != domain.AccessModeRestricted {
+				user, groupIDs, _, _ = m.authenticateProxyRequest(r)
+			}
 		} else if sharedLink {
 			user, groupIDs, _, _ = m.authenticateProxyRequest(r)
 			ok = true
@@ -558,7 +574,7 @@ func (m *Manager) Handler() http.Handler {
 			refuse(writer, r, http.StatusServiceUnavailable, "target_degraded", "target temporarily degraded after repeated upstream failures", notAnswering(route))
 			return
 		}
-		if !allowedByRule && !preflight {
+		if !allowedByRule && !preflight && device == nil {
 			tied, leave := m.followVisit(r, route, user, sharedLink)
 			defer leave()
 			r = tied
@@ -723,6 +739,9 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 			args = append(args, "service_key", route.OpenedByKey.Name)
 		}
 	}
+	if name := clientCertName(r); name != "" {
+		details["client_cert"] = name
+	}
 	if rule != nil {
 		args = append(args, "access_rule", rule.Index, "access_rule_name", rule.Name, "access_rule_action", rule.Action)
 		details["access_rule"] = rule.Index
@@ -756,6 +775,7 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 			Country:    place.Country,
 			ASN:        place.ASN,
 			Operator:   place.Operator,
+			ClientCert: clientCertName(r),
 		}
 		if route != nil {
 			entry.ServiceID = route.ServiceID
@@ -783,7 +803,7 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		}
 		m.metrics.ObserveProxyRequest(serviceName, outcome, statusCode, latency)
 	}
-	if m.audit != nil && outcome == "denied" && reason != "login_required" {
+	if m.audit != nil && outcome == "denied" && reason != "login_required" && reason != misdirected {
 		key := remoteAddr + "|" + normalizeHost(r.Host) + "|" + reason
 		allowed, suppressed := m.deniedAudit.allow(key, time.Now())
 		if !allowed {

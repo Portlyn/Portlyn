@@ -53,6 +53,8 @@ func models() []any {
 		&domain.SharedLink{},
 		&domain.Visit{},
 		&domain.ServiceKey{},
+		&domain.ClientAuthority{},
+		&domain.ClientCertificate{},
 	}
 }
 

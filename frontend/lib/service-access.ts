@@ -1,6 +1,6 @@
 import type { AccessMethod, AccessMethodConfig, AccessMode, AccessPolicy, AuthPolicy, Service, ServiceGroup, UserRole } from "@/lib/types";
 
-export type Who = "public" | "account" | "members" | "pin" | "email" | "inherit";
+export type Who = "public" | "account" | "members" | "pin" | "email" | "certificate" | "inherit";
 
 /** What services and service groups have in common. */
 export interface AccessSource {
@@ -21,6 +21,8 @@ export interface AccessDraft {
   hint: string;
   /** Addresses, or a single domain. */
   emails: string[];
+  /** A device certificate next to the sign-in. */
+  certificate: "" | "required" | "accepted";
 }
 
 export function sourceOfService(service: Partial<Service>): AccessSource {
@@ -43,10 +45,11 @@ export function sourceOfGroup(group: Partial<ServiceGroup>): AccessSource {
   };
 }
 
-export function whoOf(source: Pick<AccessSource, "mode" | "method">): Exclude<Who, "inherit"> {
+export function whoOf(source: Pick<AccessSource, "mode" | "method"> & Partial<AccessSource>): Exclude<Who, "inherit"> {
+  if (source.method === "client_cert") return "certificate";
   if (source.method === "pin") return "pin";
   if (source.method === "email_code") return "email";
-  if (source.mode === "public" && source.method !== "oidc_only") return "public";
+  if (source.mode === "public" && source.method !== "oidc_only") return source.config?.client_cert === "required" ? "certificate" : "public";
   return source.mode === "restricted" ? "members" : "account";
 }
 
@@ -59,12 +62,13 @@ export function draftOf(source: AccessSource, inherit = false): AccessDraft {
     members: [...source.roles.map((role) => `role:${role}`), ...source.groups.map((id) => `group:${id}`)],
     pin: "",
     hint: source.config?.hint ?? "",
-    emails: emails.length > 0 ? emails : domain ? [domain] : []
+    emails: emails.length > 0 ? emails : domain ? [domain] : [],
+    certificate: source.config?.client_cert ?? ""
   };
 }
 
 function policyOf(draft: AccessDraft): AccessPolicy {
-  const restricted = draft.who === "members";
+  const restricted = draft.who === "members" || (draft.who === "certificate" && draft.members.length > 0);
   return {
     access_mode: draft.who === "public" ? "public" : restricted ? "restricted" : "authenticated",
     allowed_roles: restricted
@@ -78,6 +82,7 @@ function policyOf(draft: AccessDraft): AccessPolicy {
 function methodOf(draft: AccessDraft): AccessMethod {
   if (draft.who === "pin") return "pin";
   if (draft.who === "email") return "email_code";
+  if (draft.who === "certificate") return "client_cert";
   if (draft.who === "inherit") return "";
   return draft.sso && draft.who !== "public" ? "oidc_only" : "session";
 }
@@ -102,7 +107,8 @@ export interface AccessPayload {
 }
 
 export function accessPayload(draft: AccessDraft): AccessPayload {
-  return { policy: policyOf(draft), method: methodOf(draft), config: configOf(draft) };
+  const beside = draft.who !== "public" && draft.who !== "certificate" && draft.who !== "inherit";
+  return { policy: policyOf(draft), method: methodOf(draft), config: { ...configOf(draft), client_cert: beside ? draft.certificate : "" } };
 }
 
 /** Older clients of the API still read this field. */
@@ -125,7 +131,7 @@ export function accessProblem(draft: AccessDraft, pinExists: boolean): Partial<R
   return {};
 }
 
-function memberNames(source: Pick<AccessSource, "roles" | "groups">, groupNames: Map<number, string>) {
+export function memberNames(source: Pick<AccessSource, "roles" | "groups">, groupNames: Map<number, string>) {
   return [
     ...source.roles.map((role) => (role === "admin" ? "Admins" : "Viewers")),
     ...source.groups.map((id) => groupNames.get(id) ?? `Group ${id}`)
@@ -133,6 +139,12 @@ function memberNames(source: Pick<AccessSource, "roles" | "groups">, groupNames:
 }
 
 export function whoText(source: AccessSource, groupNames: Map<number, string>) {
+  const who = signInText(source, groupNames);
+  if (whoOf(source) === "certificate" || whoOf(source) === "public" || !source.config?.client_cert) return who;
+  return source.config.client_cert === "required" ? `${who} and certificate` : `${who} or certificate`;
+}
+
+function signInText(source: AccessSource, groupNames: Map<number, string>) {
   switch (whoOf(source)) {
     case "public":
       return "Public";
@@ -140,6 +152,8 @@ export function whoText(source: AccessSource, groupNames: Map<number, string>) {
       return "PIN";
     case "email":
       return "Email code";
+    case "certificate":
+      return "Device certificate";
     case "members":
       return memberNames(source, groupNames).join(", ") || "Nobody";
     default:

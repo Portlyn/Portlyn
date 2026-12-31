@@ -20,6 +20,8 @@ type explainRequest struct {
 	Time      string `json:"time"`
 	Method    string `json:"method"`
 	Path      string `json:"path"`
+
+	ClientCertificateID uint `json:"client_certificate_id"`
 }
 
 type explainStep struct {
@@ -85,7 +87,7 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 	s.explainNetwork(e, item, client)
 	rule := explainRules(e, item, client, req.Path)
 	if rule != domain.AccessRuleAllow && rule != domain.AccessRuleDeny {
-		s.explainLogin(r.Context(), e, item, rule, strings.TrimSpace(req.UserEmail))
+		s.explainLogin(r.Context(), e, item, rule, strings.TrimSpace(req.UserEmail), req.ClientCertificateID)
 	}
 	if len(item.AccessWindows) > 0 {
 		open, _ := proxy.AccessWindowsOpen(item.AccessWindows, at)
@@ -192,14 +194,18 @@ func explainRules(e *explanation, item *domain.Service, client netip.Addr, path 
 	return rule.Action
 }
 
-func (s *Server) explainLogin(ctx context.Context, e *explanation, item *domain.Service, rule, email string) {
-	policy, method, _, group := proxy.EffectiveAccessForService(*item)
+func (s *Server) explainLogin(ctx context.Context, e *explanation, item *domain.Service, rule, email string, certID uint) {
+	policy, method, config, group := proxy.EffectiveAccessForService(*item)
 	if group != nil {
 		e.add("service_group", "info", "Access is set in the service group "+group.Name+".")
 	}
 	mode := policy.AccessMode
 	if rule == domain.AccessRuleAuthenticate && mode == domain.AccessModePublic {
 		mode = domain.AccessModeAuthenticated
+	}
+	policy.AccessMode = mode
+	if s.explainClientCert(ctx, e, domain.ClientCertDemand(method, config), policy, certID) {
+		return
 	}
 	switch {
 	case method == domain.AccessMethodPIN:

@@ -6,6 +6,7 @@ import { Suspense, useRef, useState } from "react";
 import type { ExplainResponse } from "@/components/access-tester/checks";
 import { type Outcome, Result } from "@/components/access-tester/result";
 import styles from "@/components/access-tester/tester.module.css";
+import { asksForCertificate, CERTIFICATES, type DeviceCertificate } from "@/components/device-certificates/device-certificates";
 import { Button } from "@/components/ui/button";
 import { LoadingRows } from "@/components/ui/empty";
 import { Form, TextField } from "@/components/ui/field";
@@ -19,7 +20,7 @@ import type { Service, User } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useResource } from "@/lib/use-resource";
 
-const empty = { email: "", address: "", path: "", time: "" };
+const empty = { email: "", address: "", path: "", time: "", certificate: "" };
 
 function isAddress(value: string) {
   const result = parseSource(value);
@@ -36,7 +37,7 @@ export default function AccessTesterPage() {
 
 function AccessTester() {
   const { data, error, reload } = useResource(
-    () => Promise.all([apiFetch<Service[]>("/api/v1/services"), apiFetch<User[]>("/api/v1/users")]),
+    () => Promise.all([apiFetch<Service[]>("/api/v1/services"), apiFetch<User[]>("/api/v1/users"), apiFetch<DeviceCertificate[]>(CERTIFICATES)]),
     "Services could not be loaded."
   );
   const [serviceID, setServiceID] = useState(useSearchParams().get("service"));
@@ -47,7 +48,7 @@ function AccessTester() {
   const { busy, run } = useAction();
   const update = (next: Partial<typeof empty>) => setDraft((current) => ({ ...current, ...next }));
 
-  const [services, users] = data ?? [[], []];
+  const [services, users, certificates] = data ?? [[], [], []];
   const service = services.find((item) => String(item.id) === serviceID) ?? services[0];
   const address = draft.address.trim();
   const addressError = address && !isAddress(address) ? "A single IP address" : null;
@@ -63,6 +64,7 @@ function AccessTester() {
         method: "POST",
         body: JSON.stringify({
           user_email: email || undefined,
+          client_certificate_id: asksForCertificate(service) ? Number(draft.certificate) || undefined : undefined,
           client_ip: address || undefined,
           path: draft.path.trim() || undefined,
           time: draft.time ? new Date(draft.time).toISOString() : undefined
@@ -108,6 +110,16 @@ function AccessTester() {
                     </option>
                   ))}
                 </datalist>
+                {service && asksForCertificate(service) ? (
+                  <Select
+                    label="Device certificate"
+                    clearLabel="None"
+                    placeholder="None"
+                    options={certificates.map((item) => ({ value: String(item.id), label: item.name }))}
+                    value={draft.certificate || null}
+                    onChange={(certificate) => update({ certificate: certificate ?? "" })}
+                  />
+                ) : null}
                 <TextField
                   label="IP address"
                   hint="Needed for network limits and access rules"

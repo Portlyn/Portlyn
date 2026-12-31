@@ -166,6 +166,7 @@ var migrations = []Migration{
 	sharedLinksMigration,
 	serviceKeysMigration,
 	appShortcuts,
+	clientCertificates,
 }
 
 // Each migration commits together with its bookkeeping row, so a crash

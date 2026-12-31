@@ -110,7 +110,7 @@ func takeKeyFromQuery(target *url.URL) string {
 // means that the request is answered. In a browser a wrong key leads to the
 // normal sign-in.
 func (m *Manager) openWithKey(w http.ResponseWriter, r *http.Request, route *Route, sent sentKey, path string) (outcome, reason string) {
-	if sent.value == "" || m.auth == nil || openToEverybody(*route) {
+	if sent.value == "" || m.auth == nil || opensWithoutSignIn(*route) {
 		return "", ""
 	}
 	key, err := m.auth.CheckServiceKey(r.Context(), sent.value, route.ServiceID, m.authoritativeClientIP(r))

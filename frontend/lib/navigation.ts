@@ -46,6 +46,7 @@ export const sections: Section[] = [
     pages: [
       { label: "Users", href: "/users" },
       { label: "Groups", href: "/groups" },
+      { label: "Device certificates", href: "/device-certificates" },
       { label: "Tester", href: "/access-tester" }
     ]
   },
