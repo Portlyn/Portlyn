@@ -164,10 +164,17 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		}
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		m.recordTargetFailure(config.TargetURL, err)
+		// Whoever hangs up, or needs no sign-in, must not close the service for the others.
+		if r.Context().Err() == nil && !isMarkedPreflight(r) {
+			m.recordTargetFailure(config.TargetURL, err)
+		}
 		refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", visitorPage{Title: config.ServiceName + " is not answering", Text: "Try again in a few minutes.", Retry: true})
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
+		if isMarkedPreflight(resp.Request) {
+			keepPreflightAnswer(resp)
+			return nil
+		}
 		if resp.StatusCode >= http.StatusBadGateway {
 			m.recordTargetFailure(config.TargetURL, fmt.Errorf("returned status %d", resp.StatusCode))
 			return nil

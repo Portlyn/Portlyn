@@ -1,0 +1,53 @@
+package proxy
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"portlyn/internal/domain"
+)
+
+type preflightKey struct{}
+
+// asPreflight marks a request that reaches the app without a sign-in.
+func asPreflight(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), preflightKey{}, true))
+}
+
+func isMarkedPreflight(r *http.Request) bool {
+	return r != nil && r.Context().Value(preflightKey{}) != nil
+}
+
+func openToEverybody(route Route) bool {
+	mode := route.EffectivePolicy.AccessMode
+	return (mode == "" || mode == domain.AccessModePublic) && normalizedAccessMethod(route.EffectiveMethod) == domain.AccessMethodSession
+}
+
+// isCORSPreflight only accepts what a browser sends by itself: a preflight has
+// neither a body nor a cookie, and it names other headers instead of using them.
+func isCORSPreflight(r *http.Request) bool {
+	if r.Method != http.MethodOptions || r.ContentLength != 0 || r.Header.Get("Origin") == "" || r.Header.Get("Access-Control-Request-Method") == "" {
+		return false
+	}
+	for name := range r.Header {
+		// Many app servers read an underscore as a dash.
+		switch strings.ReplaceAll(strings.ToLower(name), "_", "-") {
+		case "authorization", "cookie", "upgrade", "x-http-method", "x-http-method-override", "x-method-override":
+			return false
+		}
+	}
+	return true
+}
+
+// keepPreflightAnswer drops everything a browser does not read from a preflight.
+// Apps that ignore the method answer with the page itself.
+func keepPreflightAnswer(resp *http.Response) {
+	_ = resp.Body.Close()
+	resp.Body, resp.ContentLength, resp.Trailer = http.NoBody, 0, nil
+	for name := range resp.Header {
+		if !strings.HasPrefix(name, "Access-Control-") && name != "Allow" && name != "Vary" {
+			delete(resp.Header, name)
+		}
+	}
+}

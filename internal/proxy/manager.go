@@ -489,11 +489,13 @@ func (m *Manager) Handler() http.Handler {
 			}
 		}
 		allowedByRule := matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
-		preflight := !allowedByRule && isCORSPreflight(r)
+		preflight := !allowedByRule && !openToEverybody(route) && isCORSPreflight(r)
 
 		var groupIDs []uint
 		sharedLink := !allowedByRule && !preflight && m.openedBySharedLink(r, route)
-		if allowedByRule || preflight {
+		if preflight {
+			r, ok = asPreflight(r), true
+		} else if allowedByRule {
 			ok = true
 		} else if sharedLink {
 			user, groupIDs, _, _ = m.authenticateProxyRequest(r)
@@ -970,20 +972,6 @@ func clientIPFromForwardedChain(header string, trustedCIDRs []string) (netip.Add
 
 func wantsHTML(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
-}
-
-// isCORSPreflight only accepts what a browser sends by itself: a preflight has
-// neither a body nor a cookie, and it names other headers instead of using them.
-func isCORSPreflight(r *http.Request) bool {
-	if r.Method != http.MethodOptions || r.ContentLength != 0 || r.Header.Get("Origin") == "" || r.Header.Get("Access-Control-Request-Method") == "" {
-		return false
-	}
-	for _, name := range []string{"Authorization", "Cookie", "X-Http-Method", "X-Http-Method-Override", "X-Method-Override"} {
-		if _, sent := r.Header[name]; sent {
-			return false
-		}
-	}
-	return true
 }
 
 func compileCIDRs(values []string) ([]netip.Prefix, error) {

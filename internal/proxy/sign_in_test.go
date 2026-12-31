@@ -107,6 +107,7 @@ func hostCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 func echo(t *testing.T) string {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", r.Method)
 		_, _ = io.WriteString(w, r.Method+" "+strings.Join(r.Header.Values("Authorization"), ",")+" "+r.Header.Get("Cookie"))
 	}))
 	t.Cleanup(upstream.Close)
@@ -237,12 +238,15 @@ func TestAuthorizationHeaderOfTheAppPassesTheLogin(t *testing.T) {
 	app := &http.Cookie{Name: "app", Value: "1"}
 
 	for header, reaches := range map[string]string{
-		"Bearer app-token":         "Bearer app-token",
-		"Basic YXBwOnB3":           "Basic YXBwOnB3",
-		"Bearer ey.not.ours":       "Bearer ey.not.ours",
-		"Bearer " + login.Token:    "",
-		"bearer   " + cookie.Value: "",
-		"Bearer plyn_00_unknown":   "",
+		"Bearer app-token":                              "Bearer app-token",
+		"Basic YXBwOnB3":                                "Basic YXBwOnB3",
+		"Bearer ey.not.ours":                            "Bearer ey.not.ours",
+		"Bearer " + login.Token:                         "",
+		"bearer   " + cookie.Value:                      "",
+		"Bearer plyn_00_unknown":                        "",
+		"Bearer " + login.Token + ", Basic YXBwOnB3":    "",
+		`Token token="` + login.Token + `", app="wiki"`: "",
+		`Digest username="lena", realm="wiki"`:          `Digest username="lena", realm="wiki"`,
 	} {
 		rec := gate.serve(http.MethodGet, "https://wiki.other.test/api", http.Header{"Authorization": {header}}, cookie, app)
 		if rec.Code != http.StatusOK || rec.Body.String() != "GET "+reaches+" app=1" {
@@ -318,6 +322,8 @@ func TestPreflightReachesTheAppAfterTheOtherChecks(t *testing.T) {
 		"no method":       {header: http.Header{"Origin": {"https://app.example.com"}}, want: http.StatusUnauthorized},
 		"other method":    {method: http.MethodDelete, header: preflight(nil), want: http.StatusUnauthorized},
 		"method override": {header: preflight(http.Header{"X-Http-Method-Override": {"DELETE"}}), want: http.StatusUnauthorized},
+		"hidden override": {header: preflight(http.Header{"X_http_method_override": {"DELETE"}}), want: http.StatusUnauthorized},
+		"upgrade":         {header: preflight(http.Header{"Upgrade": {"websocket"}}), want: http.StatusUnauthorized},
 		"credentials":     {header: preflight(http.Header{"Authorization": {"Bearer x"}}), want: http.StatusUnauthorized},
 	}
 	for name, tt := range cases {
@@ -333,8 +339,8 @@ func TestPreflightReachesTheAppAfterTheOtherChecks(t *testing.T) {
 			if rec.Code != tt.want {
 				t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
 			}
-			if tt.want == http.StatusOK && !strings.HasPrefix(rec.Body.String(), "OPTIONS") {
-				t.Fatalf("the app was not asked: %q", rec.Body.String())
+			if tt.want == http.StatusOK && rec.Header().Get("Allow") != "OPTIONS" {
+				t.Fatalf("the app was not asked: %v", rec.Header())
 			}
 		})
 	}
