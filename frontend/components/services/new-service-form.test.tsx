@@ -18,11 +18,24 @@ const jellyfin: Container = {
   problem: ""
 };
 
+const nextcloud: Container = {
+  ...jellyfin,
+  name: "nextcloud",
+  image: "nextcloud:33",
+  ports: [{ protocol: "tcp", host: "127.0.0.1", port: 8080, container_port: 80 }]
+};
+const metrics: Container = {
+  ...jellyfin,
+  name: "metrics",
+  image: "xperimental/nextcloud-exporter",
+  ports: [{ protocol: "tcp", host: "127.0.0.1", port: 9205, container_port: 9205 }]
+};
+
 function show(start: Container | null) {
   const onSubmit = vi.fn();
   render(
     <>
-      <NewServiceForm id="form" domains={[{ id: 1, name: "example.com" } as Domain]} nodes={[]} groups={[]} containers={[jellyfin]} start={start} onSubmit={onSubmit} />
+      <NewServiceForm id="form" domains={[{ id: 1, name: "example.com" } as Domain]} nodes={[]} groups={[]} containers={[jellyfin, nextcloud, metrics]} start={start} onSubmit={onSubmit} />
       <button type="submit" form="form">
         Create
       </button>
@@ -52,4 +65,26 @@ it("lets go of the container when the target is changed by hand", () => {
   fireEvent.click(screen.getByText("Create"));
   expect(onSubmit.mock.calls[0][0]).toMatchObject({ target_url: "http://192.168.1.9:18096" });
   expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("container");
+});
+
+it("asks for an account unless the app itself is known to do so", () => {
+  const known = show(nextcloud);
+  fireEvent.click(screen.getByText("Create"));
+  expect(known.mock.calls[0][0]).toMatchObject({ auth_policy: "public" });
+  cleanup();
+
+  const helper = show(metrics);
+  fireEvent.click(screen.getByText("Create"));
+  expect(helper.mock.calls[0][0]).toMatchObject({ auth_policy: "authenticated" });
+});
+
+it("does not keep public access for the next container", async () => {
+  const onSubmit = show(nextcloud);
+  fireEvent.click(screen.getByLabelText("Container"));
+  const option = await screen.findByRole("option", { name: /metrics/ });
+  fireEvent.mouseMove(option);
+  fireEvent.pointerDown(option);
+  fireEvent.click(option);
+  fireEvent.click(screen.getByText("Create"));
+  expect(onSubmit.mock.calls[0][0]).toMatchObject({ target_url: "http://127.0.0.1:9205", auth_policy: "authenticated" });
 });

@@ -88,7 +88,7 @@ export function NewServiceForm({
       domainID: next.domainID ?? current.domainID
     }));
     setTarget({ ...emptyTarget, ...targetOf(next) });
-    setAccess((current) => ({ ...current, ...accessOf(next.template) }));
+    setAccess({ ...emptyAccess, ...accessOf(next.template) });
   };
 
   const submit = () => {

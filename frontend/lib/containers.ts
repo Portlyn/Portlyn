@@ -113,13 +113,15 @@ export const containerKey = (container: Pick<Container, "node_id" | "name">) => 
 export function serviceStart(container: Container, domains: Domain[]) {
   const port = pagePort(container);
   const name = appName(container);
+  // An exporter or a backup job has the name of the app in its image, but not its sign-in.
+  const known = templateOf(container.image);
   const host = container.labels?.host?.toLowerCase() ?? "";
   const domain = domains
     .filter((item) => host === item.name || host.endsWith(`.${item.name}`))
     .sort((a, b) => b.name.length - a.name.length)[0];
   const encrypted = container.labels?.scheme === "https" || port?.container_port === 443 || port?.container_port === 8443;
   return {
-    template: templateOf(container.image)?.name ?? null,
+    template: known && !(known.public && known.port !== port?.container_port) ? known.name : null,
     name,
     subdomain: domain ? host.slice(0, -domain.name.length).replace(/\.$/, "") : null,
     domainID: domain ? String(domain.id) : null,
