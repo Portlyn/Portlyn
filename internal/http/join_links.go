@@ -33,9 +33,11 @@ type updateJoinGuestRequest struct {
 }
 
 type joinLinkResponse struct {
-	ID             uint                `json:"id"`
-	Name           string              `json:"name"`
-	URL            string              `json:"url,omitempty"`
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+	URL  string `json:"url,omitempty"`
+	// StartPage is true for people who joined from their start page.
+	StartPage      bool                `json:"start_page"`
 	Active         bool                `json:"active"`
 	ExpiresAt      *time.Time          `json:"expires_at"`
 	PortForwardIDs []uint              `json:"port_forward_ids"`
@@ -96,6 +98,7 @@ func (s *Server) joinLinkResponse(r *stdhttp.Request, item domain.JoinLink) join
 	out := joinLinkResponse{
 		ID:             item.ID,
 		Name:           item.Name,
+		StartPage:      item.StartPagePortID != nil,
 		Active:         item.Active(time.Now()),
 		ExpiresAt:      item.ExpiresAt,
 		PortForwardIDs: portIDs(item),

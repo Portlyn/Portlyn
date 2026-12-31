@@ -900,6 +900,9 @@ components:
         game: { type: string, description: Id of a known game or empty }
         hostname: { type: string, description: Name that Minecraft Java clients use for this server on a shared port }
         join_required: { type: boolean, description: Only guests of a join link and the allowlist get in }
+        start_page: { type: string, enum: ["", everyone, some], description: Who finds the port on the start page }
+        start_page_groups: { type: array, items: { type: integer }, description: Groups for some }
+        start_page_users: { type: array, items: { type: integer }, description: People for some }
         address: { type: string, description: What players type into the game. Missing for ports they never see }
         game_status: { $ref: "#/components/schemas/GameStatus" }
         devices_only: { type: boolean, description: Only devices connected through the tunnel may open the service }
@@ -942,6 +945,9 @@ components:
         game: { type: string, description: Id from /port-forwards/games or empty }
         hostname: { type: string, maxLength: 253, description: "Minecraft Java only. Several servers share a port when each has a name of its own" }
         join_required: { type: boolean, description: "Only guests of a join link and the allowlist get in. Set by creating a link" }
+        start_page: { type: string, enum: ["", everyone, some], description: Who finds the port on the start page }
+        start_page_groups: { type: array, items: { type: integer }, description: Groups for some }
+        start_page_users: { type: array, items: { type: integer }, description: People for some }
         ip_allowlist: { type: array, items: { type: string } }
         ip_blocklist: { type: array, items: { type: string } }
         allowed_countries: { type: array, items: { type: string } }
@@ -982,6 +988,7 @@ components:
         id: { type: integer }
         name: { type: string }
         url: { type: string, description: Missing when the data key it was stored with is gone. The link itself keeps working }
+        start_page: { type: boolean, description: Made by people who joined from their start page. It has no url }
         active: { type: boolean }
         expires_at: { type: string, format: date-time, nullable: true }
         port_forward_ids: { type: array, items: { type: integer } }
@@ -1455,6 +1462,8 @@ paths:
                         path: { type: string }
                         section: { type: string, description: First service group by name }
                         down: { type: boolean }
+                        asleep: { type: boolean, description: The machine wakes up when the app is opened }
+                        needs: { type: string, enum: [device, certificate], description: What the visitor needs before the app opens }
                         pinned: { type: boolean }
                         opened_at: { type: string, format: date-time }
 
@@ -1478,6 +1487,42 @@ paths:
       responses:
         "204": { description: Saved }
         "404": { description: Not an app of the user }
+
+  /me/ports:
+    get:
+      summary: Game servers on the start page of the current user
+      responses:
+        "200":
+          description: Game servers by name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ports:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        game: { type: string }
+                        address: { type: string, description: What to type into the game }
+                        status: { $ref: "#/components/schemas/GameStatus" }
+                        join: { type: boolean, description: The address of this request has to join first }
+                        refused: { type: boolean, description: The address of this request does not get in }
+
+  /me/ports/{id}/join:
+    post:
+      summary: Let the address of the request into a game server on the own start page
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: What the visitor can use now, content: { application/json: { schema: { $ref: "#/components/schemas/JoinView" } } } }
+        "403": { description: The owner removed this person }
+        "404": { description: "Not on the start page, open to everybody or over" }
+        "409": { description: Too many people joined }
+        "429": { description: Too many requests }
 
   /me/language:
     put:

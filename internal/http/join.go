@@ -153,24 +153,14 @@ func (s *Server) joinAs(w stdhttp.ResponseWriter, r *stdhttp.Request, link domai
 	}
 
 	guest, err := s.joins.Join(r.Context(), link.ID, keyHash, name, addr)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		linkEnded(w, r)
-	case errors.Is(err, store.ErrGuestRemoved):
-		writeErrorRequest(w, r, stdhttp.StatusForbidden, "guest_removed", "you were removed from this link")
-	case errors.Is(err, store.ErrJoinLinkBusy):
-		writeErrorRequest(w, r, stdhttp.StatusTooManyRequests, "rate_limited", "too many requests")
-	case errors.Is(err, store.ErrJoinLinkFull):
-		writeErrorRequest(w, r, stdhttp.StatusConflict, "link_full", "too many people joined by this link")
-	case err != nil:
-		s.internalError(w, err)
-	default:
-		if known < 0 || (addr.IsValid() && !link.Guests[known].Has(addr)) {
-			s.guestMoved(r.Context(), r, link, *guest)
-		}
-		return guest, newKey, true
+	if err != nil {
+		s.joinError(w, r, err)
+		return nil, "", false
 	}
-	return nil, "", false
+	if known < 0 || (addr.IsValid() && !link.Guests[known].Has(addr)) {
+		s.guestMoved(r.Context(), r, link, *guest)
+	}
+	return guest, newKey, true
 }
 
 func (s *Server) guestMoved(ctx context.Context, r *stdhttp.Request, link domain.JoinLink, guest domain.JoinGuest) {
@@ -178,7 +168,7 @@ func (s *Server) guestMoved(ctx context.Context, r *stdhttp.Request, link domain
 	for _, network := range guest.Networks() {
 		addresses = append(addresses, network.String())
 	}
-	_ = s.audit.LogRequest(ctx, r, nil, "join", "join_link", &link.ID, map[string]any{"name": link.Name, "guest": guest.Name, "addresses": addresses})
+	_ = s.audit.LogRequest(ctx, r, s.currentUserID(r), "join", "join_link", &link.ID, map[string]any{"name": link.Name, "guest": guest.Name, "addresses": addresses})
 	s.syncPorts(ctx)
 }
 

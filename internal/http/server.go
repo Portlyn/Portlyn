@@ -329,6 +329,8 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/me/apps", s.handleMyApps)
 				r.Put("/me/apps/{id}/pin", s.handlePinMyApp)
 				r.Post("/me/apps/{id}/opened", s.handleOpenedMyApp)
+				r.Get("/me/ports", s.handleMyPorts)
+				r.Post("/me/ports/{id}/join", s.handleJoinMyPort)
 				r.Get("/me/mfa", s.handleGetMyMFAStatus)
 				r.Get("/me/connections", s.handleListMyConnections)
 				r.Post("/me/connections/{id}", s.handleConnectProvider)
