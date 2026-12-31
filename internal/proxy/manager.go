@@ -428,7 +428,7 @@ func (m *Manager) Handler() http.Handler {
 		if !ok {
 			outcome = "denied"
 			reason = "non_canonical_path"
-			writeProxyError(writer, http.StatusBadRequest, "invalid_path", "request path must not contain dot segments")
+			writeProxyError(writer, http.StatusBadRequest, "invalid_path", "request path must not contain dot segments or control characters")
 			return
 		}
 
@@ -941,6 +941,9 @@ func normalizePath(value string) string {
 }
 
 func canonicalRequestPath(value string) (string, bool) {
+	if strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+		return "", false
+	}
 	cleaned := strings.ReplaceAll(value, `\`, "/")
 	segments := make([]string, 0, 8)
 	for _, segment := range strings.Split(cleaned, "/") {

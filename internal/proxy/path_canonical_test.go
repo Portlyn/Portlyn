@@ -36,6 +36,12 @@ func TestCanonicalRequestPath(t *testing.T) {
 		{"/x/..;/admin", "", false},
 		{"/x/.;a=b/admin", "", false},
 		{"/x" + backslash + ".." + backslash + "admin", "", false},
+		{"/admin" + string(rune(0)), "", false},
+		{"/admin" + string(rune(0)) + "x", "", false},
+		{"/admin" + string(rune(10)), "", false},
+		{"/admin" + string(rune(13)), "", false},
+		{"/admin" + string(rune(9)), "", false},
+		{"/admin" + string(rune(127)), "", false},
 	}
 
 	for _, tc := range cases {
