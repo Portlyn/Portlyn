@@ -226,7 +226,7 @@ func isPortlynCookieName(name string) bool {
 	case auth.SessionCookieName, auth.RefreshCookieName, auth.CSRFCookieName:
 		return true
 	}
-	return strings.HasPrefix(name, "portlyn_route_access_")
+	return strings.HasPrefix(name, "portlyn_route_access_") || strings.HasPrefix(name, auth.ServiceKeyCookiePrefix)
 }
 
 func (m *Manager) isTargetDegraded(target string) (bool, string) {

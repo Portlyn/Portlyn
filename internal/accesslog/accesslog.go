@@ -30,6 +30,7 @@ type Entry struct {
 	ServiceName string    `json:"service_name,omitempty"`
 	UserID      *uint     `json:"user_id,omitempty"`
 	UserEmail   string    `json:"user_email,omitempty"`
+	KeyName     string    `json:"key_name,omitempty"`
 	AccessRule  string    `json:"access_rule,omitempty"`
 	Country     string    `json:"country,omitempty"`
 	ASN         uint32    `json:"asn,omitempty"`
@@ -190,7 +191,8 @@ func (f Filter) matches(entry Entry) bool {
 		query := strings.ToLower(f.Query)
 		if !strings.Contains(strings.ToLower(entry.Path), query) &&
 			!strings.Contains(strings.ToLower(entry.UserAgent), query) &&
-			!strings.Contains(strings.ToLower(entry.UserEmail), query) {
+			!strings.Contains(strings.ToLower(entry.UserEmail), query) &&
+			!strings.Contains(strings.ToLower(entry.KeyName), query) {
 			return false
 		}
 	}

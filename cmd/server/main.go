@@ -281,6 +281,7 @@ func main() {
 	}
 	authService.SetAPITokenStore(store.NewAPITokenStore(db))
 	authService.SetVisitStore(store.NewVisitStore(db))
+	authService.SetServiceKeyStore(store.NewServiceKeyStore(db))
 	if err := authService.SeedInitialAdmin(context.Background(), cfg.AdminEmail, cfg.AdminPassword); err != nil {
 		logger.Error("failed to seed admin user", "error", err)
 		os.Exit(1)

@@ -8,6 +8,7 @@ import { AccessPanel } from "@/components/services/access-panel";
 import { CertificatePanel } from "@/components/services/certificate-panel";
 import { AddressForm, TargetForm } from "@/components/services/edit-forms";
 import { ExposurePanel } from "@/components/services/exposure-panel";
+import { KeysPanel } from "@/components/services/keys-panel";
 import { RecentRequests } from "@/components/services/recent-requests";
 import { RulesForm } from "@/components/services/rules-form";
 import { RulesPanel } from "@/components/services/rules-panel";
@@ -137,6 +138,7 @@ function ServiceDetail({ id }: { id: number }) {
         <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={() => layer.show("access")} />
         <SharingPanels service={item} open={shows("share")} onClose={layer.close} />
         <RulesPanel rules={item.access_rules ?? []} onEdit={() => layer.show("rules")} />
+        <KeysPanel service={item} busy={busy} onRules={(rules) => void save({ access_rules: rules })} />
         <UptimePanel serviceID={item.id} />
         <RecentRequests serviceID={item.id} />
       </Columns>

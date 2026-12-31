@@ -52,6 +52,7 @@ func models() []any {
 		&domain.AppShortcut{},
 		&domain.SharedLink{},
 		&domain.Visit{},
+		&domain.ServiceKey{},
 	}
 }
 

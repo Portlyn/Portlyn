@@ -99,6 +99,7 @@ export interface AccessLogEntry {
   service_name?: string;
   user_id?: number;
   user_email?: string;
+  key_name?: string;
   access_rule?: string;
   country?: string;
   asn?: number;

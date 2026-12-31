@@ -142,6 +142,11 @@ func (m *Manager) authenticateProxyRequest(r *http.Request) (*domain.User, []uin
 // they get the status instead.
 func (m *Manager) askToSignIn(w http.ResponseWriter, r *http.Request, route Route, status int) {
 	if !wantsHTML(r) {
+		// Many clients only send a password after they were asked. A browser would
+		// ask the user for it whenever a page loads something in the background.
+		if status == http.StatusUnauthorized && !fromBrowser(r) {
+			w.Header().Set("WWW-Authenticate", `Basic realm="Portlyn"`)
+		}
 		writeProxyError(w, status, statusCode(status), statusMessage(status))
 		return
 	}
@@ -152,6 +157,11 @@ func (m *Manager) askToSignIn(w http.ResponseWriter, r *http.Request, route Rout
 	location := m.auth.BuildRouteLoginURL(r.Context(), route.ServiceID, m.requestURL(r))
 	w.Header().Set("Location", location)
 	w.WriteHeader(http.StatusFound)
+}
+
+// fromBrowser also looks at the name, over plain HTTP browsers leave out Sec-Fetch.
+func fromBrowser(r *http.Request) bool {
+	return r.Header.Get("Sec-Fetch-Mode") != "" || strings.HasPrefix(r.UserAgent(), "Mozilla/")
 }
 
 func (m *Manager) redirectToRouteForbidden(w http.ResponseWriter, r *http.Request, route Route) {

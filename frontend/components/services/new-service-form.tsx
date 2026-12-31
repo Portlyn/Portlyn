@@ -3,8 +3,9 @@
 import { useState } from "react";
 
 import { WhoFields } from "@/components/access/who-fields";
-import { Form } from "@/components/ui/field";
+import { Form, Switch } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
+import { appWithRules, rulesForApp } from "@/lib/app-rules";
 import { type AccessDraft, accessPayload, accessProblem, authPolicyOf } from "@/lib/service-access";
 import { serviceTemplates } from "@/lib/service-templates";
 import type { Domain, Group, Node } from "@/lib/types";
@@ -37,13 +38,16 @@ export function NewServiceForm({
   });
   const [target, setTarget] = useState<TargetDraft>({ scheme: "http", host: "", port: "", path: "", nodeID: null, passHost: false, skipVerify: false });
   const [access, setAccess] = useState<AccessDraft>({ who: "account", sso: false, members: [], pin: "", hint: "", emails: [] });
+  const [mobile, setMobile] = useState(false);
   const [checked, setChecked] = useState(false);
 
   const accessProblems = accessProblem(access, false);
+  const app = template && access.who !== "public" ? appWithRules(template) : null;
 
   const choose = (name: string | null) => {
     const chosen = serviceTemplates.find((item) => item.name === name);
     setTemplate(name);
+    setMobile(false);
     if (!chosen) return;
     setAddress((current) => ({ ...current, name: chosen.name, subdomain: current.subdomain || slug(chosen.name) }));
     setTarget((current) => ({ ...current, port: String(chosen.port), scheme: chosen.scheme }));
@@ -74,6 +78,7 @@ export function NewServiceForm({
       auth_policy: authPolicyOf(policy),
       access_method: method,
       access_method_config: config,
+      ...(app && mobile ? { access_rules: rulesForApp(app, address.path) } : {}),
       ...(target.nodeID ? { node_id: Number(target.nodeID) } : { clear_node_id: true })
     });
   };
@@ -90,6 +95,7 @@ export function NewServiceForm({
       <AddressFields draft={address} onChange={(next) => setAddress({ ...address, ...next })} domains={domains} checked={checked} />
       <TargetFields draft={target} onChange={(next) => setTarget({ ...target, ...next })} nodes={nodes} checked={checked} short />
       <WhoFields draft={access} onChange={(next) => setAccess({ ...access, ...next })} groups={groups} errors={checked ? accessProblems : {}} />
+      {app ? <Switch checked={mobile} onChange={setMobile} label="Let the mobile app in" /> : null}
     </Form>
   );
 }

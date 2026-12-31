@@ -55,6 +55,9 @@ type Service struct {
 	passkeyChecker          func(ctx context.Context, userID uint) bool
 	apiTokens               APITokenStore
 	visits                  *store.VisitStore
+	serviceKeys             ServiceKeyStore
+	wrongServiceKeys        lockouts
+	touchedServiceKeys      lockouts
 }
 
 func (s *Service) SetPasskeyChecker(fn func(ctx context.Context, userID uint) bool) {

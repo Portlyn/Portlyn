@@ -19,10 +19,7 @@ import (
 	"portlyn/internal/store"
 )
 
-const (
-	wiki      = "https://wiki.other.test/"
-	wikiAgent = "Mozilla/5.0 (iPhone) Safari/604.1"
-)
+const wikiAgent = "Mozilla/5.0 (iPhone) Safari/604.1"
 
 func (g *gate) share(t *testing.T, link domain.SharedLink) (*domain.SharedLink, string) {
 	t.Helper()
@@ -31,7 +28,7 @@ func (g *gate) share(t *testing.T, link domain.SharedLink) (*domain.SharedLink, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &link, wiki + "_portlyn/magic/" + token + "?service=3"
+	return &link, wiki + "/_portlyn/magic/" + token + "?service=3"
 }
 
 func (g *gate) open(t *testing.T, address string) *http.Cookie {
@@ -77,14 +74,14 @@ func TestEndingALinkThrowsEverybodyOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, guest := range guests {
-		if rec := gate.serve(http.MethodGet, wiki, nil, guest); rec.Code != http.StatusUnauthorized {
+		if rec := gate.serve(http.MethodGet, wiki+"/", nil, guest); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("a guest is still in: %d", rec.Code)
 		}
 	}
 	if rec := gate.serve(http.MethodGet, address, asBrowser); rec.Code != http.StatusForbidden {
 		t.Fatalf("the ended link still opens: %d", rec.Code)
 	}
-	if rec := gate.serve(http.MethodGet, wiki, nil, lena); rec.Code != http.StatusOK {
+	if rec := gate.serve(http.MethodGet, wiki+"/", nil, lena); rec.Code != http.StatusOK {
 		t.Fatalf("somebody with another link was thrown out: %d", rec.Code)
 	}
 }
@@ -94,14 +91,14 @@ func TestAccessEndsWithTheLink(t *testing.T) {
 	soon := time.Now().UTC().Add(time.Hour)
 	_, address := gate.share(t, domain.SharedLink{ExpiresAt: &soon})
 	guest := gate.open(t, address)
-	if rec := gate.serve(http.MethodGet, wiki, nil, guest); rec.Code != http.StatusOK {
+	if rec := gate.serve(http.MethodGet, wiki+"/", nil, guest); rec.Code != http.StatusOK {
 		t.Fatalf("no access before the end: %d", rec.Code)
 	}
 	past := time.Now().UTC().Add(-time.Second)
 	if err := gate.db.Model(&domain.Visit{}).Where("1 = 1").Update("expires_at", past).Error; err != nil {
 		t.Fatal(err)
 	}
-	if rec := gate.serve(http.MethodGet, wiki, nil, guest); rec.Code != http.StatusUnauthorized {
+	if rec := gate.serve(http.MethodGet, wiki+"/", nil, guest); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("access goes on after the end: %d", rec.Code)
 	}
 }
@@ -120,7 +117,7 @@ func TestVisitsWithAPINEndOneByOne(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return gate.serve(http.MethodGet, wiki+"_portlyn/route-access?token="+token, nil).Result().Cookies()[0]
+		return gate.serve(http.MethodGet, wiki+"/_portlyn/route-access?token="+token, nil).Result().Cookies()[0]
 	}
 	first := enter()
 	started := gate.visits(t)[0]
@@ -131,7 +128,7 @@ func TestVisitsWithAPINEndOneByOne(t *testing.T) {
 		if err := gate.db.Model(&domain.Visit{}).Where("id = ?", started.ID).Update("last_seen_at", at).Error; err != nil {
 			t.Fatal(err)
 		}
-		if rec := gate.serve(http.MethodGet, wiki, nil, first); rec.Code != http.StatusOK {
+		if rec := gate.serve(http.MethodGet, wiki+"/", nil, first); rec.Code != http.StatusOK {
 			t.Fatalf("the PIN did not open the service: %d", rec.Code)
 		}
 		var visit domain.Visit
@@ -150,10 +147,10 @@ func TestVisitsWithAPINEndOneByOne(t *testing.T) {
 	if _, err := gate.auth.EndVisit(ctx, 3, started.ID); err != nil {
 		t.Fatal(err)
 	}
-	if rec := gate.serve(http.MethodGet, wiki, nil, first); rec.Code != http.StatusUnauthorized {
+	if rec := gate.serve(http.MethodGet, wiki+"/", nil, first); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("still in: %d", rec.Code)
 	}
-	if rec := gate.serve(http.MethodGet, wiki, nil, second); rec.Code != http.StatusOK {
+	if rec := gate.serve(http.MethodGet, wiki+"/", nil, second); rec.Code != http.StatusOK {
 		t.Fatalf("somebody else was thrown out: %d", rec.Code)
 	}
 }
@@ -163,7 +160,7 @@ func TestVisitsWithAnAccountEndTheSession(t *testing.T) {
 	login, handover := gate.signIn(t, "lena@example.com", "wiki.other.test", "/")
 	cookie := hostCookie(t, handover)
 	for range 3 {
-		if rec := gate.serve(http.MethodGet, wiki, nil, cookie); rec.Code != http.StatusOK {
+		if rec := gate.serve(http.MethodGet, wiki+"/", nil, cookie); rec.Code != http.StatusOK {
 			t.Fatalf("no access: %d", rec.Code)
 		}
 	}
@@ -174,7 +171,7 @@ func TestVisitsWithAnAccountEndTheSession(t *testing.T) {
 	if _, err := gate.auth.EndVisit(context.Background(), 3, visits[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if rec := gate.serve(http.MethodGet, wiki, nil, cookie); rec.Code != http.StatusUnauthorized {
+	if rec := gate.serve(http.MethodGet, wiki+"/", nil, cookie); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("still in: %d", rec.Code)
 	}
 	if visits := gate.visits(t); len(visits) != 0 {
@@ -306,7 +303,7 @@ func TestCookiesOfEarlierVersionsLastUntilTheirEnd(t *testing.T) {
 		"1.7.1 expired": {jwt.MapClaims{"exp": time.Now().Add(-time.Hour).Unix()}, http.StatusUnauthorized},
 		"unknown visit": {jwt.MapClaims{"exp": time.Now().Add(time.Hour).Unix(), "visit": "gone"}, http.StatusUnauthorized},
 	} {
-		if rec := gate.serve(http.MethodGet, wiki, nil, cookie(tt.claims)); rec.Code != tt.want {
+		if rec := gate.serve(http.MethodGet, wiki+"/", nil, cookie(tt.claims)); rec.Code != tt.want {
 			t.Errorf("%s: got %d", name, rec.Code)
 		}
 	}
@@ -336,7 +333,7 @@ func TestManyGuestsBehindOneAddress(t *testing.T) {
 	gate := newGate(t, ManagerOptions{}, protectedRoute(echo(t)))
 	_, address := gate.share(t, domain.SharedLink{})
 	for range 200 {
-		gate.serve(http.MethodGet, wiki+"_portlyn/magic/WRONG?service=3", asBrowser)
+		gate.serve(http.MethodGet, wiki+"/_portlyn/magic/WRONG?service=3", asBrowser)
 	}
 	const guests = 200
 	answers := make(chan int, guests)

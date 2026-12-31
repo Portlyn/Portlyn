@@ -51,7 +51,7 @@ export function RulesForm({ id, rules, onSubmit }: { id: string; rules: AccessRu
           <TagsField
             label="On paths"
             placeholder="Any"
-            hint="/admin includes everything below, * stands for one part"
+            hint="/admin includes everything below, * stands for one part, /$ is only the start page"
             values={rule.paths}
             onChange={(paths) => change(index, { paths })}
             parse={parsePath}

@@ -61,6 +61,8 @@ const events: Record<string, string> = {
   magic_link_issued: "Shared a link",
   shared_link_ended: "Ended shared link",
   visit_ended: "Ended visit",
+  service_key_created: "Created key for apps",
+  service_key_revoked: "Revoked key for apps",
   password_changed: "Changed password",
   mfa_setup_started: "Started two-factor setup",
   mfa_enabled: "Turned on two-factor",

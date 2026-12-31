@@ -20,6 +20,7 @@ Pangolin and Portlyn solve the same problem in a similar way: a hub on a VPS, an
 | Email whitelist | **Who gets in**: people with a code by email, limited to addresses or a domain |
 | Shareable link | [**Share**](/guides/share-a-service/) on the page of the service |
 | Resource sessions | **Who is in** on the page of the service |
+| Access token, header auth | [Keys for apps](/guides/apps-and-keys/) on the service |
 | SSO / IdP | [OIDC](/reference/configuration/) plus Portlyn users |
 | Gerbil + Traefik internals | Built in. Nothing to move. |
 

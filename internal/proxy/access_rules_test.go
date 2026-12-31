@@ -18,6 +18,7 @@ func TestAccessRulePathMatching(t *testing.T) {
 		{Name: "pub", Action: domain.AccessRuleAllow, Paths: []string{"/pub/*/pub"}},
 		{Name: "admin", Action: domain.AccessRuleAuthenticate, Paths: []string{"/admin/"}},
 		{Name: "deny", Action: domain.AccessRuleDeny, Paths: []string{"deny", "//double//slash/"}},
+		{Name: "exact", Action: domain.AccessRuleAllow, Paths: []string{"/$", "/start/$"}},
 	})
 	if err != nil {
 		t.Fatalf("compile: %v", err)
@@ -34,7 +35,10 @@ func TestAccessRulePathMatching(t *testing.T) {
 		"/administrator":   "",
 		"/deny":            "deny",
 		"/double/slash/x":  "deny",
-		"/":                "",
+		"/":                "exact",
+		"/other":           "",
+		"/start":           "exact",
+		"/start/page":      "",
 	}
 	for path, want := range cases {
 		got := ""

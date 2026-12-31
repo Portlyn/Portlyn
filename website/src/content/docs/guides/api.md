@@ -28,6 +28,8 @@ The dashboard renews an expired session JWT through `POST /auth/refresh`, which 
 
 A service that asks for a sign-in redirects clients that accept `text/html`. Everything else gets `401` with the error format below. An API token in the `Authorization` header opens the service and is removed before the request reaches the app. Any other value of that header is passed on, and the session cookie decides.
 
+For programs that only need one service, use a key of that service instead. See [Mobile apps and scripts](/guides/apps-and-keys/).
+
 ## Conventions
 
 - Base URL is `/api/v1`.

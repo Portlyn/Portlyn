@@ -248,7 +248,7 @@ func (s *Service) IsPortlynCredential(token string) bool {
 	if token == "" {
 		return false
 	}
-	if LooksLikeAPIToken(token) {
+	if LooksLikeAPIToken(token) || LooksLikeServiceKey(token) {
 		return true
 	}
 	// Apps send headers of any length, only the shape of a token is worth a look.
