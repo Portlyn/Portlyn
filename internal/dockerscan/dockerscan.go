@@ -110,7 +110,9 @@ func New(raw string) (*Scanner, error) {
 			return nil, fmt.Errorf("%s: missing host", EnvHost)
 		}
 		scanner.base = "http://" + parsed.Host
-		if name := parsed.Hostname(); !isLocalName(name) {
+		if name := parsed.Hostname(); isLocalName(name) {
+			scanner.routed = runtime.GOOS == "linux"
+		} else {
 			scanner.host = name
 		}
 	default:

@@ -111,6 +111,16 @@ func TestOnlyRootfulSocketsHaveReachableAddresses(t *testing.T) {
 	}
 }
 
+func TestAProxyOnThisMachineIsNotARemoteHost(t *testing.T) {
+	scanner, err := New("tcp://127.0.0.1:2375")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scanner.host != "127.0.0.1" || scanner.routed != (runtime.GOOS == "linux") {
+		t.Fatalf("got %+v", scanner)
+	}
+}
+
 func TestAddressesOfARemoteDockerHost(t *testing.T) {
 	scanner, err := New("tcp://192.168.1.9:2375")
 	if err != nil {

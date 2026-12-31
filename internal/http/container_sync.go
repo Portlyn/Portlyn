@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -22,6 +23,7 @@ const (
 	problemLabelsOff  = "Labels are not allowed on this server."
 	problemNoLabel    = "The container has no label portlyn.enable any more."
 	problemGone       = "The container is gone."
+	problemTaken      = "The container is gone and another one has its address now."
 	problemHostInUse  = "%s is already used by the service %s"
 	labelAuditTrigger = "container"
 )
@@ -128,24 +130,46 @@ func (c *containerSync) follow(ctx context.Context, link *domain.ServiceContaine
 	}
 	index := slices.IndexFunc(running, func(item domain.Container) bool { return item.Name == link.Name })
 	if index < 0 {
+		if addressTaken(link, running) {
+			return c.pause(ctx, link, service, problemTaken)
+		}
 		return nil
 	}
 	for _, port := range running[index].Ports {
 		if port.ContainerPort != link.Port || port.Protocol != domain.PortProtocolTCP {
 			continue
 		}
+		columns := map[string]any{}
+		if link.Paused && !service.Enabled {
+			columns["enabled"] = true
+		}
 		target, err := url.Parse(link.TargetURL)
-		if err != nil || leadsTo(link.TargetURL, port) {
+		if err != nil {
 			return nil
 		}
-		target.Host = net.JoinHostPort(port.Host, strconv.Itoa(port.Port))
-		if validateServiceTargetURL(target.String()) != nil {
+		if !leadsTo(link.TargetURL, port) {
+			target.Host = net.JoinHostPort(port.Host, strconv.Itoa(port.Port))
+			columns["target_url"] = target.String()
+		}
+		if len(columns) == 0 || validateServiceTargetURL(target.String()) != nil {
 			return nil
 		}
-		link.TargetURL, link.SeenAt = target.String(), time.Now().UTC()
-		return c.apply(ctx, link, service, map[string]any{"target_url": link.TargetURL})
+		link.TargetURL, link.Paused, link.Problem, link.SeenAt = target.String(), false, "", time.Now().UTC()
+		return c.apply(ctx, link, service, columns)
 	}
 	return nil
+}
+
+// addressTaken tells whether another container got the address that a stopped
+// one had. Docker hands them out again right away, and the service would show
+// something nobody published. Published ports are chosen on purpose.
+func addressTaken(link *domain.ServiceContainer, running []domain.Container) bool {
+	return slices.ContainsFunc(running, func(item domain.Container) bool {
+		return item.Name != link.Name && slices.ContainsFunc(item.Ports, func(port domain.ContainerPort) bool {
+			_, err := netip.ParseAddr(port.Host)
+			return err == nil && port.Port == port.ContainerPort && plainHost(port.Host) != "localhost" && leadsTo(link.TargetURL, port)
+		})
+	})
 }
 
 func (c *containerSync) withoutLabel(ctx context.Context, link *domain.ServiceContainer, service *domain.Service, allowed bool, running []domain.Container) error {
@@ -154,6 +178,8 @@ func (c *containerSync) withoutLabel(ctx context.Context, link *domain.ServiceCo
 		return c.pause(ctx, link, service, problemLabelsOff)
 	case slices.ContainsFunc(running, func(item domain.Container) bool { return item.Name == link.Name }):
 		return c.pause(ctx, link, service, problemNoLabel)
+	case addressTaken(link, running):
+		return c.pause(ctx, link, service, problemTaken)
 	case time.Since(link.SeenAt) > containerGoneAfter:
 		return c.pause(ctx, link, service, problemGone)
 	default:

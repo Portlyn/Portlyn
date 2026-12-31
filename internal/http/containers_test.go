@@ -280,6 +280,30 @@ func TestServicesMadeFromAContainerFollowItsAddress(t *testing.T) {
 	}
 }
 
+func TestAServiceNeverShowsWhoeverGotTheAddressOfItsContainer(t *testing.T) {
+	h := newContainerHub(t)
+	h.allow(true)
+	h.report(labelled("whoami", "172.17.0.2", "host", "who.example.com", "access", "public"))
+	service := &domain.Service{Name: "app", DomainID: h.site.ID, Path: "/", TargetURL: "http://172.17.0.3:80", TLSMode: "offload", Enabled: true, NodeID: &h.node.ID}
+	if err := h.services.Create(t.Context(), service); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.linkContainer(t.Context(), service, &serviceContainerRequest{Name: "app", Port: 80}); err != nil {
+		t.Fatal(err)
+	}
+	stranger := func(name, address string) domain.Container {
+		return domain.Container{Name: name, Ports: []domain.ContainerPort{tcpPort(address, 80, 80)}}
+	}
+	h.report(stranger("db-admin", "172.17.0.2"), stranger("other", "172.17.0.3"))
+	if services := h.all(); services[0].Enabled || services[1].Enabled {
+		t.Fatalf("another container is published: %+v", h.list().Services)
+	}
+	h.report(labelled("whoami", "172.17.0.8", "host", "who.example.com", "access", "public"), stranger("app", "172.17.0.9"))
+	if services := h.all(); !services[0].Enabled || !services[1].Enabled || services[1].TargetURL != "http://172.17.0.9:80" {
+		t.Fatalf("did not come back: %+v", h.list().Services)
+	}
+}
+
 func TestContainerReportsAreCheckedAndStayWithTheirNode(t *testing.T) {
 	h := newContainerHub(t)
 	bad := labelled("bad", "10.0.0.1/x?")
