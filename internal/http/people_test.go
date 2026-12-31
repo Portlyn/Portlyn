@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -256,6 +257,10 @@ func TestAClosedAccountTakesEverythingWithIt(t *testing.T) {
 			if err := h.serviceGroups.Create(context.Background(), group); err != nil {
 				t.Fatal(err)
 			}
+			device := &domain.Client{Name: "Phone", UserID: &other.ID, WGPublicKey: "key", WGTunnelIP: "10.42.0.7", Enabled: true}
+			if err := h.clients.Create(context.Background(), device); err != nil {
+				t.Fatal(err)
+			}
 			tokens := map[string]string{}
 			for _, role := range []string{"admin", "viewer"} {
 				var created struct {
@@ -279,6 +284,9 @@ func TestAClosedAccountTakesEverythingWithIt(t *testing.T) {
 			h.want(session, http.MethodGet, "/services", nil, login.Token, nil)
 			if name != "deleted" {
 				return
+			}
+			if _, err := h.clients.GetByID(context.Background(), device.ID); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("the device is still there: %v", err)
 			}
 			after, err := h.services.GetByID(context.Background(), service.ID)
 			if err != nil || len(after.AllowedUsers) != 0 {

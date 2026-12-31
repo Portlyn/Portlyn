@@ -70,14 +70,22 @@ func TestDeviceSignsItsPersonIn(t *testing.T) {
 	pin.ID, pin.ServiceID, pin.Host, pin.EffectiveMethod = "6", 6, "pin.other.test", domain.AccessMethodPIN
 	sso := protectedRoute(target)
 	sso.ID, sso.ServiceID, sso.Host, sso.EffectiveMethod = "7", 7, "sso.other.test", domain.AccessMethodOIDCOnly
-	g := newGate(t, ManagerOptions{AccessLog: recorder}, open, asked, grouped, pin, sso)
+	named := protectedRoute(target)
+	named.ID, named.ServiceID, named.Host = "8", 8, "named.other.test"
+	named.EffectivePolicy = domain.AccessPolicy{AccessMode: domain.AccessModeRestricted, AllowedUsers: domain.JSONUintSlice{1}}
+	g := newGate(t, ManagerOptions{AccessLog: recorder}, open, asked, grouped, pin, sso, named)
 
 	lena := g.person(t, "lena@example.com", domain.RoleViewer)
+	waiting := &domain.User{Email: "max@example.com", Role: domain.RoleViewer, AwaitingApproval: true, AuthProvider: domain.AuthProviderOIDC}
+	if err := g.users.Create(context.Background(), waiting); err != nil || lena.ID != 1 {
+		t.Fatal(lena.ID, err)
+	}
 	root := g.person(t, "root@example.com", domain.RoleAdmin)
 	devices := map[string]*domain.Client{
-		"10.42.0.7": {ID: 1, Name: "Phone", UserID: &lena.ID},
-		"10.42.0.8": {ID: 2, Name: "Printer"},
-		"10.42.0.9": {ID: 3, Name: "Laptop", UserID: &root.ID},
+		"10.42.0.7":  {ID: 1, Name: "Phone", UserID: &lena.ID},
+		"10.42.0.8":  {ID: 2, Name: "Printer"},
+		"10.42.0.9":  {ID: 3, Name: "Laptop", UserID: &root.ID},
+		"10.42.0.10": {ID: 4, Name: "Tablet", UserID: &waiting.ID},
 	}
 	for name, tc := range map[string]struct {
 		visit visit
@@ -89,6 +97,9 @@ func TestDeviceSignsItsPersonIn(t *testing.T) {
 		"turned off":              {visit{host: "asked.other.test"}, http.StatusUnauthorized},
 		"not in the role":         {visit{host: "grouped.other.test"}, http.StatusForbidden},
 		"in the role":             {visit{host: "grouped.other.test", address: "10.42.0.9:1"}, http.StatusOK},
+		"named directly":          {visit{host: "named.other.test"}, http.StatusOK},
+		"not named":               {visit{host: "named.other.test", address: "10.42.0.9:1"}, http.StatusForbidden},
+		"waits for approval":      {visit{host: "wiki.other.test", address: "10.42.0.10:1"}, http.StatusUnauthorized},
 		"pin":                     {visit{host: "pin.other.test"}, http.StatusUnauthorized},
 		"single sign-on only":     {visit{host: "sso.other.test"}, http.StatusUnauthorized},
 		"form on another site":    {visit{host: "wiki.other.test", method: http.MethodPost, header: http.Header{"Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"navigate"}}}, http.StatusUnauthorized},
@@ -101,8 +112,8 @@ func TestDeviceSignsItsPersonIn(t *testing.T) {
 			t.Errorf("%s: got %d, want %d", name, rec.Code, tc.want)
 		}
 	}
-	if counted != 13 {
-		t.Errorf("the totals saw %d of 13 requests through the tunnel", counted)
+	if counted != 16 {
+		t.Errorf("the totals saw %d of 16 requests through the tunnel", counted)
 	}
 	found := false
 	for _, entry := range recorder.List(accesslog.Filter{Query: "phone"}, 20) {
@@ -116,7 +127,7 @@ func TestDeviceSignsItsPersonIn(t *testing.T) {
 		want   string
 	}{
 		"device": {accesslog.Filter{DeviceID: 2}, "Printer"},
-		"person": {accesslog.Filter{UserID: root.ID}, "Laptop"},
+		"person": {accesslog.Filter{UserID: waiting.ID}, "Tablet"},
 	} {
 		if got := recorder.List(tc.filter, 20); len(got) != 1 || got[0].Device != tc.want {
 			t.Errorf("filter by %s: %+v", name, got)
