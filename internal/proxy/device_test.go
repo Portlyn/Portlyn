@@ -87,7 +87,8 @@ func TestDeviceSignsItsPersonIn(t *testing.T) {
 		"single sign-on only":     {visit{host: "sso.other.test"}, http.StatusUnauthorized},
 		"form on another site":    {visit{host: "wiki.other.test", method: http.MethodPost, header: http.Header{"Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"navigate"}}}, http.StatusUnauthorized},
 		"form without metadata":   {visit{host: "wiki.other.test", method: http.MethodPost, header: http.Header{"Origin": {"https://evil.example"}}}, http.StatusUnauthorized},
-		"link on another site":    {visit{host: "wiki.other.test", header: http.Header{"Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"navigate"}}}, http.StatusOK},
+		"link on another site":    {visit{host: "wiki.other.test", header: http.Header{"Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"document"}}}, http.StatusOK},
+		"frame on another site":   {visit{host: "wiki.other.test", header: http.Header{"Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"iframe"}}}, http.StatusUnauthorized},
 		"form of the same origin": {visit{host: "wiki.other.test", method: http.MethodPost, header: http.Header{"Origin": {"https://wiki.other.test"}}}, http.StatusOK},
 	} {
 		if rec := g.serveInTunnel(devices, tc.visit); rec.Code != tc.want {

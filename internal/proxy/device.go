@@ -67,7 +67,8 @@ func fromAnotherSite(r *http.Request) bool {
 		parsed, err := url.Parse(origin)
 		return err != nil || !strings.EqualFold(parsed.Host, r.Host)
 	default:
-		return r.Method != http.MethodGet || r.Header.Get("Sec-Fetch-Mode") != "navigate"
+		// A link opens the page, a frame inside the other page does not.
+		return r.Method != http.MethodGet || r.Header.Get("Sec-Fetch-Mode") != "navigate" || r.Header.Get("Sec-Fetch-Dest") != "document"
 	}
 }
 
