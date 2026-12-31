@@ -24,13 +24,15 @@ type HealthCheck interface {
 }
 
 type StatusCondition struct {
-	Name      string    `json:"name"`
-	Scope     string    `json:"scope"`
-	Level     string    `json:"level"`
-	Summary   string    `json:"summary"`
-	Reason    string    `json:"reason,omitempty"`
-	Required  bool      `json:"required"`
-	CheckedAt time.Time `json:"checked_at"`
+	Name      string     `json:"name"`
+	Scope     string     `json:"scope"`
+	Level     string     `json:"level"`
+	Summary   string     `json:"summary"`
+	Reason    string     `json:"reason,omitempty"`
+	Required  bool       `json:"required"`
+	CheckedAt time.Time  `json:"checked_at"`
+	Since     *time.Time `json:"since,omitempty"`
+	ServiceID uint       `json:"service_id,omitempty"`
 }
 
 type HealthEnvelope struct {
@@ -331,7 +333,7 @@ func (s *Server) evaluateServiceStatus(ctx context.Context) []StatusCondition {
 			CheckedAt: time.Now().UTC(),
 		}}
 	}
-	healthByID := s.evaluateServicesHealth(ctx, items)
+	healthByID := s.lastServicesHealth(ctx, items)
 	out := make([]StatusCondition, 0, len(items))
 	for _, item := range items {
 		health := healthByID[item.ID]
@@ -352,6 +354,8 @@ func (s *Server) evaluateServiceStatus(ctx context.Context) []StatusCondition {
 			Reason:    health.Reason,
 			Required:  false,
 			CheckedAt: health.CheckedAt,
+			Since:     health.Since,
+			ServiceID: item.ID,
 		})
 	}
 	return out

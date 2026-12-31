@@ -23,6 +23,9 @@ type serviceHealthInfo struct {
 	Error     string
 	Reason    string
 	CheckedAt time.Time
+	Latency   time.Duration
+	// Since is known for services that have been watched for a while.
+	Since *time.Time
 }
 
 const (
@@ -47,7 +50,7 @@ func (s *Server) handleListServices(w stdhttp.ResponseWriter, r *stdhttp.Request
 		visible = append(visible, item)
 	}
 
-	healthByServiceID := s.evaluateServicesHealth(r.Context(), visible)
+	healthByServiceID := s.lastServicesHealth(r.Context(), visible)
 	response := make([]map[string]any, 0, len(visible))
 	for _, item := range visible {
 		cert := s.certInfoForService(r.Context(), item)
@@ -137,6 +140,7 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
+	started := time.Now()
 	err := probeHTTPHealthTarget(probeCtx, client, HTTPHealthTarget{
 		Name: item.Name,
 		URL:  probeURL,
@@ -150,7 +154,7 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 			CheckedAt: checkedAt,
 		}
 	}
-	return serviceHealthInfo{Status: "healthy", Reason: "target_reachable", CheckedAt: checkedAt}
+	return serviceHealthInfo{Status: "healthy", Reason: "target_reachable", CheckedAt: checkedAt, Latency: time.Since(started)}
 }
 
 func viewerCanAccessService(user *domain.User, groupIDs []uint, item domain.Service) bool {

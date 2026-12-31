@@ -176,6 +176,7 @@ func serviceResponse(item domain.Service, health serviceHealthInfo, cert acme.Ce
 		"service_status":                 health.Status,
 		"service_status_error":           health.Error,
 		"service_status_checked_at":      health.CheckedAt,
+		"service_status_since":           health.Since,
 		"created_at":                     item.CreatedAt,
 		"updated_at":                     item.UpdatedAt,
 	}

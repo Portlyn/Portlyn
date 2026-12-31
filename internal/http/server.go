@@ -78,6 +78,7 @@ type Server struct {
 	portForwards     *store.PortForwardStore
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
+	monitoring       *store.MonitorStore
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, lookup *geoip.Lookup, crowdsec *security.CrowdSec) {
@@ -292,6 +293,7 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/dns-providers/{id}", s.handleGetDNSProvider)
 				r.Get("/services/{id}", s.handleGetService)
 				r.Get("/services/{id}/last-denials", s.handleListServiceDenials)
+				r.Get("/services/{id}/uptime", s.handleServiceUptime)
 				r.Post("/services/{id}/explain", s.handleExplainServiceAccess)
 				r.Get("/access-logs", s.handleListAccessLogs)
 				r.Get("/audit-logs", s.handleListAuditLogs)
@@ -299,6 +301,9 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/settings/auth", s.handleGetAuthSettings)
 				r.Patch("/settings/auth", s.handleUpdateAuthSettings)
 				r.Post("/settings/auth/test-email", s.handleSendTestEmail)
+				r.Get("/settings/alerts", s.handleGetAlertSettings)
+				r.Patch("/settings/alerts", s.handleUpdateAlertSettings)
+				r.Post("/settings/alerts/test", s.handleTestAlerts)
 				r.Get("/settings/network", s.handleGetNetworkSettings)
 				r.Patch("/settings/network", s.handleUpdateNetworkSettings)
 				r.Get("/system/overview", s.handleSystemOverview)

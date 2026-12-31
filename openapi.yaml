@@ -913,6 +913,34 @@ paths:
           description: Magic link
           content: { application/json: { schema: { $ref: "#/components/schemas/MagicLinkResponse" } } }
 
+  /services/{id}/uptime:
+    get:
+      tags: [Services]
+      summary: Checks of a service per hour for the last 90 days
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: One entry per hour in which the service was checked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hours:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        hour: { type: integer, description: Hours since 1970-01-01 UTC }
+                        checks: { type: integer }
+                        failures: { type: integer }
+                        latency_ms: { type: integer, description: Sum over all successful checks }
+        "404": { description: Service not found }
+
   /services/{id}/last-denials:
     parameters:
       - in: path
@@ -2069,6 +2097,41 @@ paths:
       responses:
         "200": { description: Sent }
         "502": { description: SMTP rejected the message }
+
+  /settings/alerts:
+    get:
+      tags: [Settings]
+      summary: Who gets emails about outages
+      responses:
+        "200": { description: Recipients and whether an email server is set up }
+    patch:
+      tags: [Settings]
+      summary: Change who gets emails about outages
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [emails]
+              properties:
+                emails:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, format: email }
+      responses:
+        "200": { description: Saved }
+        "400": { description: Not an email address }
+
+  /settings/alerts/test:
+    post:
+      tags: [Settings]
+      summary: Send a test message to all recipients
+      responses:
+        "200": { description: Sent }
+        "400": { description: No recipients }
+        "409": { description: No email server is set up }
+        "502": { description: The email server refused the message }
 
   /settings/network:
     get:
