@@ -77,12 +77,11 @@ func TestPostgresConcurrentMigrateIsSerialized(t *testing.T) {
 	start := make(chan struct{})
 
 	for i := range runners {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		hub := newPostgresTestDB(t)
+		wg.Go(func() {
 			<-start
-			errs[idx] = Migrate(context.Background(), db)
-		}(i)
+			errs[i] = Migrate(context.Background(), hub)
+		})
 	}
 	close(start)
 	wg.Wait()
