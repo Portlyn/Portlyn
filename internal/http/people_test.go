@@ -146,6 +146,13 @@ func TestAnInvitationLetsSomebodyInOnce(t *testing.T) {
 	if got := h.appsOf(login.Token); !slices.Equal(got, []string{"Media", "Photos"}) {
 		t.Errorf("sees %v", got)
 	}
+	var start struct {
+		Apps []myApp `json:"apps"`
+	}
+	h.want(http.StatusOK, http.MethodGet, "/me/apps", nil, login.Token, &start)
+	if len(start.Apps) != 2 {
+		t.Errorf("start page: %+v", start.Apps)
+	}
 	if item, err := h.services.GetByID(context.Background(), private.ID); err != nil || len(item.AllowedUsers) != 0 {
 		t.Errorf("%v, %v", item.AllowedUsers, err)
 	}
