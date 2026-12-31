@@ -104,7 +104,14 @@ func (r compiledAccessRule) matches(ip netip.Addr, path string) bool {
 	return false
 }
 
+// accessRulePathMatches includes everything below, unless the pattern ends in $.
 func accessRulePathMatches(pattern, segments []string, foldCase bool) bool {
+	if last := len(pattern) - 1; last >= 0 && pattern[last] == "$" {
+		if len(segments) != last {
+			return false
+		}
+		pattern = pattern[:last]
+	}
 	if len(segments) < len(pattern) {
 		return false
 	}
