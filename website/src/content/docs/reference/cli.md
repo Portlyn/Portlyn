@@ -11,6 +11,8 @@ portlyn init           set up .env and the admin account; --non-interactive for 
 portlyn doctor         check the whole environment and list every problem with a fix
 portlyn config check   same as doctor
 portlyn settings sync  push env-controlled settings into the database
+portlyn backup [file]  write everything into one encrypted file
+portlyn restore <file>  bring a backup back
 portlyn migrate        apply pending schema migrations (status, down)
 portlyn update         download, verify, and swap in the latest release
 portlyn verify-release  check a release signature with an already trusted binary
@@ -24,6 +26,10 @@ Writes a complete `.env` with fresh secrets, makes the data directory, and creat
 ## doctor
 
 Loads the environment, runs the full validation, and prints every error and warning together, each with a suggested fix. Exits non-zero if anything is broken, so it works as a pre-start check in CI.
+
+## backup and restore
+
+See [Backup and restore](/operations/backup-restore/). `restore --yes` does not ask before it replaces the data.
 
 ## migrate
 
@@ -48,7 +54,7 @@ Not every migration can be undone. Ones that drop data have no down step and
 
 ## update
 
-Pulls the latest release, verifies the SHA-256 and the Sigstore signature against a trust root embedded in the binary, swaps atomically, and restarts the service. Flags: `--check` (just look), `--version v1.2.3`, `--no-restart`, `--unit`. The node agent has the same command. It only talks to GitHub when you run it, so there are no background update checks.
+Pulls the latest release, verifies the SHA-256 and the Sigstore signature against a trust root embedded in the binary, swaps atomically, and restarts the service. If the new version does not start, the old one and the database from before the update come back. Flags: `--check` (just look), `--version v1.2.3`, `--no-restart`, `--unit`. The node agent has the same command.
 
 ## verify-release
 

@@ -1078,6 +1078,28 @@ paths:
       responses:
         "200": { description: Update status }
 
+  /system/backups:
+    get:
+      summary: Nightly copies on the server and why the last one failed, if it did (admin only)
+      responses:
+        "200": { description: Copies }
+
+  /system/backup:
+    post:
+      summary: Download everything as one encrypted file (admin session only, no API tokens)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [passphrase]
+              properties:
+                passphrase: { type: string, minLength: 8 }
+      responses:
+        "200": { description: Backup, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "400": { description: Passphrase too short }
+
   /system/overview:
     get:
       summary: System overview, health, counts and warnings

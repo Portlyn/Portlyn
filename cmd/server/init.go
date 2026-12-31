@@ -290,6 +290,11 @@ const optionalEnvReference = `
 #AUDIT_RETENTION_DAYS=0
 #AUDIT_WEBHOOK_ALLOW_PRIVATE_TARGETS=false
 
+# Nightly encrypted copies of everything
+#BACKUP_KEEP=7
+#BACKUP_DIR=
+#BACKUP_PASSPHRASE=
+
 # Alerting thresholds, counted within ALERT_WINDOW
 #ALERT_WINDOW=15m
 #ALERT_LOGIN_FAIL_SPIKE_THRESHOLD=20
