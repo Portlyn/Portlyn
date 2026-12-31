@@ -317,6 +317,21 @@
             "default": 2,
             "type": "integer"
           },
+          "start_page": {
+            "$ref": "#/$defs/text"
+          },
+          "start_page_groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "start_page_users": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "stays_open": {
             "type": "boolean"
           },

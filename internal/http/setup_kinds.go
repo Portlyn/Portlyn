@@ -162,7 +162,9 @@ var setupKinds = []setupKind{
 	},
 	{
 		section: setup.Ports, word: "port", api: "port-forwards", key: "name", request: createPortForwardRequest{},
-		rename:   map[string]setupRef{"node_id": {"node", setup.Nodes}},
+		rename: map[string]setupRef{
+			"node_id": {"node", setup.Nodes}, "start_page_groups": {"start_page_groups", setup.Groups}, "start_page_users": {"start_page_users", setup.Users},
+		},
 		defaults: map[string]any{"port_count": float64(1), "enabled": true, "protocol": domain.PortProtocolTCP, "proxy_protocol_version": float64(2)},
 		tidy:     tidyPort,
 		create:   func(s *Server) stdhttp.HandlerFunc { return s.handleCreatePortForward },

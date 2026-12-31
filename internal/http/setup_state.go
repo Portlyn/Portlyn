@@ -253,6 +253,8 @@ func (s *Server) readSetup(ctx context.Context) (*setupState, error) {
 	for _, item := range ports {
 		fields := jsonMap(item)
 		fields["node"] = nameOf(item.NodeID, nodeNames)
+		fields["start_page_groups"] = namesOf(item.StartPageGroups, groupNames)
+		fields["start_page_users"] = namesOf(item.StartPageUsers, userNames)
 		state.add(setup.Ports, item.ID, fields, false)
 	}
 	webhooks, err := s.auditWebhooks.List(ctx)

@@ -31,6 +31,7 @@ var tablesNotInSetup = map[string]string{
 	"api_tokens":               outToken,
 	"app_shortcuts":            outPersonal,
 	"audit_logs":               outHistory,
+	"changes":                  outState,
 	"certificate_sans":         "comes back with its certificate",
 	"certificates":             "the hub gets them for domains and services, uploaded ones have a private key",
 	"client_certificates":      "is a file on the device of a person, revoked ones stay with their hub",

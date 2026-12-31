@@ -30,6 +30,8 @@ networks:
 users:
   - email: anna@example.com
     password: a-first-password
+groups:
+  - name: Kids
 sign_in_providers:
   - name: House
     kind: other
@@ -112,6 +114,9 @@ ports:
     game: minecraft-java
     hostname: survival.example.com
     join_required: true
+    start_page: some
+    start_page_groups: [Kids]
+    start_page_users: [anna@example.com]
     proxy_protocol: true
     proxy_protocol_version: 1
     stays_open: true
@@ -168,7 +173,7 @@ func TestSetupHoldsEverything(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"docker_labels: true", "network:Home", "'!network:Phones'", "X_API_KEY", "client_cert: required", "navidrome", "www_redirect: to_bare",
-		"hostname: survival.example.com", "join_required: true", "proxy_protocol_version: 1", "spread_targets: true", "name: Company", "BEGIN CERTIFICATE",
+		"hostname: survival.example.com", "join_required: true", "start_page: some", "start_page_groups:\n      - Kids", "proxy_protocol_version: 1", "spread_targets: true", "name: Company", "BEGIN CERTIFICATE",
 		"00:11:22:33:44:55", "node: attic", "until: \"2031-01-02T03:04:05Z\"", "newcomers: domains", "login_title: Hallo", "{env: CHAT_URL}", "{env: OWN_SECRET}"} {
 		if !strings.Contains(exported, want) {
 			t.Errorf("the export misses %q", want)

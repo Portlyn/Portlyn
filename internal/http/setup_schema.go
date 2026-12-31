@@ -71,7 +71,7 @@ func schemaFields(fields []setupField, defaults map[string]any) map[string]any {
 	for _, field := range fields {
 		var item map[string]any
 		switch {
-		case field.ref != nil && field.typ.Kind() == reflect.Slice:
+		case field.ref != nil && isList(field.typ):
 			item = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 		case field.ref != nil:
 			item = map[string]any{"type": "string"}
@@ -132,7 +132,7 @@ func schemaType(typ reflect.Type, tag string) map[string]any {
 				delete(properties, name)
 				name = ref.field
 				properties[name] = map[string]any{"type": "string"}
-				if field.typ.Kind() == reflect.Slice {
+				if isList(field.typ) {
 					properties[name] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 				}
 			}

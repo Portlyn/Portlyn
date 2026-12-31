@@ -134,8 +134,12 @@ func (r *setupRun) addToRequest(kind *setupKind, field setupField, value any, ha
 		}
 	}
 	switch {
-	case field.ref != nil && field.typ.Kind() == reflect.Slice:
-		ids, err := r.idsOf(field.ref.section, value)
+	case field.ref != nil && isList(field.typ):
+		resolve := r.idsOf
+		if field.ref.section == setup.Users {
+			resolve = func(_ string, value any) ([]uint, error) { return r.peopleOf(field.name, value) }
+		}
+		ids, err := resolve(field.ref.section, value)
 		if err != nil {
 			return wrapField(field.name, err)
 		}
@@ -279,7 +283,7 @@ func (r *setupRun) innerRef(key string, value any) (string, any, error) {
 	for name, ref := range setupInnerRefs {
 		switch {
 		case ref.field == key && ref.section == setup.Users:
-			ids, err := r.peopleOf(value)
+			ids, err := r.peopleOf("allowed_users", value)
 			return name, ids, wrapInner(key, err)
 		case ref.field == key && ref.section == setup.Nodes && isEmptyValue(value):
 			return name, nil, nil
@@ -304,8 +308,12 @@ func wrapInner(name string, err error) error {
 	return wrapField(name, err)
 }
 
+func isList(typ reflect.Type) bool {
+	return typ.Kind() == reflect.Slice || (typ.Kind() == reflect.Pointer && typ.Elem().Kind() == reflect.Slice)
+}
+
 // peopleOf leaves out who has no account yet, that only keeps somebody out.
-func (r *setupRun) peopleOf(value any) ([]uint, error) {
+func (r *setupRun) peopleOf(field string, value any) ([]uint, error) {
 	emails, err := textList(value)
 	if err != nil {
 		return nil, err
@@ -315,7 +323,7 @@ func (r *setupRun) peopleOf(value any) ([]uint, error) {
 		if id := r.ids[setup.Users][nameKey(setup.Users, email)]; id != 0 {
 			out = append(out, id)
 		} else {
-			r.note(fmt.Sprintf("allowed_users: %s is not a user yet", email))
+			r.note(fmt.Sprintf("%s: %s is not a user yet", field, email))
 		}
 	}
 	return out, nil
