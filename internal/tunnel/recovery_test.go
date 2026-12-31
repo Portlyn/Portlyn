@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"runtime"
@@ -77,4 +78,49 @@ func TestStoppedTunnelLeavesNothingBehind(t *testing.T) {
 			t.Fatalf("%d goroutines grew to %d", before, runtime.NumGoroutine())
 		}
 	}
+}
+
+// flakyNodes fails like a database: when asked to, or when the caller is gone.
+type flakyNodes struct {
+	*stubNodeRepo
+	failOn uint
+}
+
+func (r *flakyNodes) Update(ctx context.Context, node *domain.Node) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if r.failOn != 0 && node.ID == r.failOn && node.WGTunnelIP != "10.42.0.3" {
+		return errors.New("disk full")
+	}
+	return r.stubNodeRepo.Update(ctx, node)
+}
+
+func TestMovingTheNetworkHappensCompletelyOrNotAtAll(t *testing.T) {
+	manager, repo, _ := newSettingsManager(t)
+	nodes := &flakyNodes{stubNodeRepo: newStubNodeRepo(&domain.Node{ID: 1, WGTunnelIP: "10.42.0.2"}, &domain.Node{ID: 2, WGTunnelIP: "10.42.0.3"}), failOn: 2}
+	manager.nodes = nodes
+	if _, err := manager.UpdateSettings(context.Background(), SettingsChange{Enabled: new(true), Endpoint: new("hub.example.com")}); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(network, first, second string) {
+		t.Helper()
+		one, _ := nodes.GetByID(context.Background(), 1)
+		two, _ := nodes.GetByID(context.Background(), 2)
+		if repo.settings.TunnelCIDR != network || one.WGTunnelIP != first || two.WGTunnelIP != second {
+			t.Fatalf("network %s, nodes %s and %s", repo.settings.TunnelCIDR, one.WGTunnelIP, two.WGTunnelIP)
+		}
+	}
+	if _, err := manager.UpdateSettings(context.Background(), SettingsChange{CIDR: new("10.77.0.0/24")}); err == nil {
+		t.Fatal("the failure was swallowed")
+	}
+	expect("10.42.0.0/16", "10.42.0.2", "10.42.0.3")
+
+	nodes.failOn = 0
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := manager.UpdateSettings(gone, SettingsChange{CIDR: new("10.77.0.0/24")}); err != nil {
+		t.Fatalf("a closed browser stopped the change: %v", err)
+	}
+	expect("10.77.0.0/24", "10.77.0.2", "10.77.0.3")
 }
