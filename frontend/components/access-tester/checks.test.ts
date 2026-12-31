@@ -53,9 +53,13 @@ describe("decision", () => {
     });
   });
 
-  it("names the limits that were not tested", () => {
-    const result = evaluate(service({ allowed_countries: ["DE"], use_group_policy: true }), response([], true, "allowed"), nothing);
-    expect(result).toMatchObject({ allowed: true, tone: "warn" });
-    expect(result.checks.map((check) => check.label)).toEqual(["Countries", "Rules of the service group"]);
+  it("names the country and the operator", () => {
+    expect(text("country", "ok", "Country DE is allowed.")).toBe("Germany is allowed");
+    expect(text("country", "fail", "Country XK is not allowed.")).toBe("Kosovo is not allowed");
+    expect(text("country", "fail", "Country unknown is not allowed.")).toBe("Not known, refused");
+    expect(text("operator", "fail", "Operator Example Net (AS64500) is not allowed.")).toBe("Example Net (AS64500) is not allowed");
+    expect(text("country", "ok", "Local addresses are not subject to this rule.")).toBe("Does not apply to local addresses");
+    expect(text("country", "fail", "No country database is loaded, requests are refused.")).toBe("The country database is not loaded");
+    expect(evaluate(service(), response([], false, "deny_operator"), nothing).text).toBe("The network operator of the address is blocked.");
   });
 });
