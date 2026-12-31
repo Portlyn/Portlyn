@@ -65,6 +65,7 @@ services:
       VIEWER_EMAIL: "${VIEWER_EMAIL:-viewer@example.com}"
       VIEWER_PASSWORD: "${VIEWER_PASSWORD:-}"
       CERTIFICATE_STORAGE_DIR: "/data/certificates"
+      GEOIP_FAIL_OPEN: "${GEOIP_FAIL_OPEN:-false}"
       REDIRECT_HTTP_TO_HTTPS: "${REDIRECT_HTTP_TO_HTTPS:-false}"
       ACME_ENABLED: "${ACME_ENABLED:-false}"
       ACME_EMAIL: "${ACME_EMAIL:-}"
