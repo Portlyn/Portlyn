@@ -149,7 +149,9 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if existing != nil {
 		item.ID = existing.ID
 	}
-	if !s.routeIsFree(w, r, *item) {
+	s.routes.Lock()
+	defer s.routes.Unlock()
+	if !s.routeIsFree(w, r, *item, existing) {
 		return
 	}
 
