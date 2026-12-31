@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-The whole setup fits into a YAML file: settings, nodes, users, groups, DNS providers, domains, service groups, services and ports. Phones and laptops stay out, their keys only exist on the device.
+The whole setup fits into a YAML file: settings, nodes, users, groups, sign-in providers, DNS providers, domains, service groups, services and ports. Phones and laptops stay out, their keys only exist on the device. So do invitations and requests for access.
 
 ```yaml
 # yaml-language-server: $schema=https://docs.portlyn.dev/setup.schema.json
@@ -27,6 +27,38 @@ services:
 ```
 
 The fields are those of the [API](/guides/api/), with names instead of numbers. A field that is missing has its default, so a service without `access_policy` asks for an account. Settings that are missing stay as they are. The first line gives editors completion and checks.
+
+## People and sign-in providers
+
+People are named by their email, everything else by its name:
+
+```yaml
+sign_in_providers:
+  - name: Home
+    kind: authentik
+    issuer_url: https://id.example.com/application/o/portlyn/
+    client_id: portlyn
+    client_secret: { env: HOME_CLIENT_SECRET }
+    groups_claim: groups
+    group_mappings:
+      - { group: family, values: [relatives] }
+services:
+  - name: Photos
+    domain: example.com
+    subdomain: photos
+    target_url: http://localhost:2283
+    access_policy:
+      access_mode: restricted
+      allowed_users: [lena@example.com]
+    access_method: oidc_only
+    access_method_config: { providers: [Home] }
+```
+
+Whoever has no account yet is left out and named, until the file is applied again after they joined. An account that waits for approval is approved when `users` lists it. Accounts that a provider created are not exported, and `--prune` keeps them. The same goes for members that a provider puts into a group.
+
+A provider does not have to answer when the file is applied. If it does not, this is noted.
+
+The first admin always comes from the link of the [first start](/start/install/#first-start). Until there is one, the users of a file are left out.
 
 ## Export
 
@@ -68,7 +100,9 @@ Services are recognised by their address and ports by their number, so both can 
 
 ## Follow a file
 
-Set `PORTLYN_SETUP_FILE` to a file or folder. The hub applies it when it starts and when it changes. What comes from it is marked in the dashboard and can only be changed in the file. **Block this address** is refused while a domain or port comes from the file, add the address to `ip_blocklist` there. What leaves the file stays and can be edited again.
+Set `PORTLYN_SETUP_FILE` to a file or folder. The hub applies it when it starts and when it changes. What comes from it is marked in the dashboard and can only be changed in the file. **Block this address** is refused while a domain or port comes from the file, add the address to `ip_blocklist` there. What leaves the file stays and can be edited again. Services and groups from the file cannot be part of an invitation, and a request for such a service is allowed by adding the person to `allowed_users`.
+
+If the file turns passwords off and nobody gets in, take `local_login_disabled` out of it before you use `portlyn rescue`.
 
 If the file has a mistake, the hub keeps its setup and shows the reason under **Needs attention**. Several hubs with one database need the same file.
 
