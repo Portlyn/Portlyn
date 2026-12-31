@@ -180,12 +180,16 @@ var migrations = []Migration{
 	devicesOfPeople,
 	clientCertificates,
 	languages,
+	changesOfHubs,
 }
 
 // Each migration commits together with its bookkeeping row, so a crash
 // mid-upgrade never leaves one half recorded.
 func Migrate(ctx context.Context, db *gorm.DB) error {
-	if err := migrateList(ctx, db, migrations); err != nil {
+	if err := migrateList(ctx, withoutNotes(db), migrations); err != nil {
+		return err
+	}
+	if err := noteChanges(db); err != nil {
 		return err
 	}
 	return repairOrphans(ctx, db)
@@ -281,7 +285,7 @@ func repairOrphans(ctx context.Context, db *gorm.DB) error {
 }
 
 func Rollback(ctx context.Context, db *gorm.DB, id string) error {
-	return rollbackList(ctx, db, migrations, id)
+	return rollbackList(ctx, withoutNotes(db), migrations, id)
 }
 
 func rollbackList(ctx context.Context, db *gorm.DB, list []Migration, id string) error {

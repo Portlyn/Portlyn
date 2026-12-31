@@ -77,7 +77,7 @@ func models() []any {
 }
 
 // notDumped is state of the running hub that means nothing elsewhere.
-var notDumped = []string{"schema_migrations", "distributed_locks", "sqlite_sequence"}
+var notDumped = []string{"schema_migrations", "distributed_locks", "sqlite_sequence", "changes"}
 
 // Row is one record as the database driver returns it.
 type Row map[string]any
