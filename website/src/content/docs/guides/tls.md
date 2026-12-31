@@ -11,8 +11,20 @@ So the onboarding path is:
 
 1. Install and start.
 2. Open `https://your-domain`, accept the certificate warning, log in with the admin account from `init`.
-3. Add a DNS-01 provider under **Domains**, tab **DNS providers**, or [seed one from the environment](/guides/dns-providers/).
-4. Request a certificate. Once it's issued the hub serves it automatically and the warning goes away.
+3. The hub requests the certificate by itself. The setup shows how far it is. If port 80 can't be reached from the internet, connect a [DNS provider](/guides/dns-providers/).
+4. Once it's issued the hub serves it and the warning goes away.
+
+## Which certificates the hub requests
+
+Every new service gets a certificate for its name, and a domain with a DNS provider gets one for `example.com` and `*.example.com`. Names that don't exist on the internet, such as `nas.lan` or `localhost`, are left out.
+
+Without a DNS provider, Let's Encrypt has to reach the name on port 80. The hub looks first: does the name lead here, does a request arrive? Only then does it ask Let's Encrypt, so a missing record doesn't use up its limits. **Domains** shows where each domain points and the records that are missing.
+
+If something is wrong, the certificate says which step failed and offers the fix. The hub looks again every few minutes and goes on when the cause is gone.
+
+## Your own certificate
+
+Click **Import** under **Domains**, tab **Certificates**, and choose the certificate and its key. The names and the expiry are read from the file. The hub never renews an imported certificate, so replace the file before it expires.
 
 ## Reaching it by IP, before you have DNS
 

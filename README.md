@@ -68,11 +68,13 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 
 ### Certificates
 
-- ACME with HTTP-01 and DNS-01 challenges
-- Wildcard certificates through DNS-01
-- DNS providers: Cloudflare, Hetzner DNS, AWS Route 53, DigitalOcean DNS
-- Multi SAN issuance, Let's Encrypt production and staging
-- Automatic renewal, manual renew, retry, sync status, PEM import
+- Requested by itself for every new service and domain, over HTTP-01 or DNS-01
+- One certificate for a domain and its wildcard as soon as a DNS provider is connected
+- DNS providers: Cloudflare, Hetzner, netcup, IONOS, OVHcloud, Porkbun, INWX, deSEC, Gandi, Duck DNS, AWS Route 53, DigitalOcean
+- Shows whether each domain points to the server and creates missing records at the DNS provider
+- Names the step that failed and tries again when the cause is gone
+- Multi SAN issuance, Let's Encrypt production and staging, own ACME authorities
+- Automatic renewal, import of own certificates
 - DNS provider credentials encrypted at rest with AES-256-GCM and Argon2id derived keys
 
 ### Tunnel
@@ -147,7 +149,7 @@ Detailed steps for release verification with Cosign, node agent enrollment, conf
 - Not a CDN and not protection against volumetric L3/L4 DDoS
 - Not a Web Application Firewall; it does not inspect request bodies
 - Not multi tenant; all admins see all services
-- Not a mature HA edge cluster. Several hubs can share a PostgreSQL and a Redis with one of them holding the ACME lease, and that mode is documented in [docs/HA-DEPLOYMENT.md](docs/HA-DEPLOYMENT.md), but there is no automated failover testing behind it yet. Plan for a single hub unless you are willing to verify the cluster path yourself
+- Not a mature HA edge cluster. Several hubs can share a PostgreSQL and a Redis and that mode is documented in [docs/HA-DEPLOYMENT.md](docs/HA-DEPLOYMENT.md), but there is no automated failover testing behind it yet. Plan for a single hub unless you are willing to verify the cluster path yourself
 - Not a replacement for fixing vulnerable upstream applications
 
 ## Screenshots

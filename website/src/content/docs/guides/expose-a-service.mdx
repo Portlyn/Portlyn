@@ -36,7 +36,7 @@ This is the reason Portlyn exists. You have something running at home, say a das
 
 3. **Log in and get a certificate.**
 
-   Open `https://portlyn.example.com`. If ports 80 and 443 are open on the VPS, HTTP-01 gets a cert on its own. If you'd rather not rely on inbound port 80, add a DNS-01 provider under **Certificates → DNS providers** and drop in an API token. See [DNS providers](/guides/dns-providers/).
+   Open `https://portlyn.example.com`. If ports 80 and 443 are open on the VPS, the certificate comes by itself. If you'd rather not rely on inbound port 80, add a provider under **Domains**, tab **DNS providers**. See [DNS providers](/guides/dns-providers/).
 
 4. **Add your home box as a node.**
 
@@ -71,7 +71,7 @@ This is the reason Portlyn exists. You have something running at home, say a das
 
 - **The node shows offline.** Check the agent on the home box: `systemctl status portlyn-nodeagent`. It needs outbound access to the hub.
 - **The service returns 502.** The hub can't reach the target. Confirm that host and port are right and that **Runs on** names the node, and that the service is actually up on the home box.
-- **The certificate is stuck pending.** For HTTP-01 the VPS needs port 80 reachable. For DNS-01 the token needs permission to edit records for the zone. `portlyn doctor` on the VPS catches most config mistakes.
+- **The certificate doesn't arrive.** The page of the service shows which step failed and offers the fix.
 
 ## Next
 

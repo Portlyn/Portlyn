@@ -3,24 +3,29 @@
 This guide defines the currently supported high-availability mode for Portlyn.
 
 Read this first: the cluster path is implemented and documented, but it is not
-covered by automated failover tests. Losing an instance, promoting a new ACME
-leader and rolling an upgrade across the cluster have been reasoned through, not
-proven in CI. A single hub is the safer default until that changes.
+covered by automated failover tests. Losing an instance and rolling an upgrade
+across the cluster have been reasoned through, not proven in CI. A single hub is
+the safer default until that changes.
 
 ## Supported cluster mode
 
 - Multiple Portlyn instances behind a load balancer
 - Shared PostgreSQL database
 - Shared Redis instance (required for distributed auth cache, rate limits, and route cache invalidation bus)
-- ACME worker leader enabled on exactly one instance at a time (`ACME_LEADER=true`)
 
 ## Required settings
 
 - `DATABASE_DRIVER=postgres`
 - `DATABASE_URL=...` pointing at shared PostgreSQL
 - `REDIS_URL=...` pointing at shared Redis
-- `ACME_ENABLED=true` on all nodes
-- `ACME_LEADER=true` on one node and `false` on all others
+- The same `ACME_ENABLED` on all nodes
+
+## Certificates
+
+Every instance requests and renews certificates. Each one is locked in the
+database while an instance works on it, so none is requested twice.
+`ACME_LEADER=false` keeps an instance from starting renewals by itself. At least
+one has to go without it.
 
 ## Deployment notes
 
@@ -34,10 +39,9 @@ proven in CI. A single hub is the safer default until that changes.
 1. Drain one instance from the load balancer.
 2. Upgrade it and verify `/readyz`.
 3. Re-add it and continue with next instance.
-4. Upgrade ACME leader last and reassign `ACME_LEADER=true` intentionally.
 
 ## Failure handling
 
-- If ACME leader fails, promote one standby instance by setting `ACME_LEADER=true`.
+- If an instance fails while it requests a certificate, another one takes over within two minutes.
 - If Redis fails, expect degraded cluster behavior and restore Redis first.
 - If PostgreSQL fails, all nodes become unready; restore DB before rotating app nodes.
