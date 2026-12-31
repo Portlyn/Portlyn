@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -121,6 +122,7 @@ func upstreamTLSServerName(svc domain.Service, originalTargetURL string) string 
 func reverseProxyForTarget(target *url.URL, transport *http.Transport, routePath string, protoForRequest func(*http.Request) string, clientIPForRequest func(*http.Request) string, passHostHeader bool) *httputil.ReverseProxy {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.Transport = &retryTransport{base: transport, retries: 1, backoff: 100 * time.Millisecond}
+	proxy.BufferPool = copyBuffers{}
 	originalDirector := proxy.Director
 	normalizedRoutePath := normalizePath(routePath)
 
@@ -318,3 +320,11 @@ func isIdempotentMethod(method string) bool {
 		return false
 	}
 }
+
+var copyBufferPool = sync.Pool{New: func() any { return new([32 << 10]byte) }}
+
+type copyBuffers struct{}
+
+func (copyBuffers) Get() []byte { return copyBufferPool.Get().(*[32 << 10]byte)[:] }
+
+func (copyBuffers) Put(buffer []byte) { copyBufferPool.Put((*[32 << 10]byte)(buffer)) }
