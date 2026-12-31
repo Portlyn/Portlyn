@@ -117,8 +117,13 @@ func (c *hubClient) targets(ctx context.Context, state *agentState) (targetsResp
 	return result, err
 }
 
-func (c *hubClient) heartbeat(ctx context.Context, state *agentState, payload heartbeatPayload) error {
-	return c.call(ctx, stepHeartbeat, http.MethodPost, fmt.Sprintf("/nodes/%d/heartbeat", state.NodeID), state.HeartbeatToken, payload, nil)
+func (c *hubClient) heartbeat(ctx context.Context, state *agentState, payload heartbeatPayload, sharedAddress bool) error {
+	path := fmt.Sprintf("/nodes/%d/heartbeat", state.NodeID)
+	if sharedAddress {
+		// Older hubs ignore the query, but refuse unknown fields in the body.
+		path += "?shared_address=1"
+	}
+	return c.call(ctx, stepHeartbeat, http.MethodPost, path, state.HeartbeatToken, payload, nil)
 }
 
 func (c *hubClient) call(ctx context.Context, step, method, path, credential string, payload, result any) error {

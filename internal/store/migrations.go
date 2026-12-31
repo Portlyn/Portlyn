@@ -165,6 +165,7 @@ var migrations = []Migration{
 	monitoringMigration,
 	sharedLinksMigration,
 	serviceKeysMigration,
+	accessRulesMigration,
 	appShortcuts,
 	clientCertificates,
 }

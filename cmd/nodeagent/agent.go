@@ -47,6 +47,7 @@ type agent struct {
 	pausedUntil time.Time
 	notice      string
 	commands    chan string
+	shared      sharedAddress
 }
 
 func (a *agent) run(ctx context.Context, heartbeatEvery, targetsEvery time.Duration) error {
@@ -70,6 +71,7 @@ func (a *agent) run(ctx context.Context, heartbeatEvery, targetsEvery time.Durat
 		}
 	}
 	a.startTunnel(ctx)
+	go a.shared.watch(ctx, a.state.ServerEndpoint)
 	a.refresh(ctx)
 	a.heartbeat(ctx)
 
@@ -333,7 +335,7 @@ func (a *agent) heartbeat(ctx context.Context) {
 	if time.Now().Before(a.pausedUntil) {
 		return
 	}
-	if err := a.hub.heartbeat(ctx, a.state, a.report()); err != nil {
+	if err := a.hub.heartbeat(ctx, a.state, a.report(), a.shared.found.Load()); err != nil {
 		a.failed(ctx, err)
 		return
 	}

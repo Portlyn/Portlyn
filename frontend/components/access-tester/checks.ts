@@ -29,6 +29,7 @@ export interface Check {
 
 const decisions: Record<string, string> = {
   deny_not_deployed: "The service is not live yet.",
+  deny_invalid_settings: "The settings of the service are not valid.",
   deny_blocklist: "The address is in the blocked networks.",
   deny_allowlist: "The address is not in the allowed networks.",
   deny_reputation: "The address is reported by CrowdSec.",
@@ -41,21 +42,28 @@ const decisions: Record<string, string> = {
   deny_unauthenticated: "The service needs a login.",
   deny_inactive_user: "The user is deactivated.",
   deny_client_certificate: "The service needs a valid device certificate.",
+  deny_service_key: "The key does not open the service.",
   deny_group_lookup: "The groups of the user could not be read.",
   deny_restricted_policy: "Neither the role nor a group of the user is allowed."
 };
 
 const labels: Record<string, string> = {
   service_deployed: "Service",
+  settings: "Settings",
   ip_blocklist: "Blocked networks",
   ip_allowlist: "Allowed networks",
   reputation: "CrowdSec",
   country: "Country",
   operator: "Network operator",
   access_rules: "Access rules",
+  access_rules_lockdown: "Access rules",
+  named_network: "Network",
+  lockdown: "Lockdown",
   access_window: "Access hours",
   access_mode: "Login",
   client_certificate: "Device certificate",
+  service_key: "Key",
+  shared_link: "Shared link",
   user_resolved: "User",
   user_active: "Account",
   group_lookup: "Groups",
@@ -102,10 +110,20 @@ function stepText({ name, status, message }: ExplainStep, asked: Asked) {
     case "access_rules":
       if (message.startsWith("Enter ")) return "Needs an address";
       return message.startsWith("No access rule") ? "No rule matches" : plain(message).replace(/\.$/, "");
+    case "lockdown":
+      return "On, only people with an account get in";
+    case "named_network":
+      return message.replace(/^Client IP belongs to (.+)\.$/, "$1");
+    case "access_rules_lockdown":
+      return "Letting in without signing in does not count during a lockdown";
     case "access_window":
       return passed ? "Open at this time" : "Closed at this time";
     case "client_certificate":
       return certificateTexts[message] ?? message.replace(/^Client certificate (.+) is valid\.$/, "$1 is valid");
+    case "service_key":
+      return message.replace(/^Key (.+) is valid\.$/, "$1 is valid").replace(/\.$/, "");
+    case "shared_link":
+      return passed ? "Lets the visitor in" : "Does not work during a lockdown";
     case "access_mode":
       if (passed) return "Not needed, the service is public";
       return message.includes("restricted") ? "Needed, only for certain roles and groups" : "Needed, every user is allowed";

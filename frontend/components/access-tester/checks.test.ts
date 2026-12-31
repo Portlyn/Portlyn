@@ -30,6 +30,13 @@ describe("checks", () => {
     expect(text("ip_allowlist", "fail", "Client IP does not match allowlist.")).toBe("Needs an address");
   });
 
+  it("tells what replaces the sign-in", () => {
+    expect(text("service_key", "ok", "Key Phone is valid.")).toBe("Phone is valid");
+    expect(text("service_key", "fail", "Keys do not work during a lockdown.")).toBe("Keys do not work during a lockdown");
+    expect(text("shared_link", "ok", "The visitor came with a shared link.")).toBe("Lets the visitor in");
+    expect(text("shared_link", "info", "Shared links do not work during a lockdown.")).toBe("Does not work during a lockdown");
+  });
+
   it("keeps the matching rule and unknown checks", () => {
     expect(text("access_rules", "fail", "Rule #2 (Office) denies the request.")).toBe("Rule #2 (Office) denies the request");
     const steps = [{ name: "country_check", status: "info", message: "Blocked \u2014 no country" }];

@@ -29,8 +29,8 @@ it("opens the paths of a mobile app only when asked to", async () => {
   fireEvent.click(screen.getByRole("switch", { name: "Let the mobile app in" }));
   submit();
   const rules = onSubmit.mock.lastCall?.[0].access_rules;
-  expect(rules.map((rule: { action: string }) => rule.action)).toEqual(["authenticate", "allow"]);
-  expect(rules[1].paths).toContain("/Items");
+  expect(rules.map((rule: { action: string }) => rule.action)).toEqual(["authenticate", "authenticate", "authenticate", "allow"]);
+  expect(rules[3].paths).toContain("/Items");
 
   await choose("Nextcloud");
   expect(screen.queryByRole("switch", { name: "Let the mobile app in" })).toBeNull();

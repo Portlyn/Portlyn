@@ -31,6 +31,21 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 		writeProxyError(w, http.StatusNotFound, "route_not_found", "no service matches this host")
 		return true
 	}
+	// The button sends a POST, but asks for the page itself.
+	_, closed, refused := m.passBeforeSignIn(w, r, &route, normalizePath(route.Path), []string{http.MethodGet})
+	if refused != "" {
+		return true
+	}
+	if closed {
+		refuse(w, r, http.StatusForbidden, "lockdown", "shared links do not work during a lockdown",
+			visitorPage{Title: "This link does not work right now", Text: "Try again later.", Retry: true})
+		return true
+	}
+	if route.clientCertDemand() == domain.ClientCertRequired {
+		if _, refused := m.checkClientCert(w, &r, route); refused != "" {
+			return true
+		}
+	}
 	if claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID); err == nil && m.auth.CameWithLink(r.Context(), claims, token) {
 		http.Redirect(w, r, safeRedirectPath(route.Path), http.StatusSeeOther)
 		return true

@@ -64,6 +64,48 @@ components:
         allowed_service_groups:
           type: array
           items: { type: integer }
+    AccessRule:
+      type: object
+      description: The first rule that matches decides. A service that takes its access from a service group is checked against its own rules first, then those of the group.
+      required: [action]
+      properties:
+        name: { type: string, maxLength: 255 }
+        action: { type: string, enum: [allow, authenticate, deny] }
+        sources:
+          type: array
+          items: { type: string }
+          description: "Where the visitor comes from, any of them is enough: an address or network, a named network (network:Home), a country (country:DE) or a network operator (as:3320). An entry with ! in front is left out."
+        paths: { type: array, items: { type: string }, description: "/admin includes everything below, * stands for one part" }
+        methods: { type: array, items: { type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS] }, description: "GET includes HEAD. A rule that refuses or asks to sign in for POST, PUT, PATCH and DELETE includes the methods of WebDAV that change something." }
+    NamedNetworkInput:
+      type: object
+      required: [name, kind]
+      properties:
+        name: { type: string, maxLength: 255 }
+        kind: { type: string, enum: [addresses, node, devices], description: "node follows the public address of a node, devices are all devices of the tunnel" }
+        addresses: { type: array, items: { type: string }, description: For the kind addresses }
+        node_id: { type: integer, description: For the kind node }
+    NamedNetwork:
+      allOf:
+        - $ref: "#/components/schemas/NamedNetworkInput"
+        - type: object
+          properties:
+            id: { type: integer }
+            node_name: { type: string }
+            current: { type: array, items: { type: string }, description: What the network contains right now. Empty while the address of a node is not known. }
+            shared_address: { type: boolean, description: The provider of the node seems to give the same IPv4 address to several customers }
+            used_by: { type: array, items: { type: string } }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+    Lockdown:
+      type: object
+      properties:
+        active: { type: boolean }
+        changed_by: { type: string }
+        changed_at: { type: string, format: date-time }
+        services: { type: array, items: { type: string }, description: Services that a lockdown closes to people without an account }
+        ports: { type: array, items: { type: string }, description: Ports that a lockdown closes }
+        stays_open: { type: array, items: { type: string } }
     ServiceCreate:
       type: object
       description: Request body for creating/updating/upserting a service.
@@ -106,6 +148,10 @@ components:
         allowed_countries: { type: array, items: { type: string }, description: ISO 3166 codes. A new code answers 409 while the country database is not loaded. }
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+        ip_allowlist: { type: array, items: { type: string }, description: "Addresses, networks and named networks like network:Home. Answers contain the number instead of the name." }
+        ip_blocklist: { type: array, items: { type: string } }
+        access_rules: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/AccessRule" } }
+        stays_open: { type: boolean, description: Keep it open during a lockdown }
     ClientCertificate:
       type: object
       properties:
@@ -193,6 +239,8 @@ components:
         ip_blocklist:
           type: array
           items: { type: string }
+        access_rules: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/AccessRule" } }
+        stays_open: { type: boolean, description: Keep it open during a lockdown }
     Domain:
       type: object
       properties:
@@ -470,6 +518,7 @@ components:
         description: { type: string }
         default_access_policy: { $ref: "#/components/schemas/AccessPolicy" }
         access_method: { type: string, enum: [session, oidc_only, pin, email_code, client_cert] }
+        access_rules: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/AccessRule" } }
         service_ids:
           type: array
           items: { type: integer }
@@ -570,11 +619,12 @@ components:
         allowed_countries: { type: array, items: { type: string } }
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+        stays_open: { type: boolean, description: Keep it open during a lockdown }
         enabled: { type: boolean }
         status:
           type: object
           properties:
-            state: { type: string, enum: [listening, pending, error, disabled], description: Pending until the node has picked up the change }
+            state: { type: string, enum: [listening, pending, error, disabled, lockdown], description: Pending until the node has picked up the change }
             error: { type: string }
             active: { type: integer }
             total: { type: integer }
@@ -608,6 +658,7 @@ components:
         allowed_countries: { type: array, items: { type: string } }
         blocked_countries: { type: array, items: { type: string } }
         blocked_asns: { type: array, items: { type: integer, minimum: 1 }, description: "Autonomous system numbers of refused network operators, 3320 for AS3320" }
+        stays_open: { type: boolean, description: Keep it open during a lockdown }
         enabled: { type: boolean, default: true }
     Session:
       type: object
@@ -1382,7 +1433,11 @@ paths:
                 user_email: { type: string, format: email }
                 client_ip: { type: string }
                 time: { type: string, format: date-time }
+                method: { type: string, default: GET }
+                path: { type: string, default: / }
                 client_certificate_id: { type: integer, description: The client certificate the visitor sends }
+                service_key_id: { type: integer, description: The key the app sends }
+                shared_link: { type: boolean, description: The visitor came with a shared link }
       responses:
         "200": { description: Explanation }
 
@@ -1562,6 +1617,51 @@ paths:
       responses:
         "200": { description: Backup, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
         "400": { description: Passphrase too short }
+
+  /networks:
+    get:
+      summary: List named networks
+      responses:
+        "200": { description: List, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/NamedNetwork" } } } } }
+    post:
+      summary: Create a named network
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NamedNetworkInput" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/NamedNetwork" } } } }
+        "400": { description: Invalid request }
+        "409": { description: The name is taken }
+
+  /networks/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    patch:
+      summary: Replace a named network
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NamedNetworkInput" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/NamedNetwork" } } } }
+        "400": { description: Invalid request }
+        "404": { description: Not found }
+        "409": { description: The name is taken }
+    delete:
+      summary: Delete a named network
+      responses:
+        "204": { description: Deleted }
+        "404": { description: Not found }
+        "409": { description: Still in use }
+
+  /system/lockdown:
+    get:
+      summary: State of the lockdown and what it closes
+      responses:
+        "200": { description: State, content: { application/json: { schema: { $ref: "#/components/schemas/Lockdown" } } } }
+    put:
+      summary: Start or end a lockdown
+      description: During a lockdown only people with an account get in. Shared links, PINs, codes by email and raw ports are closed on every hub within seconds.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [active], properties: { active: { type: boolean } } } } }
+      responses:
+        "200": { description: State, content: { application/json: { schema: { $ref: "#/components/schemas/Lockdown" } } } }
 
   /system/overview:
     get:
@@ -2078,6 +2178,7 @@ paths:
                 default_access_policy: { $ref: "#/components/schemas/AccessPolicy" }
                 access_method: { type: string, enum: [session, oidc_only, pin, email_code, client_cert] }
                 access_method_config: { type: object }
+                access_rules: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/AccessRule" } }
                 service_ids:
                   type: array
                   items: { type: integer }
@@ -2110,6 +2211,7 @@ paths:
                 default_access_policy: { $ref: "#/components/schemas/AccessPolicy" }
                 access_method: { type: string, enum: [session, oidc_only, pin, email_code, client_cert] }
                 access_method_config: { type: object }
+                access_rules: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/AccessRule" } }
                 service_ids:
                   type: array
                   items: { type: integer }
@@ -2576,6 +2678,7 @@ paths:
           name: id
           required: true
           schema: { type: integer }
+        - { in: query, name: shared_address, schema: { type: string, enum: ["1"] }, description: Other customers of the provider may have the same IPv4 address }
       requestBody:
         required: true
         content:

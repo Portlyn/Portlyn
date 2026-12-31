@@ -171,6 +171,7 @@ type accessRuleRequest struct {
 	Action  string   `json:"action" validate:"required,oneof=allow authenticate deny"`
 	Sources []string `json:"sources" validate:"max=256"`
 	Paths   []string `json:"paths" validate:"max=256"`
+	Methods []string `json:"methods" validate:"max=16"`
 }
 
 type accessPolicyRequest struct {
@@ -215,6 +216,7 @@ type createServiceRequest struct {
 	AccessWindows      []accessWindowRequest     `json:"access_windows"`
 	AccessRules        []accessRuleRequest       `json:"access_rules" validate:"max=100,dive"`
 	LoginHosts         []string                  `json:"login_hosts" validate:"max=100"`
+	StaysOpen          bool                      `json:"stays_open"`
 	NodeID             *uint                     `json:"node_id"`
 	Node               string                    `json:"node" validate:"omitempty,max=255"`
 	ClearNodeID        *bool                     `json:"clear_node_id"`
@@ -247,6 +249,7 @@ type updateServiceRequest struct {
 	AccessWindows      *[]accessWindowRequest     `json:"access_windows"`
 	AccessRules        *[]accessRuleRequest       `json:"access_rules" validate:"omitempty,max=100,dive"`
 	LoginHosts         *[]string                  `json:"login_hosts" validate:"omitempty,max=100"`
+	StaysOpen          *bool                      `json:"stays_open"`
 	NodeID             *uint                      `json:"node_id"`
 	Node               *string                    `json:"node" validate:"omitempty,max=255"`
 	ClearNodeID        *bool                      `json:"clear_node_id"`
@@ -272,6 +275,7 @@ type createServiceGroupRequest struct {
 	DefaultAccessPolicy accessPolicyRequest       `json:"default_access_policy" validate:"required"`
 	AccessMethod        string                    `json:"access_method" validate:"omitempty,oneof=session oidc_only pin email_code client_cert"`
 	AccessMethodConfig  accessMethodConfigRequest `json:"access_method_config"`
+	AccessRules         []accessRuleRequest       `json:"access_rules" validate:"max=100,dive"`
 	ServiceIDs          []uint                    `json:"service_ids"`
 }
 
@@ -281,6 +285,7 @@ type updateServiceGroupRequest struct {
 	DefaultAccessPolicy *accessPolicyRequest       `json:"default_access_policy"`
 	AccessMethod        *string                    `json:"access_method"`
 	AccessMethodConfig  *accessMethodConfigRequest `json:"access_method_config"`
+	AccessRules         *[]accessRuleRequest       `json:"access_rules" validate:"omitempty,max=100,dive"`
 	ServiceIDs          *[]uint                    `json:"service_ids"`
 }
 

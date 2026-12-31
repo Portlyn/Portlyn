@@ -13,7 +13,7 @@ import { type Column, DataTable } from "@/components/ui/table";
 import { apiFetch } from "@/lib/api";
 import { appWithRules, letsAppIn, rulesForApp } from "@/lib/app-rules";
 import { formatRelative } from "@/lib/format";
-import { effectiveSource, whoOf } from "@/lib/service-access";
+import { effectiveSource, inheritedGroup, whoOf } from "@/lib/service-access";
 import { serviceHostname } from "@/lib/service-host";
 import { keyExamples, keyScope, type ServiceKey, type ServiceKeyCreated, type ServiceKeyRequest } from "@/lib/service-keys";
 import type { AccessRule, Service } from "@/lib/types";
@@ -73,8 +73,9 @@ export function KeysPanel({ service, onRules, busy }: { service: Service; onRule
   const action = useAction();
 
   const rules = service.access_rules ?? [];
+  const allRules = [...rules, ...(inheritedGroup(service)?.access_rules ?? [])];
   const open = whoOf(effectiveSource(service)) === "public";
-  if (open && !items?.length && !rules.some((rule) => rule.action === "authenticate")) return null;
+  if (open && !items?.length && !allRules.some((rule) => rule.action === "authenticate")) return null;
 
   const app = open ? null : appWithRules(service.name, serviceHostname(service));
 

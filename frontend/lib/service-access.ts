@@ -161,9 +161,15 @@ function signInText(source: AccessSource, groupNames: Map<number, string>) {
   }
 }
 
+/** The service group that a service takes its access and more rules from. */
+export function inheritedGroup(service: Service) {
+  const groups = [...(service.service_groups ?? [])].sort((a, b) => a.id - b.id);
+  return service.use_group_policy ? groups.find((item) => item.default_access_policy?.access_mode) : undefined;
+}
+
 /** The access that counts, no matter whether it is set here or in a service group. */
 export function effectiveSource(service: Service): AccessSource {
-  const group = service.use_group_policy ? service.service_groups?.find((item) => item.default_access_policy?.access_mode) : undefined;
+  const group = inheritedGroup(service);
   const own = sourceOfService(service);
   const base = group ? sourceOfGroup(group) : own;
   return {

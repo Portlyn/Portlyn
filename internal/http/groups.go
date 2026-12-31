@@ -208,6 +208,10 @@ func (s *Server) handleCreateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 		},
 		AccessMethod:       normalizeOptionalAccessMethod(req.AccessMethod),
 		AccessMethodConfig: buildAccessMethodConfig(req.AccessMethod, req.AccessMethodConfig, nil),
+		AccessRules:        toAccessRules(req.AccessRules),
+	}
+	if !s.checkGroupRules(w, r, nil, item.AccessRules) {
+		return
 	}
 	if err := s.serviceGroups.Create(r.Context(), item); err != nil {
 		s.handleWriteError(w, err, "A service group with this name already exists")
@@ -269,6 +273,13 @@ func (s *Server) handleUpdateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 		}
 		item.AccessMethodConfig = buildAccessMethodConfig(method, derefAccessMethodConfig(req.AccessMethodConfig), item.AccessMethodConfig)
 	}
+	if req.AccessRules != nil {
+		before := item.AccessRules
+		item.AccessRules = toAccessRules(*req.AccessRules)
+		if !s.checkGroupRules(w, r, before, item.AccessRules) {
+			return
+		}
+	}
 	if err := s.serviceGroups.Update(r.Context(), item); err != nil {
 		s.handleWriteError(w, err, "A service group with this name already exists")
 		return
@@ -291,6 +302,17 @@ func (s *Server) handleUpdateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "service_group", &updated.ID, updated)
 	writeJSON(w, stdhttp.StatusOK, serviceGroupResponse(*updated))
+}
+
+func (s *Server) checkGroupRules(w stdhttp.ResponseWriter, r *stdhttp.Request, before, after domain.AccessRuleList) bool {
+	if !s.resolveNetworks(w, r, ruleSourceLists(after)...) {
+		return false
+	}
+	if err := validateAccessRules(after); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return false
+	}
+	return s.checkPlaceRules(w, rulePlaces(before), rulePlaces(after))
 }
 
 func (s *Server) handleDeleteServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.Request) {

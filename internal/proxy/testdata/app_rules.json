@@ -176,7 +176,10 @@
     ]
   },
   "Jellyfin": {
-    "sources": ["https://api.jellyfin.org/", "https://repo.jellyfin.org/files/openapi/stable/jellyfin-openapi-12.4.json"],
+    "sources": [
+      "https://api.jellyfin.org/",
+      "https://repo.jellyfin.org/files/openapi/stable/jellyfin-openapi-12.4.json"
+    ],
     "app": [
       "/System/Info/Public",
       "/System/Ping",
@@ -284,6 +287,10 @@
       "/Videos/MergeVersions",
       "/metrics",
       "/web/ConfigurationPages"
+    ],
+    "admin_calls": [
+      "DELETE /Users/1",
+      "POST /Items/1"
     ]
   },
   "Navidrome": {
@@ -291,7 +298,14 @@
       "https://www.navidrome.org/docs/usage/integration/authentication/",
       "https://github.com/navidrome/navidrome/blob/master/server/subsonic/api.go"
     ],
-    "app": ["/rest/ping", "/rest/ping.view", "/rest/getAlbumList2", "/rest/getUser", "/rest/stream", "/rest/getCoverArt.view"],
+    "app": [
+      "/rest/ping",
+      "/rest/ping.view",
+      "/rest/getAlbumList2",
+      "/rest/getUser",
+      "/rest/stream",
+      "/rest/getCoverArt.view"
+    ],
     "admin": [
       "/",
       "/api/user",
@@ -352,6 +366,10 @@
       "/ocs/v2.php/cloud/users/lena/enable",
       "/settings/admin",
       "/updater"
+    ],
+    "admin_calls": [
+      "PUT /ocs/v2.php/cloud/users/lena",
+      "DELETE /ocs/v1.php/cloud/users/lena"
     ]
   },
   "Paperless": {
@@ -401,10 +419,16 @@
       "/api/workflows/",
       "/api/workflows.json",
       "/dashboard"
+    ],
+    "admin_calls": [
+      "POST /api/users/",
+      "POST /api/groups/"
     ]
   },
   "Plex": {
-    "sources": ["https://developer.plex.tv/pms/"],
+    "sources": [
+      "https://developer.plex.tv/pms/"
+    ],
     "app": [
       "/",
       "/identity",
@@ -448,7 +472,10 @@
     ]
   },
   "Seerr": {
-    "sources": ["https://docs.seerr.dev/", "https://raw.githubusercontent.com/seerr-team/seerr/main/seerr-api.yml"],
+    "sources": [
+      "https://docs.seerr.dev/",
+      "https://raw.githubusercontent.com/seerr-team/seerr/main/seerr-api.yml"
+    ],
     "app": [
       "/api/v1/status",
       "/api/v1/settings/public",

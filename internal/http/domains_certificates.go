@@ -35,6 +35,9 @@ func (s *Server) handleCreateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 	if !s.dnsProviderExists(w, r, item.DNSProviderID) {
 		return
 	}
+	if !s.resolveNetworks(w, r, item.IPAllowlist, item.IPBlocklist) {
+		return
+	}
 	if err := proxy.ValidateService(domain.Service{IPAllowlist: item.IPAllowlist, IPBlocklist: item.IPBlocklist}); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
@@ -103,6 +106,9 @@ func (s *Server) handleUpdateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		}
 	}
 
+	if !s.resolveNetworks(w, r, item.IPAllowlist, item.IPBlocklist) {
+		return
+	}
 	if err := proxy.ValidateService(domain.Service{IPAllowlist: item.IPAllowlist, IPBlocklist: item.IPBlocklist}); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return

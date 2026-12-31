@@ -22,6 +22,7 @@ import { usePathname } from "next/navigation";
 import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { PlainShell } from "@/components/shell/plain-shell";
+import { LockdownBanner } from "@/components/lockdown/lockdown-banner";
 import { Search, useSearchShortcut } from "@/components/shell/search";
 import { UpdateNotice, useUpdateStatus } from "@/components/shell/update-notice";
 import { Button } from "@/components/ui/button";
@@ -152,6 +153,7 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
             </nav>
           </div>
         ) : null}
+        {isAdmin ? <LockdownBanner /> : null}
         <div className={styles.content}>{children}</div>
       </main>
 

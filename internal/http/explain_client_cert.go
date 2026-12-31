@@ -10,7 +10,7 @@ import (
 )
 
 // explainClientCert tells whether the certificate settles who the visitor is.
-func (s *Server) explainClientCert(ctx context.Context, e *explanation, demand string, policy domain.AccessPolicy, id uint) bool {
+func (s *Server) explainClientCert(ctx context.Context, e *explanation, demand string, policy domain.AccessPolicy, id uint, link bool) bool {
 	const step, decision = "client_certificate", "deny_client_certificate"
 	if demand == "" {
 		return false
@@ -49,6 +49,10 @@ func (s *Server) explainClientCert(ctx context.Context, e *explanation, demand s
 		}
 		e.add(step, "ok", valid)
 		return true
+	}
+	if result.Reason != "" && link {
+		e.add(step, "info", problem)
+		return false
 	}
 	e.check(step, decision, result.Reason == "", valid, problem)
 	if result.Reason == "" && !allowed {

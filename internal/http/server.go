@@ -28,6 +28,8 @@ import (
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
+	"portlyn/internal/lockdown"
+	"portlyn/internal/networks"
 	"portlyn/internal/observability"
 	"portlyn/internal/portforward"
 	"portlyn/internal/proxy"
@@ -93,6 +95,9 @@ type Server struct {
 	inContainer      bool
 	lookupHost       func(ctx context.Context, host string) ([]netip.Addr, error)
 	clientCerts      *store.ClientCertificateStore
+	namedNetworks    *store.NamedNetworkStore
+	networks         *networks.Book
+	lockdown         *lockdown.Switch
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -170,6 +175,7 @@ func NewServer(
 		apiTokens:        store.NewAPITokenStore(db),
 		portForwards:     store.NewPortForwardStore(db),
 		appShortcuts:     store.NewAppShortcutStore(db),
+		namedNetworks:    store.NewNamedNetworkStore(db),
 		countryUploads:   store.NewCountryDatabaseStore(db),
 		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
@@ -205,6 +211,7 @@ func NewServer(
 			expiresAt: time.Now().UTC().Add(cfg.BreakGlassTTL),
 		},
 	}
+	server.networks = networks.NewBook(server.namedNetworks, logger)
 	if auditLogger != nil {
 		auditLogger.SetClientIPResolver(server.clientIPForRequest)
 	}
@@ -351,6 +358,12 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/geo/check", s.handleGeoCheck)
 				r.Get("/settings/https", s.handleGetHTTPSSettings)
 				r.Patch("/settings/https", s.handleUpdateHTTPSSettings)
+				r.Get("/networks", s.handleListNamedNetworks)
+				r.Post("/networks", s.handleCreateNamedNetwork)
+				r.Patch("/networks/{id}", s.handleUpdateNamedNetwork)
+				r.Delete("/networks/{id}", s.handleDeleteNamedNetwork)
+				r.Get("/system/lockdown", s.handleGetLockdown)
+				r.Put("/system/lockdown", s.handleSetLockdown)
 				r.Get("/system/overview", s.handleSystemOverview)
 				r.Get("/system/update", s.handleUpdateStatus)
 				r.Get("/system/backups", s.handleListBackups)

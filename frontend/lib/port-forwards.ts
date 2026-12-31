@@ -66,6 +66,7 @@ export interface PortForwardDraft {
   nodeID: string | null;
   proxyProtocol: boolean;
   limits: Limits;
+  staysOpen: boolean;
 }
 
 export function draftFrom(item?: PortForward | null): PortForwardDraft {
@@ -77,7 +78,8 @@ export function draftFrom(item?: PortForward | null): PortForwardDraft {
     targetPort: item && item.target_port !== item.listen_port ? String(item.target_port) : "",
     nodeID: item?.node_id ? String(item.node_id) : null,
     proxyProtocol: item?.proxy_protocol ?? false,
-    limits: limitsOf(item)
+    limits: limitsOf(item),
+    staysOpen: item?.stays_open ?? false
   };
 }
 
@@ -96,6 +98,7 @@ export function payloadFrom(draft: PortForwardDraft, isEdit: boolean): PortForwa
     target_port: target.start,
     ...(draft.nodeID ? { node_id: Number(draft.nodeID) } : isEdit ? { clear_node_id: true } : {}),
     proxy_protocol: draft.protocol !== "udp" && draft.proxyProtocol,
-    ...limitFields(draft.limits)
+    ...limitFields(draft.limits),
+    stays_open: draft.staysOpen
   };
 }

@@ -40,6 +40,20 @@ func (g *gate) open(t *testing.T, address string) *http.Cookie {
 	return rec.Result().Cookies()[0]
 }
 
+// enter comes back from the page that asked for a PIN or a code.
+func (g *gate) enter(t *testing.T, host string, grant auth.RouteGrant) *http.Cookie {
+	t.Helper()
+	token, err := g.auth.IssueRouteAccessBridgeToken(grant, host, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := g.serve(http.MethodGet, "https://"+host+"/_portlyn/route-access?token="+token, nil).Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("%d cookies", len(cookies))
+	}
+	return cookies[0]
+}
+
 func (g *gate) visits(t *testing.T) []domain.Visit {
 	t.Helper()
 	visits, err := g.auth.Visits(context.Background(), 3)
@@ -113,11 +127,7 @@ func TestVisitsWithAPINEndOneByOne(t *testing.T) {
 	route.EffectiveMethod, route.EffectiveMethodConfig = domain.AccessMethodPIN, domain.JSONObject{"pin_hash": hash}
 	gate := newGate(t, ManagerOptions{}, route)
 	enter := func() *http.Cookie {
-		token, err := gate.auth.IssueRouteAccessBridgeToken(auth.RouteGrant{ServiceID: 3, Method: domain.AccessMethodPIN, PINFingerprint: gate.auth.PINFingerprint(hash)}, "wiki.other.test", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return gate.serve(http.MethodGet, wiki+"/_portlyn/route-access?token="+token, nil).Result().Cookies()[0]
+		return gate.enter(t, "wiki.other.test", auth.RouteGrant{ServiceID: 3, Method: domain.AccessMethodPIN, PINFingerprint: gate.auth.PINFingerprint(hash)})
 	}
 	first := enter()
 	started := gate.visits(t)[0]

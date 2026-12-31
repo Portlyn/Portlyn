@@ -10,8 +10,14 @@ import (
 	"time"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/limits"
 	"portlyn/internal/routing"
 )
+
+func matchPlain(rules []compiledAccessRule, ip netip.Addr, path string) *compiledAccessRule {
+	rule, _ := matchAccessRule(limits.Checker{}, rules, ruleRequest{Addr: ip, Path: path, Methods: []string{http.MethodGet}})
+	return rule
+}
 
 func TestAccessRulePathMatching(t *testing.T) {
 	rules, err := compileAccessRules([]domain.AccessRule{
@@ -42,7 +48,7 @@ func TestAccessRulePathMatching(t *testing.T) {
 	}
 	for path, want := range cases {
 		got := ""
-		if rule := matchAccessRule(rules, ip, path); rule != nil {
+		if rule := matchPlain(rules, ip, path); rule != nil {
 			got = rule.Name
 		}
 		if got != want {
@@ -67,7 +73,7 @@ func TestAccessRuleSourceMatching(t *testing.T) {
 	}
 	for raw, want := range cases {
 		got := ""
-		if rule := matchAccessRule(rules, netip.MustParseAddr(raw), "/"); rule != nil {
+		if rule := matchPlain(rules, netip.MustParseAddr(raw), "/"); rule != nil {
 			got = rule.Name
 		}
 		if got != want {
@@ -156,7 +162,7 @@ func TestAccessRulesSeePastPathParameters(t *testing.T) {
 	}
 	for path, want := range cases {
 		got := ""
-		if rule := matchAccessRule(rules, ip, path); rule != nil {
+		if rule := matchPlain(rules, ip, path); rule != nil {
 			got = rule.Name
 		}
 		if got != want {

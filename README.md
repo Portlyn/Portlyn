@@ -52,7 +52,10 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Access modes: `public`, `authenticated`, `restricted`
 - Access methods per route: session, OIDC SSO, PIN, email code, shared link, device certificate
 - Keys per service for mobile apps and scripts, limited to paths and reading if needed, and ready rules for the mobile apps of Jellyfin, Immich, Nextcloud, Home Assistant and others
-- User groups and service groups for reusable policy
+- User groups and service groups for reusable policy and rules
+- Rules by address, country, network operator, path and method
+- Named networks that can follow the public address of a node
+- Lockdown that closes everything public at once
 - Access windows with timezone aware weekday and time ranges
 - IP allow and block lists, country allow and block lists and blocked network operators, per service and port. The country database loads and updates itself
 - CrowdSec LAPI integration with periodic decisions pull and usage metrics for `cscli metrics`

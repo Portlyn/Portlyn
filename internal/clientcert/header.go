@@ -10,6 +10,9 @@ import (
 const (
 	FingerprintHeader = "X-Portlyn-Client-Cert-SHA256"
 	SignatureHeader   = "X-Portlyn-Client-Cert-Signature"
+
+	// UnknownClientHeader marks requests whose real sender is not known.
+	UnknownClientHeader = "X-Portlyn-Unknown-Client"
 )
 
 func Sign(secret, fingerprint string) string {

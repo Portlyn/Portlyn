@@ -134,7 +134,8 @@ func (s *Server) handleListVisits(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 }
 
 // visitAllowed compares a visit with the settings of today, a new PIN for
-// example keeps everybody out who came with the old one.
+// example keeps everybody out who came with the old one. A lockdown leaves the
+// list alone, so that visits can still be ended.
 func (s *Server) visitAllowed(ctx context.Context, service domain.Service, visit domain.Visit, accounts map[uint]bool) (bool, error) {
 	_, method, config, _ := proxy.EffectiveAccessForService(service)
 	switch visit.Method {
@@ -145,7 +146,7 @@ func (s *Server) visitAllowed(ctx context.Context, service domain.Service, visit
 	case domain.AccessMethodEmailCode:
 		return method == visit.Method && validateRouteEmailDomain(visit.Email, config) == nil, nil
 	}
-	if visit.UserID == nil || method == domain.AccessMethodPIN || method == domain.AccessMethodEmailCode {
+	if visit.UserID == nil || method != domain.AccessMethodSession && method != domain.AccessMethodOIDCOnly {
 		return false, nil
 	}
 	if allowed, known := accounts[*visit.UserID]; known {

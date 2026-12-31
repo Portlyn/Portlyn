@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/limits"
 )
 
 func clientCertSHA256(r *http.Request) string {
@@ -123,19 +124,18 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		return Route{}, fmt.Errorf("parse target url for service %d: %w", config.ServiceID, err)
 	}
 
-	allowPrefixes, err := compileCIDRs(config.AllowCIDRs)
-	if err != nil {
-		return Route{}, fmt.Errorf("compile allowlist for service %d: %w", config.ServiceID, err)
+	if err := checkAddressLists(config.AllowCIDRs, config.BlockCIDRs); err != nil {
+		return Route{}, fmt.Errorf("compile networks for service %d: %w", config.ServiceID, err)
 	}
-	blockPrefixes, err := compileCIDRs(config.BlockCIDRs)
-	if err != nil {
-		return Route{}, fmt.Errorf("compile blocklist for service %d: %w", config.ServiceID, err)
-	}
+	rules := limits.ParseLists(config.AllowCIDRs, config.BlockCIDRs)
+	rules.AllowedCountries = append([]string{}, config.AllowedCountries...)
+	rules.BlockedCountries = append([]string{}, config.BlockedCountries...)
+	rules.BlockedASNs = append([]uint{}, config.BlockedASNs...)
 	compiledWindows, err := compileAccessWindows(config.AccessWindows)
 	if err != nil {
 		return Route{}, fmt.Errorf("compile access windows for service %d: %w", config.ServiceID, err)
 	}
-	accessRules, err := compileAccessRules(config.AccessRules)
+	accessRules, err := compileServiceRules(config.AccessRules, config.InheritedFromGroup)
 	if err != nil {
 		return Route{}, fmt.Errorf("compile access rules for service %d: %w", config.ServiceID, err)
 	}
@@ -203,11 +203,7 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		EffectiveMethod:       normalizedAccessMethod(config.EffectiveMethod),
 		EffectiveMethodConfig: cloneJSONObject(config.EffectiveMethodConfig),
 		InheritedFromGroup:    config.InheritedFromGroup,
-		AllowPrefixes:         allowPrefixes,
-		BlockPrefixes:         blockPrefixes,
-		AllowedCountries:      append([]string{}, config.AllowedCountries...),
-		BlockedCountries:      append([]string{}, config.BlockedCountries...),
-		BlockedASNs:           append([]uint{}, config.BlockedASNs...),
+		Limits:                rules,
 		CompiledWindows:       compiledWindows,
 		AccessRules:           accessRules,
 		DeploymentRevision:    revision,

@@ -30,6 +30,8 @@ import (
 	"portlyn/internal/geoip"
 	apihttp "portlyn/internal/http"
 	"portlyn/internal/limits"
+	"portlyn/internal/lockdown"
+	"portlyn/internal/networks"
 	"portlyn/internal/observability"
 	"portlyn/internal/portforward"
 	"portlyn/internal/proxy"
@@ -82,6 +84,12 @@ func main() {
 		case "token":
 			if err := runTokenSubcommand(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, "token:", err)
+				os.Exit(1)
+			}
+			return
+		case "lockdown":
+			if err := runLockdown(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "lockdown:", err)
 				os.Exit(1)
 			}
 			return
@@ -397,8 +405,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	namedNetworks := store.NewNamedNetworkStore(db)
+	networkBook := networks.NewBook(namedNetworks, logger)
+	if err := networkBook.Refresh(context.Background()); err != nil {
+		logger.Warn("named networks: reading failed", "error", err)
+	}
+	lock, err := lockdown.New(context.Background(), store.NewLockdownStore(db), logger)
+	if err != nil {
+		logger.Error("failed to read the lockdown state", "error", err)
+		os.Exit(1)
+	}
 	visitorLimits := limits.Checker{
 		Places:           geoipLookup,
+		Networks:         networkBook,
 		Reputation:       crowdSecClient,
 		GeoIPFailOpen:    cfg.GeoIPFailOpen,
 		CrowdSecFailOpen: cfg.CrowdSecFailOpen,
@@ -424,6 +443,7 @@ func main() {
 			EmbeddedAdminUIScriptHashes: embeddedScriptHashes(),
 			TunnelDialer:                tunnelServer,
 			Limits:                      visitorLimits,
+			Lockdown:                    lock,
 			ServiceDeploymentStore:      serviceStore,
 			BlockPrivateUpstreams:       !cfg.AllowPrivateUpstreams,
 			ClientCertHeaderSecret:      cfg.SessionBridgeSecret,
@@ -504,6 +524,7 @@ func main() {
 	defer stop()
 	server.SetNetworkSecurity(rootCtx, crowdSecClient)
 	server.SetCountryDatabase(geoipLookup, countryDatabase)
+	server.SetAccessControl(networkBook, lock)
 	countryDatabase.Start(rootCtx)
 	server.SetWebhookDispatcher(webhookDispatcher)
 	if redisClient != nil {
@@ -519,7 +540,10 @@ func main() {
 	})
 	exposureScanner.SetForwarderReport(proxyManager.ForwarderReport)
 	portForwards := portforward.New(portforward.Options{
-		List:       store.NewPortForwardStore(db).List,
+		List: func(ctx context.Context) ([]domain.PortForward, error) {
+			items, err := store.NewPortForwardStore(db).List(ctx)
+			return lock.OpenPorts(items), err
+		},
 		DialTunnel: tunnelServer.DialContext,
 		DialLocal:  portforward.LocalDialer(!cfg.AllowPrivateUpstreams, apihttp.OwnTCPPorts(cfg)),
 		Limits:     visitorLimits,
@@ -527,6 +551,14 @@ func main() {
 	})
 	server.SetPortForwards(portForwards)
 	portForwards.Start(rootCtx)
+	lock.OnChange(func(ctx context.Context) {
+		if err := portForwards.Sync(ctx); err != nil {
+			logger.Warn("port forwards: sync failed", "error", err)
+		}
+	})
+	lock.Start(rootCtx)
+	networkBook.Start(rootCtx)
+	networks.Watch(rootCtx, tunnelServer, nodeStore, namedNetworks, logger)
 	proxyManager.Start(rootCtx)
 	go server.RunNodeSync(rootCtx)
 	updateChecker := updatecheck.New(updatecheck.Options{
@@ -693,6 +725,7 @@ Usage:
   portlyn config check  alias for 'portlyn doctor'
   portlyn settings sync apply env values for env-controlled settings to the database
   portlyn token create  create an API token from the CLI (flags: --name, --role, --expires-days)
+  portlyn lockdown on   let in only people with an account and close raw ports ('off' ends it, 'status' shows it)
   portlyn audit compact prune high-volume access rows and re-chain security events (flags: --yes, --no-vacuum)
   portlyn backup [file] write everything into one encrypted file
   portlyn restore <file> bring a backup back, also on another machine or database

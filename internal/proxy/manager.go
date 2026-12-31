@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
 	"portlyn/internal/limits"
+	"portlyn/internal/lockdown"
 	"portlyn/internal/observability"
 )
 
@@ -52,6 +54,7 @@ type Manager struct {
 	tunnelTransport           *http.Transport
 	tunnelDialer              TunnelDialer
 	limits                    limits.Checker
+	lockdown                  *lockdown.Switch
 	clientCertHeaderSecret    string
 	accessLog                 *accesslog.Recorder
 	deniedAudit               *denialThrottle
@@ -91,11 +94,7 @@ type Route struct {
 	EffectiveMethod       string
 	EffectiveMethodConfig domain.JSONObject
 	InheritedFromGroup    *domain.ServiceGroup
-	AllowPrefixes         []netip.Prefix
-	BlockPrefixes         []netip.Prefix
-	AllowedCountries      []string
-	BlockedCountries      []string
-	BlockedASNs           []uint
+	Limits                limits.Rules
 	CompiledWindows       []compiledAccessWindow
 	AccessRules           []compiledAccessRule
 	DeploymentRevision    uint64
@@ -124,6 +123,7 @@ type ManagerOptions struct {
 	EmbeddedAdminUIScriptHashes []string
 	TunnelDialer                TunnelDialer
 	Limits                      limits.Checker
+	Lockdown                    *lockdown.Switch
 	ServiceDeploymentStore      ServiceDeploymentStore
 	BlockPrivateUpstreams       bool
 	ClientCertHeaderSecret      string
@@ -220,6 +220,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		tunnelTransport:           tunnelTransport,
 		tunnelDialer:              options.TunnelDialer,
 		limits:                    options.Limits,
+		lockdown:                  options.Lockdown,
 		clientCertHeaderSecret:    options.ClientCertHeaderSecret,
 		accessLog:                 options.AccessLog,
 		deniedAudit:               newDenialThrottle(time.Minute, 60),
@@ -423,6 +424,7 @@ func (m *Manager) Handler() http.Handler {
 
 		if m.allowAdminHost(host, r) {
 			sanitizePortlynIdentityHeaders(r.Header)
+			m.markUnknownClient(r)
 			if fingerprint := clientCertSHA256(r); fingerprint != "" {
 				r.Header.Set(clientcert.FingerprintHeader, fingerprint)
 				if m.clientCertHeaderSecret != "" {
@@ -462,50 +464,25 @@ func (m *Manager) Handler() http.Handler {
 		matchedRoute = &route
 		key := takeServiceKey(r, route.ServiceID)
 		sanitizePortlynIdentityHeaders(r.Header)
-		if route.Broken {
+		var closed bool
+		var refused string
+		if matchedRule, closed, refused = m.passBeforeSignIn(writer, r, &route, path, requestMethods(r)); refused != "" {
 			outcome = "denied"
-			reason = "invalid_configuration"
-			refuse(writer, r, http.StatusServiceUnavailable, "invalid_configuration", "the settings of this service are not valid", notAvailable(route))
+			reason = refused
 			return
 		}
-
-		if refused := m.enforceLimits(writer, r, route); refused != "" {
-			outcome = "denied"
-			reason = string(refused)
-			return
-		}
-
-		if len(route.AccessRules) > 0 {
-			if clientIP, err := m.realClientIP(r); err == nil {
-				matchedRule = matchAccessRule(route.AccessRules, clientIP, path)
-			}
-		}
-		if matchedRule != nil {
-			switch matchedRule.Action {
-			case domain.AccessRuleDeny:
-				outcome = "denied"
-				reason = "access_rule_deny"
-				refuse(writer, r, http.StatusForbidden, "forbidden", "access denied", visitorPage{Title: "Access denied", Text: "You are not allowed to open this page."})
-				return
-			case domain.AccessRuleAuthenticate:
-				if route.EffectivePolicy.AccessMode == "" || route.EffectivePolicy.AccessMode == domain.AccessModePublic {
-					route.EffectivePolicy.AccessMode = domain.AccessModeAuthenticated
-				}
-			}
-		}
-		allowedByRule := matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
-		preflight := !allowedByRule && !openToEverybody(route) && isCORSPreflight(r)
+		allowedByRule := !closed && matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
+		preflight := !closed && !allowedByRule && !openToEverybody(route) && isCORSPreflight(r)
 
 		var device *clientcert.Result
 		if !allowedByRule && !preflight {
-			var refused string
 			if device, refused = m.checkClientCert(writer, &r, route); refused != "" {
 				outcome = "denied"
 				reason = refused
 				return
 			}
 			if device == nil {
-				if done, why := m.openWithKey(writer, r, &route, key, path); done != "" {
+				if done, why := m.openWithKey(writer, r, &route, key, path, closed); done != "" {
 					outcome, reason = done, why
 					return
 				}
@@ -514,7 +491,7 @@ func (m *Manager) Handler() http.Handler {
 		}
 
 		var groupIDs []uint
-		sharedLink := !allowedByRule && !preflight && m.openedBySharedLink(r, route)
+		sharedLink := !closed && !allowedByRule && !preflight && m.openedBySharedLink(r, route)
 		if preflight {
 			r, ok = asPreflight(r), true
 		} else if allowedByRule {
@@ -536,12 +513,6 @@ func (m *Manager) Handler() http.Handler {
 			if status := writer.Status(); status == http.StatusFound || (status == http.StatusUnauthorized && !m.sentPortlynCredential(r)) {
 				reason = "login_required"
 			}
-			return
-		}
-
-		if ok := m.enforceAccessWindows(writer, r, route); !ok {
-			outcome = "denied"
-			reason = "access_window"
 			return
 		}
 
@@ -573,6 +544,11 @@ func (m *Manager) Handler() http.Handler {
 			reason = degradedReason
 			refuse(writer, r, http.StatusServiceUnavailable, "target_degraded", "target temporarily degraded after repeated upstream failures", notAnswering(route))
 			return
+		}
+		if byAccount := user != nil && device == nil && !sharedLink; !byAccount && !route.Service.StaysOpen {
+			ctx, done := m.lockdown.WhileOpen(r.Context())
+			defer done()
+			r = r.WithContext(ctx)
 		}
 		if !allowedByRule && !preflight && device == nil {
 			tied, leave := m.followVisit(r, route, user, sharedLink)
@@ -747,6 +723,9 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		details["access_rule"] = rule.Index
 		details["access_rule_name"] = rule.Name
 		details["access_rule_action"] = rule.Action
+		if rule.Group != "" {
+			details["access_rule_group"] = rule.Group
+		}
 	}
 	if user != nil {
 		userID = &user.ID
@@ -790,6 +769,9 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		}
 		if rule != nil {
 			entry.AccessRule = "#" + strconv.Itoa(rule.Index)
+			if rule.Group != "" {
+				entry.AccessRule += " (" + rule.Group + ")"
+			}
 			if rule.Name != "" {
 				entry.AccessRule += " " + rule.Name
 			}
@@ -1066,28 +1048,13 @@ func wantsHTML(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
-func compileCIDRs(values []string) ([]netip.Prefix, error) {
-	prefixes := make([]netip.Prefix, 0, len(values))
-	for _, value := range values {
-		trimmed := strings.TrimSpace(value)
-		if trimmed == "" {
-			continue
+func checkAddressLists(lists ...[]string) error {
+	for _, value := range slices.Concat(lists...) {
+		if strings.TrimSpace(value) != "" && !limits.ValidEntry(value) {
+			return fmt.Errorf("%q is not an address or network", value)
 		}
-		if strings.Contains(trimmed, "/") {
-			prefix, err := netip.ParsePrefix(trimmed)
-			if err != nil {
-				return nil, err
-			}
-			prefixes = append(prefixes, prefix.Masked())
-			continue
-		}
-		addr, err := netip.ParseAddr(trimmed)
-		if err != nil {
-			return nil, err
-		}
-		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
 	}
-	return prefixes, nil
+	return nil
 }
 
 func compileAccessWindows(values []domain.AccessWindow) ([]compiledAccessWindow, error) {

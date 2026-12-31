@@ -33,6 +33,7 @@ type createPortForwardRequest struct {
 	AllowedCountries []string `json:"allowed_countries" validate:"max=300"`
 	BlockedCountries []string `json:"blocked_countries" validate:"max=300"`
 	BlockedASNs      []uint   `json:"blocked_asns" validate:"max=500"`
+	StaysOpen        bool     `json:"stays_open"`
 	Enabled          *bool    `json:"enabled"`
 }
 
@@ -51,6 +52,7 @@ type updatePortForwardRequest struct {
 	AllowedCountries *[]string `json:"allowed_countries" validate:"omitempty,max=300"`
 	BlockedCountries *[]string `json:"blocked_countries" validate:"omitempty,max=300"`
 	BlockedASNs      *[]uint   `json:"blocked_asns" validate:"omitempty,max=500"`
+	StaysOpen        *bool     `json:"stays_open"`
 	Enabled          *bool     `json:"enabled"`
 }
 
@@ -153,6 +155,7 @@ func (s *Server) handleCreatePortForward(w stdhttp.ResponseWriter, r *stdhttp.Re
 		AllowedCountries: normalizeCountryList(req.AllowedCountries),
 		BlockedCountries: normalizeCountryList(req.BlockedCountries),
 		BlockedASNs:      normalizeASNs(req.BlockedASNs),
+		StaysOpen:        req.StaysOpen,
 		Enabled:          req.Enabled == nil || *req.Enabled,
 	}
 	if req.PortCount != nil {
@@ -161,7 +164,7 @@ func (s *Server) handleCreatePortForward(w stdhttp.ResponseWriter, r *stdhttp.Re
 	if req.TargetPort != nil {
 		item.TargetPort = *req.TargetPort
 	}
-	if !s.checkPortForward(w, r, item) || !s.checkPlaceRules(w, placeRules{}, portPlaceRules(item)) {
+	if !s.resolveNetworks(w, r, item.IPAllowlist, item.IPBlocklist) || !s.checkPortForward(w, r, item) || !s.checkPlaceRules(w, placeRules{}, portPlaceRules(item)) {
 		return
 	}
 	if err := s.portForwards.Create(r.Context(), &item); err != nil {
@@ -188,7 +191,7 @@ func (s *Server) handleUpdatePortForward(w stdhttp.ResponseWriter, r *stdhttp.Re
 	}
 	before := portPlaceRules(*item)
 	applyPortForwardUpdate(item, req)
-	if !s.checkPortForward(w, r, *item) || !s.checkPlaceRules(w, before, portPlaceRules(*item)) {
+	if !s.resolveNetworks(w, r, item.IPAllowlist, item.IPBlocklist) || !s.checkPortForward(w, r, *item) || !s.checkPlaceRules(w, before, portPlaceRules(*item)) {
 		return
 	}
 	if err := s.portForwards.Update(r.Context(), item); err != nil {
@@ -241,6 +244,9 @@ func applyPortForwardUpdate(item *domain.PortForward, req updatePortForwardReque
 	if req.BlockedASNs != nil {
 		item.BlockedASNs = normalizeASNs(*req.BlockedASNs)
 	}
+	if req.StaysOpen != nil {
+		item.StaysOpen = *req.StaysOpen
+	}
 	if req.Enabled != nil {
 		item.Enabled = *req.Enabled
 	}
@@ -279,6 +285,7 @@ func (s *Server) portForwardChanged(r *stdhttp.Request, action string, item doma
 		"allowed_countries": item.AllowedCountries,
 		"blocked_countries": item.BlockedCountries,
 		"blocked_asns":      item.BlockedASNs,
+		"stays_open":        item.StaysOpen,
 	})
 	if s.portForwarder == nil {
 		return
@@ -304,6 +311,10 @@ func (s *Server) portForwardResponse(item domain.PortForward) portForwardRespons
 	}
 	if s.portForwarder != nil {
 		out.Status = s.portForwarder.Status(item.ID)
+	}
+	if item.Enabled && s.lockdown.Closes(item.StaysOpen) {
+		out.Status.State, out.Status.Error = portforward.StateLockdown, ""
+		return out
 	}
 	if !item.Enabled || item.NodeID == nil {
 		return out
@@ -384,7 +395,7 @@ func validatePortForward(item domain.PortForward, own map[int]struct{}) error {
 	}
 	for _, list := range [][]string{item.IPAllowlist, item.IPBlocklist} {
 		for _, value := range list {
-			if _, ok := limits.ParsePrefix(value); !ok {
+			if !limits.ValidEntry(value) {
 				return fmt.Errorf("%q is not an IP address or CIDR", value)
 			}
 		}

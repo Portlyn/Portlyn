@@ -137,7 +137,7 @@ function ServiceDetail({ id }: { id: number }) {
         />
         <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={() => layer.show("access")} />
         <SharingPanels service={item} open={shows("share")} onClose={layer.close} />
-        <RulesPanel rules={item.access_rules ?? []} onEdit={() => layer.show("rules")} />
+        <RulesPanel service={item} onEdit={() => layer.show("rules")} />
         <KeysPanel service={item} busy={busy} onRules={(rules) => void save({ access_rules: rules })} />
         <UptimePanel serviceID={item.id} />
         <RecentRequests serviceID={item.id} />

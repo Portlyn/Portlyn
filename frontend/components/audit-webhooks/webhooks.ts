@@ -12,6 +12,8 @@ export const eventLabels: Record<string, string> = {
   update_available: "New version of Portlyn",
   backup_failed: "Backup failed",
   backup_recovered: "Backup works again",
+  lockdown_started: "Lockdown started",
+  lockdown_ended: "Lockdown ended",
   login_succeeded: "Sign-in",
   login_failed: "Failed sign-in",
   break_glass_login_succeeded: "Emergency sign-in",

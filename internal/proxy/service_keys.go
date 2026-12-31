@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -109,9 +108,16 @@ func takeKeyFromQuery(target *url.URL) string {
 // openWithKey notes the key in the route when it opens the service. An outcome
 // means that the request is answered. In a browser a wrong key leads to the
 // normal sign-in.
-func (m *Manager) openWithKey(w http.ResponseWriter, r *http.Request, route *Route, sent sentKey, path string) (outcome, reason string) {
+func (m *Manager) openWithKey(w http.ResponseWriter, r *http.Request, route *Route, sent sentKey, path string, closed bool) (outcome, reason string) {
 	if sent.value == "" || m.auth == nil || opensWithoutSignIn(*route) {
 		return "", ""
+	}
+	if closed {
+		if sent.inCookie || wantsHTML(r) {
+			return "", ""
+		}
+		writeProxyError(w, http.StatusServiceUnavailable, "lockdown", "keys do not work during a lockdown")
+		return "denied", "lockdown"
 	}
 	key, err := m.auth.CheckServiceKey(r.Context(), sent.value, route.ServiceID, m.authoritativeClientIP(r))
 	refusal := keyRefusal{status: http.StatusUnauthorized, code: "invalid_key", message: "this key does not open this service"}
@@ -126,7 +132,7 @@ func (m *Manager) openWithKey(w http.ResponseWriter, r *http.Request, route *Rou
 		refusal = keyRefusal{status: http.StatusServiceUnavailable, code: "key_unchecked", message: "the key cannot be checked right now"}
 	case (sent.inAddress || sent.inCookie) && !key.InAddress:
 		refusal = keyRefusal{status: http.StatusForbidden, code: "key_in_address", message: "this key may not be sent in the address"}
-	case !keyCovers(*key, r, path):
+	case !KeyCovers(*key, requestMethods(r), path):
 		refusal = keyRefusal{status: http.StatusForbidden, code: "key_scope", message: "this key is not valid for this path or method"}
 	default:
 		route.OpenedByKey = key
@@ -150,9 +156,10 @@ type keyRefusal struct {
 	code, message string
 }
 
-func keyCovers(key domain.ServiceKey, r *http.Request, path string) bool {
+// KeyCovers tells whether a key counts for a path and all methods a request may stand for.
+func KeyCovers(key domain.ServiceKey, methods []string, path string) bool {
 	if len(key.Methods) > 0 {
-		for _, method := range methodsOf(r) {
+		for _, method := range methods {
 			if !slices.Contains(key.Methods, method) {
 				return false
 			}
@@ -167,23 +174,5 @@ func keyCovers(key domain.ServiceKey, r *http.Request, path string) bool {
 			rule.Patterns = append(rule.Patterns, pattern)
 		}
 	}
-	return matchAccessRule([]compiledAccessRule{rule}, netip.Addr{}, path) != nil
-}
-
-// methodsOf also names the method an app may take from a header. A WebSocket
-// carries anything, so it counts as writing.
-func methodsOf(r *http.Request) []string {
-	methods := []string{r.Method}
-	if r.Header.Get("Upgrade") != "" {
-		methods = append(methods, http.MethodPost)
-	}
-	for name, values := range r.Header {
-		if !slices.Contains(methodOverrideHeaders, dashed(name)) {
-			continue
-		}
-		for _, value := range values {
-			methods = append(methods, strings.ToUpper(strings.TrimSpace(value)))
-		}
-	}
-	return methods
+	return rule.coversPath(path)
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"portlyn/internal/auth"
+	"portlyn/internal/limits"
 )
 
 type breakGlassState struct {
@@ -91,6 +92,12 @@ func (s *Server) breakGlassAllowedSource(r *http.Request) bool {
 		}
 	}
 	for _, raw := range s.cfg.BreakGlassAllowCIDRs {
+		if name, named := strings.CutPrefix(strings.TrimSpace(raw), limits.NetworkPrefix); named {
+			if item, err := s.networkByName(r.Context(), name); err == nil && s.networks.Contains(item.ID, addr) {
+				return true
+			}
+			continue
+		}
 		prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))
 		if err == nil && prefix.Contains(addr) {
 			return true

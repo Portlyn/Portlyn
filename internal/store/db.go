@@ -33,8 +33,10 @@ func gormLogLevel(value string) gormlogger.LogLevel {
 
 // SQLite forgets its pragmas with the connection, and the pool replaces its
 // connection regularly. As part of the address they apply to every new one.
+// A transaction that starts by reading cannot wait for the lock later on, it
+// fails when another process, such as the command line, has written meanwhile.
 func sqliteDSN(path string) string {
-	pragmas := url.Values{"_pragma": {
+	pragmas := url.Values{"_txlock": {"immediate"}, "_pragma": {
 		"busy_timeout(5000)",
 		"journal_mode(WAL)",
 		"synchronous(NORMAL)",

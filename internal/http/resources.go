@@ -277,6 +277,9 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
+	if !s.resolveNetworks(w, r, serviceAddressLists(*item)...) {
+		return
+	}
 	if err := validateServiceSettings(*item); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
@@ -345,6 +348,7 @@ func buildServiceFromCreateRequest(req createServiceRequest, subdomain string, e
 		AccessWindows:        toAccessWindows(req.AccessWindows),
 		AccessRules:          toAccessRules(req.AccessRules),
 		LoginHosts:           domain.JSONStringSlice(req.LoginHosts),
+		StaysOpen:            req.StaysOpen,
 		NodeID:               req.NodeID,
 	}
 }
@@ -460,14 +464,17 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if req.BlockedASNs != nil {
 		item.BlockedASNs = normalizeASNs(*req.BlockedASNs)
 	}
-	if !s.checkPlaceRules(w, before, placeRulesOf(*item)) {
-		return
-	}
 	if req.AccessWindows != nil {
 		item.AccessWindows = toAccessWindows(*req.AccessWindows)
 	}
 	if req.AccessRules != nil {
 		item.AccessRules = toAccessRules(*req.AccessRules)
+	}
+	if !s.checkPlaceRules(w, before, placeRulesOf(*item)) || !s.resolveNetworks(w, r, serviceAddressLists(*item)...) {
+		return
+	}
+	if req.StaysOpen != nil {
+		item.StaysOpen = *req.StaysOpen
 	}
 	if req.LoginHosts != nil {
 		hosts, err := domain.NormalizeLoginHosts(*req.LoginHosts)
@@ -707,7 +714,15 @@ func toAccessRules(values []accessRuleRequest) domain.AccessRuleList {
 			Action:  strings.ToLower(domainString(value.Action)),
 			Sources: normalizeStringList(value.Sources),
 			Paths:   normalizeStringList(value.Paths),
+			Methods: normalizeStringList(value.Methods),
 		})
+		rule := &out[len(out)-1]
+		for i, source := range rule.Sources {
+			rule.Sources[i] = proxy.NormalizeRuleSource(source)
+		}
+		for i, method := range rule.Methods {
+			rule.Methods[i] = strings.ToUpper(method)
+		}
 	}
 	return out
 }
@@ -721,10 +736,10 @@ func validateServiceSettings(item domain.Service) error {
 }
 
 func validateAccessRules(rules domain.AccessRuleList) error {
+	if err := proxy.ValidateAccessRules(rules); err != nil {
+		return err
+	}
 	for i, rule := range rules {
-		if _, _, err := proxy.ParseAccessRuleSources(rule.Sources); err != nil {
-			return fmt.Errorf("access rule %d: %w", i+1, err)
-		}
 		for _, path := range rule.Paths {
 			if len(path) > 512 || strings.ContainsAny(path, " ?#\t") {
 				return fmt.Errorf("access rule %d: invalid path %q", i+1, path)

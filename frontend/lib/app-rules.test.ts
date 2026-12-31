@@ -21,6 +21,13 @@ it("asks admins to sign in before it opens the rest", () => {
   expect(open).toMatchObject({ action: "allow", paths: ["/.well-known/immich", "/api"] });
 });
 
+it("asks admins to sign in for changes on paths the app reads", () => {
+  const rules = rulesForApp("Paperless", "/docs");
+  expect(rules.map((rule) => rule.action)).toEqual(["authenticate", "authenticate", "allow"]);
+  expect(rules[1]).toMatchObject({ methods: ["POST", "PUT", "PATCH", "DELETE"], paths: ["/docs/api/groups", "/docs/api/users"] });
+  expect(rules[2].paths).toContain("/docs/api/users");
+});
+
 it("follows a service below a path", () => {
   const [, open] = rulesForApp("Navidrome", "/music/");
   expect(open.paths).toEqual(["/music/rest"]);
@@ -32,6 +39,7 @@ it("does not take a rule for the network at home for one that lets the app in", 
   const home = { name: "Home", action: "allow", sources: ["192.168.0.0/16"], paths: [] } as const;
   expect(letsAppIn([{ ...home, sources: [...home.sources], paths: [] }], "Immich")).toBe(false);
   expect(letsAppIn([{ ...home, sources: [], paths: [] }], "Immich")).toBe(true);
+  expect(letsAppIn([{ ...home, sources: [], paths: [], methods: ["GET"] }], "Immich")).toBe(false);
 });
 
 it("only offers what the rule editor accepts and a template exists for", () => {
