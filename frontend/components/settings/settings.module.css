@@ -81,6 +81,13 @@ section.area {
   inset-inline-end: 0;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .colors {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
