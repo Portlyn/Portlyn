@@ -48,7 +48,8 @@ type ClientCertificate struct {
 	ID          uint       `gorm:"primaryKey" json:"id"`
 	Name        string     `gorm:"size:255;not null" json:"name"`
 	AuthorityID uint       `gorm:"index;not null" json:"authority_id"`
-	Fingerprint string     `gorm:"uniqueIndex;size:64;not null" json:"fingerprint"`
+	Fingerprint string     `gorm:"size:64;not null" json:"fingerprint"`
+	Identity    string     `gorm:"uniqueIndex;size:64;not null" json:"-"`
 	UserID      *uint      `gorm:"index" json:"user_id"`
 	ExpiresAt   time.Time  `gorm:"not null" json:"expires_at"`
 	LastUsedAt  *time.Time `json:"last_used_at"`

@@ -120,9 +120,9 @@ func (s *ClientCertificateStore) GetByID(ctx context.Context, id uint) (*domain.
 	return s.first(ctx, "id = ?", id)
 }
 
-// FindByFingerprint does not know certificates whose authority was removed.
-func (s *ClientCertificateStore) FindByFingerprint(ctx context.Context, fingerprint string) (*domain.ClientCertificate, error) {
-	return s.first(ctx, "fingerprint = ? AND authority_id IN (SELECT id FROM client_authorities)", fingerprint)
+// FindByIdentity does not know certificates whose authority was removed.
+func (s *ClientCertificateStore) FindByIdentity(ctx context.Context, identity string) (*domain.ClientCertificate, error) {
+	return s.first(ctx, "identity = ? AND authority_id IN (SELECT id FROM client_authorities)", identity)
 }
 
 func (s *ClientCertificateStore) first(ctx context.Context, query string, args ...any) (*domain.ClientCertificate, error) {

@@ -45,14 +45,14 @@ func checkClientCertificateStore(t *testing.T, db *gorm.DB) {
 
 	add := func(name string) *domain.ClientCertificate {
 		until := now.Add(time.Hour)
-		item := &domain.ClientCertificate{Name: name, AuthorityID: authority.ID, Fingerprint: name, ExpiresAt: until, FileTokenHash: "token " + name, FileUntil: &until}
+		item := &domain.ClientCertificate{Name: name, AuthorityID: authority.ID, Fingerprint: name, Identity: name, ExpiresAt: until, FileTokenHash: "token " + name, FileUntil: &until}
 		if err := s.Create(ctx, item, "file"); err != nil {
 			t.Fatal(err)
 		}
 		return item
 	}
 	phone, tablet := add("phone"), add("tablet")
-	if err := s.Create(ctx, &domain.ClientCertificate{Name: "again", AuthorityID: authority.ID, Fingerprint: "phone", ExpiresAt: now}, ""); !errors.Is(err, ErrConflict) {
+	if err := s.Create(ctx, &domain.ClientCertificate{Name: "again", AuthorityID: authority.ID, Fingerprint: "phone", Identity: "phone", ExpiresAt: now}, ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("the same certificate twice: %v", err)
 	}
 	if _, file, err := s.File(ctx, "token phone", now); err != nil || file != "file" {

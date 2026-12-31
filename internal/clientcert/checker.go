@@ -29,6 +29,13 @@ func Fingerprint(cert *x509.Certificate) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// identity ignores the signature: whoever holds a certificate can change an ECDSA
+// signature so that it stays valid, and would get around a revocation.
+func identity(cert *x509.Certificate) string {
+	sum := sha256.Sum256(cert.RawTBSCertificate)
+	return hex.EncodeToString(sum[:])
+}
+
 type Checker struct {
 	Certificates *store.ClientCertificateStore
 	Users        *store.UserStore
@@ -50,7 +57,7 @@ func (c *Checker) Check(ctx context.Context, peer []*x509.Certificate) Result {
 	if len(peer) == 0 {
 		return Result{Reason: Missing}
 	}
-	item, err := c.Certificates.FindByFingerprint(ctx, Fingerprint(peer[0]))
+	item, err := c.Certificates.FindByIdentity(ctx, identity(peer[0]))
 	if errors.Is(err, store.ErrNotFound) {
 		item, err = c.remember(ctx, peer)
 	}
@@ -117,11 +124,11 @@ func (c *Checker) remember(ctx context.Context, peer []*x509.Certificate) (*doma
 				until = cert.NotAfter
 			}
 		}
-		item := &domain.ClientCertificate{Name: nameOf(peer[0]), AuthorityID: authority.ID, Fingerprint: Fingerprint(peer[0]), ExpiresAt: until.UTC()}
+		item := &domain.ClientCertificate{Name: nameOf(peer[0]), AuthorityID: authority.ID, Fingerprint: Fingerprint(peer[0]), Identity: identity(peer[0]), ExpiresAt: until.UTC()}
 		if err := c.Certificates.Create(ctx, item, ""); err != nil && !errors.Is(err, store.ErrConflict) {
 			return nil, err
 		}
-		return c.Certificates.FindByFingerprint(ctx, item.Fingerprint)
+		return c.Certificates.FindByIdentity(ctx, item.Identity)
 	}
 	return nil, store.ErrNotFound
 }

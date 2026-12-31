@@ -151,7 +151,7 @@ func Issue(authority domain.ClientAuthority, keyPEM, name, password string, now,
 	if err != nil {
 		return nil, nil, err
 	}
-	return &domain.ClientCertificate{Name: name, AuthorityID: authority.ID, Fingerprint: Fingerprint(leaf), ExpiresAt: leaf.NotAfter.UTC()}, file, nil
+	return &domain.ClientCertificate{Name: name, AuthorityID: authority.ID, Fingerprint: Fingerprint(leaf), Identity: identity(leaf), ExpiresAt: leaf.NotAfter.UTC()}, file, nil
 }
 
 func newSerial() (*big.Int, error) {

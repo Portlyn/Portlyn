@@ -3,8 +3,12 @@ package clientcert
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"log/slog"
+	"math/big"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -168,5 +172,55 @@ func TestUploadedAuthority(t *testing.T) {
 	}
 	if got := c.Check(ctx, second).Reason; got != Unknown {
 		t.Fatalf("the authority is gone: %q", got)
+	}
+}
+
+// Whoever holds a certificate can turn an ECDSA signature s into n-s. The result
+// has other bytes and is still signed by the authority.
+func resign(t *testing.T, cert *x509.Certificate) *x509.Certificate {
+	t.Helper()
+	var signature struct{ R, S *big.Int }
+	if _, err := asn1.Unmarshal(cert.Signature, &signature); err != nil {
+		t.Fatal(err)
+	}
+	signature.S.Sub(elliptic.P256().Params().N, signature.S)
+	value, err := asn1.Marshal(signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := asn1.Marshal(struct {
+		TBS       asn1.RawValue
+		Algorithm pkix.AlgorithmIdentifier
+		Signature asn1.BitString
+	}{asn1.RawValue{FullBytes: cert.RawTBSCertificate}, pkix.AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}}, asn1.BitString{Bytes: value, BitLength: 8 * len(value)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return changed
+}
+
+func TestChangedSignatureStaysRevoked(t *testing.T) {
+	c, ctx := newChecker(t), context.Background()
+	made, key, _ := NewAuthority("Company", time.Now())
+	uploaded, err := ParseAuthority(made.CertificatePEM, key, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Certificates.CreateAuthority(ctx, uploaded, key); err != nil {
+		t.Fatal(err)
+	}
+	item, chain := issue(t, *uploaded, key, "lost", time.Now().Add(time.Hour))
+	if err := c.Certificates.Create(ctx, item, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Certificates.Revoke(ctx, item.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Check(ctx, []*x509.Certificate{resign(t, chain[0])}).Reason; got != Revoked {
+		t.Fatalf("a revoked certificate with another signature: %q", got)
 	}
 }
