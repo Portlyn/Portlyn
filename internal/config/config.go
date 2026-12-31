@@ -100,6 +100,7 @@ type Config struct {
 	RouteLocalCacheSize             int
 	AllowInsecureDevMode            bool
 	RequireMFAForAdmins             bool
+	RequireMFAForAdminsFixed        bool
 	CSRFTokenTTL                    time.Duration
 	RequestBodyLimitBytes           int64
 	GeoIPFailOpen                   bool
@@ -258,6 +259,7 @@ func Load() (Config, error) {
 		RouteLocalCacheSize:             getEnvInt("ROUTE_LOCAL_CACHE_SIZE", 2048),
 		AllowInsecureDevMode:            allowInsecureDevMode,
 		RequireMFAForAdmins:             getEnvBool("REQUIRE_MFA_FOR_ADMINS", true),
+		RequireMFAForAdminsFixed:        getEnvBool("REQUIRE_MFA_FOR_ADMINS", false),
 		CSRFTokenTTL:                    getEnvDuration("CSRF_TOKEN_TTL", 12*time.Hour),
 		RequestBodyLimitBytes:           getEnvInt64("REQUEST_BODY_LIMIT_BYTES", 1<<20),
 		GeoIPFailOpen:                   getEnvBool("GEOIP_FAIL_OPEN", false),

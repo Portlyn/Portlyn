@@ -643,6 +643,7 @@ export interface AuthSettings {
   otp_request_limit: number;
   otp_request_window_seconds: number;
   require_mfa_for_admins: boolean;
+  require_mfa_for_admins_fixed?: boolean;
   smtp_enabled: boolean;
   smtp_host: string;
   smtp_port: number;
