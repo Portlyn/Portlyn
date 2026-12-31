@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/games"
 )
 
 const (
@@ -20,9 +21,14 @@ var ErrTunnelPortsExhausted = errors.New("no free tunnel ports left")
 
 type PortConflictError struct {
 	Name string
+	// ByHostname is true when both could share the port with a host name each.
+	ByHostname bool
 }
 
 func (e *PortConflictError) Error() string {
+	if e.ByHostname {
+		return fmt.Sprintf("port is already used by %q, both need a host name of their own to share it", e.Name)
+	}
 	return fmt.Sprintf("port is already used by %q", e.Name)
 }
 
@@ -104,7 +110,7 @@ func reservePorts(tx *gorm.DB, item *domain.PortForward, newTunnelPort bool) err
 	}
 	for _, other := range others {
 		if item.Overlaps(other) {
-			return &PortConflictError{Name: other.Name}
+			return &PortConflictError{Name: other.Name, ByHostname: item.Game == games.MinecraftJava && other.Game == games.MinecraftJava}
 		}
 	}
 	if !newTunnelPort {

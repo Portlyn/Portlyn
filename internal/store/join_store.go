@@ -1,0 +1,186 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"time"
+
+	"gorm.io/gorm"
+
+	"portlyn/internal/domain"
+)
+
+const (
+	MaxGuestsPerLink = 100
+	// People behind one address, a flat share for example.
+	maxGuestsPerAddress = 8
+)
+
+var (
+	ErrJoinLinkFull = errors.New("too many people joined by this link")
+	ErrGuestRemoved = errors.New("the owner removed this guest")
+)
+
+type JoinStore struct {
+	db *gorm.DB
+}
+
+func NewJoinStore(db *gorm.DB) *JoinStore {
+	return &JoinStore{db: db}
+}
+
+func (s *JoinStore) query(ctx context.Context) *gorm.DB {
+	return s.db.WithContext(ctx).
+		Preload("Ports", func(db *gorm.DB) *gorm.DB { return db.Order("port_forward_id asc") }).
+		Preload("Guests", func(db *gorm.DB) *gorm.DB { return db.Order("id asc") })
+}
+
+func (s *JoinStore) List(ctx context.Context) ([]domain.JoinLink, error) {
+	var items []domain.JoinLink
+	err := s.query(ctx).Order("id desc").Find(&items).Error
+	return items, err
+}
+
+func (s *JoinStore) GetByID(ctx context.Context, id uint) (*domain.JoinLink, error) {
+	return s.first(ctx, "id = ?", id)
+}
+
+func (s *JoinStore) GetByTokenHash(ctx context.Context, hash string) (*domain.JoinLink, error) {
+	return s.first(ctx, "token_hash = ?", hash)
+}
+
+func (s *JoinStore) first(ctx context.Context, where string, value any) (*domain.JoinLink, error) {
+	var item domain.JoinLink
+	if err := s.query(ctx).Where(where, value).First(&item).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &item, nil
+}
+
+// Create closes the ports to everybody else in the same step.
+func (s *JoinStore) Create(ctx context.Context, item *domain.JoinLink, ports []uint) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit("Ports", "Guests").Create(item).Error; err != nil {
+			return err
+		}
+		return setJoinPorts(tx, item.ID, ports)
+	})
+}
+
+func (s *JoinStore) Update(ctx context.Context, item *domain.JoinLink, ports []uint) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit("Ports", "Guests", "created_at").Save(item).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("join_link_id = ?", item.ID).Delete(&domain.JoinLinkPort{}).Error; err != nil {
+			return err
+		}
+		return setJoinPorts(tx, item.ID, ports)
+	})
+}
+
+func setJoinPorts(tx *gorm.DB, link uint, ports []uint) error {
+	closed := tx.Model(&domain.PortForward{}).Where("id IN ?", ports).Update("join_required", true)
+	if closed.Error != nil {
+		return closed.Error
+	}
+	if int(closed.RowsAffected) != len(ports) {
+		return ErrNotFound
+	}
+	for _, port := range ports {
+		if err := tx.Create(&domain.JoinLinkPort{JoinLinkID: link, PortForwardID: port}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *JoinStore) Delete(ctx context.Context, id uint) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, child := range []any{&domain.JoinGuest{}, &domain.JoinLinkPort{}} {
+			if err := tx.Where("join_link_id = ?", id).Delete(child).Error; err != nil {
+				return err
+			}
+		}
+		result := tx.Delete(&domain.JoinLink{}, id)
+		if result.Error == nil && result.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		return result.Error
+	})
+}
+
+// Join adds a guest or moves a known one to a new address. The key hash names
+// the browser. Whoever was removed stays out with that browser and address.
+func (s *JoinStore) Join(ctx context.Context, link uint, keyHash, name string, addr netip.Addr) (*domain.JoinGuest, error) {
+	var guest domain.JoinGuest
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var guests []domain.JoinGuest
+		if err := tx.Where("join_link_id = ?", link).Order("id asc").Find(&guests).Error; err != nil {
+			return err
+		}
+		sameAddress := 0
+		for _, item := range guests {
+			if item.KeyHash == keyHash {
+				guest = item
+			} else if item.Has(addr) {
+				sameAddress++
+			}
+			if item.Removed && (item.KeyHash == keyHash || item.Has(addr)) {
+				return ErrGuestRemoved
+			}
+		}
+		if guest.ID == 0 && (len(guests) >= MaxGuestsPerLink || sameAddress >= maxGuestsPerAddress) {
+			return ErrJoinLinkFull
+		}
+		guest.JoinLinkID, guest.KeyHash = link, keyHash
+		if name != "" {
+			guest.Name = name
+		}
+		guest.SetAddress(addr)
+		guest.SeenAt = time.Now().UTC()
+		return tx.Omit("JoinLink").Save(&guest).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &guest, nil
+}
+
+func (s *JoinStore) SetGuestRemoved(ctx context.Context, link, guest uint, removed bool) error {
+	result := s.db.WithContext(ctx).Model(&domain.JoinGuest{}).
+		Where("id = ? AND join_link_id = ?", guest, link).Update("removed", removed)
+	if result.Error == nil && result.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return result.Error
+}
+
+// Grants lists who may use which port because of a link.
+func (s *JoinStore) Grants(ctx context.Context) ([]domain.PortGrant, error) {
+	links, err := s.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []domain.PortGrant
+	for _, link := range links {
+		if !link.Active(time.Now()) {
+			continue
+		}
+		for _, guest := range link.Guests {
+			if guest.Removed {
+				continue
+			}
+			for _, network := range guest.Networks() {
+				for _, port := range link.Ports {
+					out = append(out, domain.PortGrant{PortForwardID: port.PortForwardID, Network: network, Until: link.ExpiresAt})
+				}
+			}
+		}
+	}
+	return out, nil
+}
