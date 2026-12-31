@@ -213,6 +213,7 @@ func (n *NetStack) Close() error {
 	n.closeOnce.Do(func() {
 		close(n.closed)
 		n.stack.RemoveNIC(nicID)
+		n.stack.Close()
 		n.ep.Close()
 		close(n.events)
 	})

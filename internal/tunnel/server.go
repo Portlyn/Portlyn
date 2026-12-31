@@ -104,6 +104,11 @@ func (s *Server) Apply(settings *domain.AppSettings) error {
 		return nil
 	}
 	previous, running := s.config, s.started
+	if running && cfg.port != previous.port {
+		if err := checkPort(cfg.port); err != nil {
+			return err
+		}
+	}
 	s.stopLocked()
 	if err := s.startLocked(cfg); err != nil {
 		if running {
