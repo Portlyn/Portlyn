@@ -196,6 +196,9 @@ func (s *Service) hostSessionFor(ctx context.Context, claims *HostSessionClaims)
 		return nil, ErrInvalidToken
 	}
 	session, err := s.sessions.GetByID(ctx, claims.SessionID)
+	if store.Trouble(err) != "" {
+		return nil, err
+	}
 	if err != nil || session.UserID != claims.UserID {
 		return nil, ErrInvalidToken
 	}

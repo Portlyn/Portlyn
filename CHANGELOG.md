@@ -21,9 +21,11 @@ Before the update:
   address of the hub can change: agents of 1.7 only find a new address after a
   restart. They keep working, but they cannot forward ports, wake machines, list
   containers or report their networks, and they hear about changes up to a
-  minute later.
-- Update all hubs that share a database before you use new features. A hub on
-  1.7 cannot open shared links any more and ignores the new limits.
+  minute later. After each restart of the hub their services are back within two
+  minutes.
+- Stop all hubs that share a database, then start them with 1.8. A hub on 1.7
+  that keeps running answers 404 for a while after the change of the database,
+  cannot open shared links any more and ignores the new limits.
 - Hubs that share a database need the same keys. The log now says when the
   audit log was signed with another `AUDIT_HMAC_SECRET`.
 
@@ -51,6 +53,10 @@ What changes by itself:
   containers. Nothing is published until you allow it.
   `PORTLYN_DOCKER_HOST=off` turns it off.
 - Paused services answer with a page and status 503 instead of 404.
+- Imported certificates are no longer replaced by one of Let's Encrypt before
+  they end. Import the next one yourself.
+- Unused shared links of 1.7 now also open services that ask for an account. In
+  1.7 they only worked with a PIN or an email code. Delete those you do not want.
 - `docker-compose.yml` follows the image tag `1` instead of one version. Pin it
   with `PORTLYN_IMAGE_TAG`.
 
@@ -172,6 +178,10 @@ Running it:
 - The country database needs no account and no file from you.
 - Refused requests in the log name the limit and offer the change that lets the
   visitor in.
+- When the database does not answer, services say so with status 503 instead of
+  404 or the sign-in page. A full disk is named when something cannot be saved.
+- The hub closes a SQLite database when it stops, so `portlyn.db` alone is
+  complete.
 
 ### Fixed
 
@@ -186,6 +196,10 @@ Running it:
 - Connections through the tunnel survive changes to other nodes and devices, and
   nodes find a hub that was restarted.
 - The hub keeps running when the tunnel port is taken, and says so.
+- A service behind a node that does not answer gives up after 10 seconds instead
+  of a minute or more.
+- The Compose stack brings the logs into Grafana again.
+- Changes are saved without an error while Redis is away.
 - PINs and shared links open services on hubs without HTTPS.
 - Several tabs no longer sign each other out.
 - Shared links open with every kind of access.

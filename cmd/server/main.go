@@ -733,28 +733,32 @@ func main() {
 		_ = redisClient.Close()
 	}
 
-	closeRequestLog := func() {
+	// Closing the database brings everything into the one file that people copy.
+	closeStorage := func() {
 		accessLog.Close()
 		saveTraffic(trafficCounter, logger)
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
 	}
 	if err := apiServer.Shutdown(shutdownCtx); err != nil {
-		closeRequestLog()
+		closeStorage()
 		logger.Error("api shutdown failed", "error", err)
 		os.Exit(1)
 	}
 	if err := proxyServer.Shutdown(shutdownCtx); err != nil {
-		closeRequestLog()
+		closeStorage()
 		logger.Error("proxy shutdown failed", "error", err)
 		os.Exit(1)
 	}
 	if proxyHTTPSServer != nil {
 		if err := proxyHTTPSServer.Shutdown(shutdownCtx); err != nil {
-			closeRequestLog()
+			closeStorage()
 			logger.Error("https proxy shutdown failed", "error", err)
 			os.Exit(1)
 		}
 	}
-	closeRequestLog()
+	closeStorage()
 }
 
 func printStartProblem(w io.Writer, cfg config.Config, err error) {

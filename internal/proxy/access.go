@@ -63,6 +63,10 @@ func routeEmailAllowed(email string, config domain.JSONObject) bool {
 // askToSignIn sends people to the sign-in page. Scripts and apps cannot use one,
 // they get the status instead. It tells whether it sent somebody there.
 func (m *Manager) askToSignIn(w http.ResponseWriter, r *http.Request, route Route, status int) bool {
+	if status == http.StatusServiceUnavailable {
+		refuse(w, r, status, "database_unavailable", "accounts cannot be checked right now", notAnswering(route))
+		return false
+	}
 	if !wantsHTML(r) {
 		// Many clients only send a password after they were asked. A browser would
 		// ask the user for it whenever a page loads something in the background.

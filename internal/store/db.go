@@ -84,6 +84,9 @@ func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 
 	switch cfg.DatabaseDriver {
 	case "postgres":
+		// It refuses a prepared SELECT * once a newer hub on the same database
+		// has added a column.
+		gormConfig.QueryFields = true
 		db, err = gorm.Open(postgres.Open(cfg.DatabaseURL), gormConfig)
 	case "sqlite":
 		createDatabaseFile(cfg.DatabasePath)

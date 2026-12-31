@@ -5,6 +5,7 @@ import (
 
 	"portlyn/internal/access"
 	"portlyn/internal/domain"
+	"portlyn/internal/store"
 )
 
 // letIn asks for whatever opens the service and answers the request itself when
@@ -97,6 +98,9 @@ func (m *Manager) personOf(r *http.Request) (access.Person, int, bool) {
 		person.User, person.GroupIDs, session, err = m.auth.AuthenticateRequest(r.Context(), r)
 	} else {
 		person.User, person.GroupIDs, session, err = m.auth.AuthenticateHostRequest(r.Context(), r, host)
+	}
+	if store.Trouble(err) != "" {
+		return access.Person{}, http.StatusServiceUnavailable, false
 	}
 	if err != nil {
 		return access.Person{}, http.StatusUnauthorized, false
