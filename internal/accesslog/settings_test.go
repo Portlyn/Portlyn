@@ -36,6 +36,14 @@ func TestSecretsInAddressesOfPagesAreNotStored(t *testing.T) {
 	if strings.Contains(got.Path+got.Referer, "secret") {
 		t.Fatalf("%q, %q", got.Path, got.Referer)
 	}
+	for _, path := range []string{"/_portlyn//magic/secret", `/_portlyn\magic\secret`, "//_portlyn/magic//secret", "/_portlyn/magic/secret/.."} {
+		if got := WithoutToken(path); strings.Contains(got, "secret") {
+			t.Errorf("%q becomes %q", path, got)
+		}
+	}
+	if got := WithoutToken("/my_portlyn/magic/trick"); got != "/my_portlyn/magic/trick" {
+		t.Errorf("%q", got)
+	}
 }
 
 func TestSettingsApplyWithoutARestart(t *testing.T) {

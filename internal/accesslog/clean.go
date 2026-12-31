@@ -3,6 +3,7 @@ package accesslog
 import (
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -34,12 +35,13 @@ func cut(value string, limit int) string {
 	return strings.ToValidUTF8(value, "")
 }
 
-const sharedLinkPath = "/_portlyn/magic/"
+// The proxy opens a shared link with doubled slashes and backslashes as well.
+var sharedLinkPath = regexp.MustCompile(`[/\\]_portlyn[/\\]+magic[/\\]`)
 
 // WithoutToken cuts off what opens a shared link.
 func WithoutToken(path string) string {
-	if before, _, found := strings.Cut(path, sharedLinkPath); found {
-		return before + sharedLinkPath
+	if found := sharedLinkPath.FindStringIndex(path); found != nil {
+		return path[:found[1]]
 	}
 	return path
 }
