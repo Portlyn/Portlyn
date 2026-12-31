@@ -30,7 +30,7 @@ export interface ServiceDelivery {
   http2: boolean;
 }
 
-export const standardDelivery: ServiceDelivery = {
+const standardDelivery: ServiceDelivery = {
   maintenance: { on: false, when_down: false, text: "", until: null, timezone: "", networks: [] },
   redirect: null,
   request_headers: [],

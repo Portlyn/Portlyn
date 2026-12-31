@@ -35,7 +35,7 @@ export async function unusedTotp(secret: string, used: Set<string>): Promise<str
   return code;
 }
 
-export function totp(secret: string, atSeconds = Math.floor(Date.now() / 1000), step = 30, digits = 6): string {
+function totp(secret: string, atSeconds = Math.floor(Date.now() / 1000), step = 30, digits = 6): string {
   const counter = Math.floor(atSeconds / step);
   const buffer = Buffer.alloc(8);
   buffer.writeUInt32BE(Math.floor(counter / 0x100000000), 0);

@@ -1,6 +1,6 @@
 import type { GameStatus, PortProtocol } from "@/lib/types";
 
-export interface GamePorts {
+interface GamePorts {
   protocol: PortProtocol;
   first: number;
   count: number;

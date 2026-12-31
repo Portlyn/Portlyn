@@ -62,7 +62,7 @@ export function templateOf(image: string): ServiceTemplate | undefined {
   });
 }
 
-export function pagePorts(container: Container) {
+function pagePorts(container: Container) {
   return (container.ports ?? []).filter((port) => port.protocol === "tcp" && !withoutPage.has(port.container_port));
 }
 
