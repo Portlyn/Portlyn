@@ -99,3 +99,26 @@ func TestRefusalNamesTheLimitInLogAndAudit(t *testing.T) {
 		})
 	}
 }
+
+func TestOwnAPILearnsTheClientBehindATrustedProxy(t *testing.T) {
+	received := make(chan string, 1)
+	api := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { received <- r.Header.Get("X-Forwarded-For") }))
+	defer api.Close()
+	manager := NewManager(newFakeRoutingStore(), nil, nil, nil, nil, nil, nil, ManagerOptions{
+		AdminHost:         "hub.example.com",
+		AdminAPITargetURL: api.URL,
+		TrustedProxyCIDRs: []string{"10.10.11.14/32"},
+	})
+	for peer, want := range map[string]string{
+		"10.10.11.14:5000": "77.67.9.200, 10.10.11.14",
+		"203.0.113.5:5000": "203.0.113.5, 203.0.113.5",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "http://hub.example.com/api/v1/me", nil)
+		req.RemoteAddr = peer
+		req.Header.Set("X-Forwarded-For", "77.67.9.200")
+		manager.Handler().ServeHTTP(httptest.NewRecorder(), req)
+		if got := <-received; got != want {
+			t.Errorf("from %s: got %q, want %q", peer, got, want)
+		}
+	}
+}

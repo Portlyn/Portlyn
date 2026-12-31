@@ -223,7 +223,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 	}
 	if strings.TrimSpace(options.AdminAPITargetURL) != "" {
 		if target, err := url.Parse(strings.TrimSpace(options.AdminAPITargetURL)); err == nil {
-			manager.adminAPI = reverseProxyForTarget(target, ownAPITransport(), "/", directProto, nil, false)
+			manager.adminAPI = reverseProxyForTarget(target, ownAPITransport(), "/", directProto, manager.authoritativeClientIP, false)
 		}
 	}
 	return manager
