@@ -50,14 +50,7 @@ func (s *ServiceStore) Update(ctx context.Context, item *domain.Service) error {
 }
 
 func (s *ServiceStore) Delete(ctx context.Context, id uint) error {
-	result := s.db.WithContext(ctx).Delete(&domain.Service{}, id)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return deleteRow(s.db.WithContext(ctx), &domain.Service{}, id, "service_id", &domain.ServiceGroupMembership{}, &domain.ServiceExposureReport{})
 }
 
 func (s *ServiceStore) ReplaceServiceGroups(ctx context.Context, serviceID uint, groupIDs []uint) error {

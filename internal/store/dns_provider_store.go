@@ -50,12 +50,9 @@ func (s *DNSProviderStore) Update(ctx context.Context, item *domain.DNSProvider)
 }
 
 func (s *DNSProviderStore) Delete(ctx context.Context, id uint) error {
-	result := s.db.WithContext(ctx).Delete(&domain.DNSProvider{}, id)
-	if result.Error != nil {
-		return result.Error
+	db := s.db.WithContext(ctx)
+	if err := inUse(db, &domain.Certificate{}, "primary_domain", "dns_provider_id", id); err != nil {
+		return err
 	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return deleteRow(db, &domain.DNSProvider{}, id, "")
 }
