@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"portlyn/internal/domain"
 )
@@ -12,7 +13,8 @@ import (
 // connected, so that services which already point there work at once.
 func createOrAdopt(tx *gorm.DB, node *domain.Node) error {
 	var prepared domain.Node
-	err := tx.Where("name = ? AND last_seen_at IS NULL AND last_heartbeat_at IS NULL", node.Name).
+	err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+		Where("name = ? AND last_seen_at IS NULL AND last_heartbeat_at IS NULL", node.Name).
 		Where("heartbeat_token_hash = '' AND wg_public_key = '' AND heartbeat_auth_mode <> 'mtls'").
 		Order("id").First(&prepared).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
