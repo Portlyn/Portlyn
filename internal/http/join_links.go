@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/forwarded"
 	"portlyn/internal/store"
 )
 
@@ -70,8 +71,8 @@ func (s *Server) joinBaseURL(r *stdhttp.Request) string {
 	if err == nil && !isLocalName(base.Hostname()) {
 		return base.String()
 	}
-	host, forwarded := s.visitedAddress(r)
-	if forwarded && err == nil {
+	host, behindProxy := s.visitedAddress(r)
+	if behindProxy && err == nil {
 		if port := base.Port(); port != "" {
 			host = net.JoinHostPort(strings.Trim(host, "[]"), port)
 		}
@@ -85,9 +86,9 @@ func (s *Server) joinBaseURL(r *stdhttp.Request) string {
 }
 
 // visitedAddress is what the address bar of the browser shows, with the port.
-func (s *Server) visitedAddress(r *stdhttp.Request) (host string, forwarded bool) {
+func (s *Server) visitedAddress(r *stdhttp.Request) (host string, behindProxy bool) {
 	if s.requestFromTrustedProxy(r) {
-		if host := firstForwardedValue(r.Header.Get("X-Forwarded-Host")); host != "" {
+		if host := forwarded.First(r.Header.Get("X-Forwarded-Host")); host != "" {
 			return host, true
 		}
 	}

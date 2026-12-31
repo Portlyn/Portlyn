@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/forwarded"
 	"portlyn/internal/netguard"
 	"portlyn/internal/tunnel"
 )
@@ -92,9 +93,9 @@ func (s *Server) suggestEndpoint(r *stdhttp.Request, settings *domain.AppSetting
 
 func (s *Server) requestHost(r *stdhttp.Request) string {
 	host := r.Host
-	if addr, ok := remoteAddrFromRequest(r); ok && (addr.Unmap().IsLoopback() || s.requestFromTrustedProxy(r)) {
-		if forwarded := firstForwardedValue(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
-			host = forwarded
+	if addr, ok := forwarded.Peer(r); ok && (addr.Unmap().IsLoopback() || s.requestFromTrustedProxy(r)) {
+		if name := forwarded.First(r.Header.Get("X-Forwarded-Host")); name != "" {
+			host = name
 		}
 	}
 	name, _, err := tunnel.SplitEndpoint(host)

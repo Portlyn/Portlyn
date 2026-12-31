@@ -11,6 +11,7 @@ import (
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/forwarded"
 )
 
 func (m *Manager) grantStillHolds(grant auth.RouteGrant, route Route) bool {
@@ -157,13 +158,7 @@ func (m *Manager) forwardedClientIP(r *http.Request) (netip.Addr, bool) {
 	if !m.requestFromTrustedProxy(r) {
 		return netip.Addr{}, false
 	}
-	// HAProxy adds a line of its own after the one the visitor sent.
-	chain := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
-	if addr, ok := clientIPFromForwardedChain(chain, m.trustedProxyCIDRs); ok {
-		return addr, true
-	}
-	addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-Ip")))
-	return addr, err == nil
+	return forwarded.ClientIP(r.Header, m.trustedProxyCIDRs)
 }
 
 // adminClientIP is empty when a front proxy does not say who is behind it, or
