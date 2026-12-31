@@ -231,7 +231,7 @@ func (s *Server) handleCreateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "service_group", &created.ID, created)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "service_group", &created.ID, auditedServiceGroup(*created))
 	writeJSON(w, stdhttp.StatusCreated, serviceGroupResponse(*created))
 }
 
@@ -302,7 +302,7 @@ func (s *Server) handleUpdateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "service_group", &updated.ID, updated)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "service_group", &updated.ID, auditedServiceGroup(*updated))
 	writeJSON(w, stdhttp.StatusOK, serviceGroupResponse(*updated))
 }
 
