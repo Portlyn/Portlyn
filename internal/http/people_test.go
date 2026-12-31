@@ -318,3 +318,17 @@ func TestAViewerDoesNotSeeTheAddressesOfOthers(t *testing.T) {
 		t.Fatal(body)
 	}
 }
+
+func TestDeactivatingAgainFinishesWhatFailedBefore(t *testing.T) {
+	h := newHub(t)
+	other, login := addUser(t, h.Server, "other@example.com", domain.RoleAdmin)
+	var created struct {
+		Token string `json:"token"`
+	}
+	h.want(http.StatusCreated, http.MethodPost, "/api-tokens", map[string]any{"name": "script", "role": "admin"}, login.Token, &created)
+	if err := h.users.UpdateColumns(context.Background(), other.ID, map[string]any{"active": false}); err != nil {
+		t.Fatal(err)
+	}
+	h.want(http.StatusOK, http.MethodPatch, fmt.Sprintf("/users/%d", other.ID), map[string]any{"active": false}, h.admin, nil)
+	h.want(http.StatusUnauthorized, http.MethodGet, "/services", nil, created.Token, nil)
+}
