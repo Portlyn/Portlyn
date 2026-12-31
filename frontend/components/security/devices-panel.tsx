@@ -1,6 +1,6 @@
 "use client";
 
-import { IconDeviceMobile, IconPencil, IconTrash } from "@tabler/icons-react";
+import { IconDeviceMobile, IconPencil, IconRefresh, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { type DeviceConfig, ConfigDialog } from "@/components/devices/config-dialog";
@@ -27,7 +27,7 @@ export function DevicesPanel() {
   const { data, error, reload } = useResource(() => apiFetch<MyDevices>(PATH), "Your devices could not be loaded.");
   const [form, setForm] = useState<{ open: boolean; device?: MyDevice; name: string }>({ open: false, name: "" });
   const [checked, setChecked] = useState(false);
-  const [removing, setRemoving] = useState<MyDevice | null>(null);
+  const [confirm, setConfirm] = useState<{ open: boolean; action: "remove" | "rotate"; device?: MyDevice }>({ open: false, action: "remove" });
   const [config, setConfig] = useState<{ open: boolean; value: DeviceConfig | null }>({ open: false, value: null });
   const { busy, run } = useAction();
 
@@ -61,9 +61,19 @@ export function DevicesPanel() {
       await reload();
     }
   };
-  const remove = async () => {
-    if (removing && (await run(() => apiFetch(`${PATH}/${removing.id}`, { method: "DELETE" }), "The device could not be removed."))) {
-      setRemoving(null);
+  const confirmed = async () => {
+    const { action, device } = confirm;
+    if (!device) return;
+    const path = `${PATH}/${device.id}`;
+    const done =
+      action === "rotate"
+        ? await run(
+            async () => setConfig({ open: true, value: await apiFetch<DeviceConfig>(`${path}/rotate`, { method: "POST" }) }),
+            "The config could not be created."
+          )
+        : await run(() => apiFetch(path, { method: "DELETE" }), "The device could not be removed.");
+    if (done) {
+      setConfirm({ ...confirm, open: false });
       await reload();
     }
   };
@@ -102,8 +112,9 @@ export function DevicesPanel() {
             label={`Actions for ${device.name}`}
             entries={[
               { label: "Rename", icon: <IconPencil />, onSelect: () => show(device) },
+              { label: "New config", icon: <IconRefresh />, onSelect: () => setConfirm({ open: true, action: "rotate", device }) },
               "line",
-              { label: "Remove", icon: <IconTrash />, danger: true, onSelect: () => setRemoving(device) }
+              { label: "Remove", icon: <IconTrash />, danger: true, onSelect: () => setConfirm({ open: true, action: "remove", device }) }
             ]}
           />
         )}
@@ -135,14 +146,14 @@ export function DevicesPanel() {
       </Drawer>
       <ConfigDialog open={config.open} config={config.value} onClose={() => setConfig({ ...config, open: false })} />
       <ConfirmDialog
-        open={removing !== null}
-        onClose={() => setRemoving(null)}
-        onConfirm={() => void remove()}
-        title={removing ? `Remove ${removing.name}?` : ""}
-        confirmLabel="Remove"
+        open={confirm.open}
+        onClose={() => setConfirm({ ...confirm, open: false })}
+        onConfirm={() => void confirmed()}
+        title={confirm.action === "rotate" ? `New config for ${confirm.device?.name}?` : `Remove ${confirm.device?.name}?`}
+        confirmLabel={confirm.action === "rotate" ? "Create" : "Remove"}
         busy={busy}
       >
-        <p>The device can no longer connect.</p>
+        <p>{confirm.action === "rotate" ? "The current config stops working right away." : "The device can no longer connect."}</p>
       </ConfirmDialog>
     </Panel>
   );
