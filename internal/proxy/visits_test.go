@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -231,6 +232,48 @@ func TestOpenConnectionsEndWithTheVisit(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("a finished request is still tracked")
+}
+
+func TestWebSocketsEndWithTheVisit(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, buffered, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nhello\n")
+		_, _ = io.Copy(io.Discard, buffered)
+	}))
+	t.Cleanup(upstream.Close)
+	gate := newGate(t, ManagerOptions{}, protectedRoute(upstream.URL))
+	link, address := gate.share(t, domain.SharedLink{})
+	guest := gate.open(t, address)
+	hub := httptest.NewServer(gate.manager.Handler())
+	t.Cleanup(hub.Close)
+
+	conn, err := net.Dial("tcp", hub.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: wiki.other.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nCookie: "+guest.Name+"="+guest.Value+"\r\n\r\n")
+	stream := bufio.NewReader(conn)
+	for line := ""; line != "hello\n"; {
+		if line, err = stream.ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := gate.auth.EndSharedLink(context.Background(), 3, link.ID); err != nil {
+		t.Fatal(err)
+	}
+	gate.manager.cutEndedVisits(context.Background())
+	if _, err := io.Copy(io.Discard, stream); err != nil {
+		t.Fatalf("the WebSocket stays open after the end: %v", err)
+	}
 }
 
 func TestCookiesOfEarlierVersionsLastUntilTheirEnd(t *testing.T) {
