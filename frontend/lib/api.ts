@@ -50,11 +50,12 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(
-  path: string,
-  init: RequestInit = {},
-  options: { auth?: boolean; handleUnauthorized?: boolean } = { auth: true, handleUnauthorized: true }
-): Promise<T> {
+interface RequestOptions {
+  auth?: boolean;
+  handleUnauthorized?: boolean;
+}
+
+async function request(path: string, init: RequestInit, options: RequestOptions) {
   const headers = new Headers(init.headers);
   if (!headers.has("Content-Type") && init.body) {
     headers.set("Content-Type", "application/json");
@@ -97,9 +98,30 @@ export async function apiFetch<T>(
     );
   }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
+  return response;
+}
 
-  return (await response.json()) as T;
+export async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  options: RequestOptions = { auth: true, handleUnauthorized: true }
+): Promise<T> {
+  const response = await request(path, init, options);
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+/** Saves what the API answers as a file, under the name it gives. */
+export async function apiDownload(path: string, init: RequestInit, fallbackName: string) {
+  const response = await request(path, init, {});
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+  saveFile(name ?? fallbackName, await response.blob());
+}
+
+export function saveFile(name: string, content: Blob) {
+  const url = URL.createObjectURL(content);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

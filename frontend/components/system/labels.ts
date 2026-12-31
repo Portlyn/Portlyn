@@ -50,3 +50,10 @@ export function updateLabel(update: UpdateStatus) {
   if (!update.enabled) return "Not checked for";
   return update.latest_version ? "None" : "Not known yet";
 }
+
+export function sizeLabel(bytes: number) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const step = bytes < 1 ? 0 : Math.min(Math.floor(Math.log(bytes) / Math.log(1000)), units.length - 1);
+  const value = bytes / 1000 ** step;
+  return `${value < 10 && step > 0 ? value.toFixed(1) : Math.round(value)} ${units[step]}`;
+}

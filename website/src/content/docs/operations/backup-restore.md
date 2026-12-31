@@ -1,39 +1,57 @@
 ---
 title: Backup and restore
-description: What to back up and how to bring it back.
+description: One encrypted file for everything, nightly copies and the way back after an update.
 ---
 
-Portlyn now includes built-in backup/restore helper scripts for self-hosted operations.
+A backup is one encrypted file with everything the hub knows: services, users, nodes, certificates, settings and the keys that stored passwords are encrypted with. It is the same for SQLite and PostgreSQL, so a backup from one can be restored into the other.
 
-## Scripts
+## Nightly copies
 
-- `scripts/backup.sh [output-dir]`
-- `scripts/restore.sh <backup-file>`
+The hub writes a copy every night at 3:00 and keeps the last seven, in `backups` next to its database. Copy that folder to another machine from time to time.
 
-Both scripts read `.env.docker` automatically when present.
+| Variable | Default | |
+| --- | --- | --- |
+| `BACKUP_KEEP` | `7` | How many copies stay. `0` turns them off |
+| `BACKUP_DIR` | `backups` next to the data | Where they are written |
+| `BACKUP_PASSPHRASE` | `DATA_ENCRYPTION_SECRET` | What they are encrypted with |
 
-## PostgreSQL mode
+## Download a backup
 
-When `DATABASE_DRIVER=postgres`:
+System, then Backup, then Download. Or on the server:
 
-- backup uses `pg_dump`
-- restore uses `psql`
+```bash
+sudo portlyn backup hub.backup
+```
 
-Required tools:
+With Docker:
 
-- `pg_dump`
-- `psql`
+```bash
+docker compose --env-file .env.docker exec portlyn /app/server backup /data/hub.backup
+docker compose --env-file .env.docker cp portlyn:/data/hub.backup .
+```
 
-## SQLite mode
+## Restore
 
-When `DATABASE_DRIVER=sqlite`:
+Stop the hub, restore, start it again. The data that was there before is kept as `before-restore-<time>.backup`.
 
-- backup copies `DATABASE_PATH` to timestamped file
-- restore copies selected backup file back to `DATABASE_PATH`
+```bash
+sudo systemctl stop portlyn
+sudo portlyn restore hub.backup
+sudo systemctl start portlyn
+```
 
-## Operational guidance
+With Docker:
 
-- Keep application version metadata with each backup.
-- Keep database backups and `/data` artifacts in separate storage.
-- Test restore regularly in a disposable environment.
-- Run backup before upgrades and retain at least one known-good restore point.
+```bash
+docker compose --env-file .env.docker stop portlyn
+docker compose --env-file .env.docker run --rm -v "$PWD/hub.backup:/hub.backup:ro" portlyn restore /hub.backup
+docker compose --env-file .env.docker up -d
+```
+
+When the machine has other keys than the backup, the command writes them to the `.env` file or, with Docker, prints the lines to set in `.env.docker`.
+
+The passphrase is asked for, or taken from `PORTLYN_BACKUP_PASSPHRASE`.
+
+## Updates
+
+Before an update changes a SQLite database, the hub keeps a copy as `portlyn.db.before-<time>`. When `portlyn update` installs a version that does not start, the old version and that copy come back by themselves. With Docker, set the previous image tag, stop the hub, move the copy to `portlyn.db` and start it again.

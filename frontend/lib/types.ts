@@ -607,6 +607,14 @@ export interface UpdateStatus {
   install_method: "docker" | "binary";
 }
 
+export interface BackupStatus {
+  enabled: boolean;
+  keep: number;
+  directory: string;
+  failure?: string;
+  items: Array<{ name: string; size: number; created: string }>;
+}
+
 export interface AuthSettings {
   id: number;
   frontend_base_url: string;

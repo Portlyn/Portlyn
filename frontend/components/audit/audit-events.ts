@@ -74,6 +74,7 @@ const events: Record<string, string> = {
   role_change: "Changed role",
   security_rotation_reencrypt_data_key: "Replaced encryption key",
   test_email: "Sent test email",
+  backup_download: "Downloaded backup",
   enroll: "Node connected for the first time",
   node_heartbeat_accepted: "Node is online",
   node_heartbeat_rejected: "Node heartbeat rejected",

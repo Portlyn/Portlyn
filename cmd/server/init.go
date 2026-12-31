@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"portlyn/internal/config"
 )
 
 const initBanner = `
-Portlyn — initial setup
-=======================
+Portlyn setup
+=============
 This wizard generates a complete .env so the server can boot in dev or prod.
 You can re-run it at any time; existing .env files are preserved unless --force is set.
 `
@@ -290,6 +292,11 @@ const optionalEnvReference = `
 #AUDIT_RETENTION_DAYS=0
 #AUDIT_WEBHOOK_ALLOW_PRIVATE_TARGETS=false
 
+# Nightly encrypted copies of everything
+#BACKUP_KEEP=7
+#BACKUP_DIR=
+#BACKUP_PASSPHRASE=
+
 # Alerting thresholds, counted within ALERT_WINDOW
 #ALERT_WINDOW=15m
 #ALERT_LOGIN_FAIL_SPIKE_THRESHOLD=20
@@ -318,16 +325,7 @@ const optionalEnvReference = `
 #DATA_ENCRYPTION_LEGACY_SECRETS=
 `
 
-var generatedSecretKeys = []string{
-	"JWT_SECRET",
-	"JWT_SIGNING_SECRET",
-	"SESSION_BRIDGE_SECRET",
-	"OIDC_STATE_SECRET",
-	"MFA_ENCRYPTION_SECRET",
-	"CSRF_SECRET",
-	"DATA_ENCRYPTION_SECRET",
-	"AUDIT_HMAC_SECRET",
-}
+var generatedSecretKeys = config.KeyNames()
 
 func buildEnvFile(a initAnswers) (string, error) {
 	secrets := map[string]string{}

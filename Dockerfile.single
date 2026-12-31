@@ -24,6 +24,8 @@ RUN apk upgrade --no-cache && \
     chown -R app:app /data
 WORKDIR /data
 COPY --from=backend /out/portlyn /usr/local/bin/portlyn
+ENV DATABASE_PATH=/data/portlyn.db CERTIFICATE_STORAGE_DIR=/data/certificates
+
 USER app
 EXPOSE 80 443 8080 51820/udp
 ENTRYPOINT ["/usr/local/bin/portlyn"]
