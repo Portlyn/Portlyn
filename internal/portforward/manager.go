@@ -33,12 +33,17 @@ const (
 type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
 
 type Options struct {
-	List       func(context.Context) ([]domain.PortForward, error)
+	List func(context.Context) ([]domain.PortForward, error)
+	// Grants lists guests that may use ports which are closed to others.
+	Grants     func(context.Context) ([]domain.PortGrant, error)
 	DialTunnel DialFunc
 	DialLocal  DialFunc
 	Limits     limits.Checker
 	ListenHost string
 	Logger     *slog.Logger
+	// Gateway is the Docker host as seen from inside of a container. It is
+	// not valid when the hub runs without Docker.
+	Gateway netip.Addr
 }
 
 type Denial struct {
@@ -59,6 +64,8 @@ type Status struct {
 	LastDenied *Denial `json:"last_denied,omitempty"`
 	RxBytes    int64   `json:"rx_bytes"`
 	TxBytes    int64   `json:"tx_bytes"`
+	// Unpublished has the lines that are missing under ports in Compose.
+	Unpublished []string `json:"unpublished,omitempty"`
 }
 
 type Manager struct {
@@ -67,14 +74,24 @@ type Manager struct {
 	syncMu  sync.Mutex
 	mu      sync.RWMutex
 	runners map[uint]*runner
+	shared  map[int]*hostListener
 	stopped bool
+
+	tickets ticketDesk
+	docker  dockerCheck
 }
 
 func New(opts Options) *Manager {
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Manager{opts: opts, runners: make(map[uint]*runner)}
+	return &Manager{
+		opts:    opts,
+		runners: make(map[uint]*runner),
+		shared:  make(map[int]*hostListener),
+		tickets: newTicketDesk(),
+		docker:  newDockerCheck(),
+	}
 }
 
 // Start polls as well, so other hubs on the same database pick up changes and
@@ -107,6 +124,10 @@ func (m *Manager) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	grants, err := m.grants(ctx)
+	if err != nil {
+		return err
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -126,16 +147,20 @@ func (m *Manager) Sync(ctx context.Context) error {
 			delete(m.runners, id)
 		}
 	}
+	m.closeShared(wanted)
 	for id, item := range wanted {
 		current, ok := m.runners[id]
 		if !ok {
 			current = newRunner(m, item)
 			m.runners[id] = current
-		} else {
-			current.update(item)
 		}
-		current.listen()
+		current.update(item, grants[id])
+		if item.Hostname == "" {
+			current.listen()
+		}
 	}
+	m.openShared(wanted)
+	m.checkPublished()
 	return nil
 }
 
@@ -147,6 +172,7 @@ func (m *Manager) stop() {
 		current.close()
 		delete(m.runners, id)
 	}
+	m.closeShared(nil)
 }
 
 func (m *Manager) Status(id uint) Status {
@@ -168,17 +194,24 @@ type runnerKey struct {
 	nodeID        uint
 	tunnelIP      string
 	tunnelPort    int
-	proxyProtocol bool
+	proxyProtocol int
+	hostname      string
 }
 
 func keyOf(item domain.PortForward) runnerKey {
 	key := runnerKey{
-		protocol:      item.Protocol,
-		listenPort:    item.ListenPort,
-		portCount:     item.PortCount,
-		targetHost:    item.TargetHost,
-		targetPort:    item.TargetPort,
-		proxyProtocol: item.ProxyProtocol,
+		protocol:   item.Protocol,
+		listenPort: item.ListenPort,
+		portCount:  item.PortCount,
+		targetHost: item.TargetHost,
+		targetPort: item.TargetPort,
+		hostname:   item.Hostname,
+	}
+	if item.ProxyProtocol {
+		key.proxyProtocol = 2
+		if item.ProxyProtocolVersion == 1 {
+			key.proxyProtocol = 1
+		}
 	}
 	if item.NodeID != nil {
 		key.nodeID = *item.NodeID
@@ -202,6 +235,9 @@ type runner struct {
 	mu          sync.Mutex
 	closed      bool
 	rules       limits.Rules
+	joinOnly    bool
+	grants      []domain.PortGrant
+	published   map[endpoint]publication
 	tcp         map[int]net.Listener
 	udp         map[int]*relay.UDP
 	conns       map[net.Conn]netip.Addr
@@ -213,6 +249,8 @@ type runner struct {
 	denied      int64
 	lastDenied  *Denial
 	traffic     relay.Counter
+
+	game gameProbe
 }
 
 func newRunner(m *Manager, item domain.PortForward) *runner {
@@ -220,19 +258,22 @@ func newRunner(m *Manager, item domain.PortForward) *runner {
 		manager:    m,
 		key:        keyOf(item),
 		rules:      rulesOf(item),
+		joinOnly:   item.JoinRequired,
 		tcp:        make(map[int]net.Listener),
 		udp:        make(map[int]*relay.UDP),
 		conns:      make(map[net.Conn]netip.Addr),
 		perSource:  make(map[netip.Addr]int),
 		listenErrs: make(map[endpoint]string),
+		published:  make(map[endpoint]publication),
 	}
 }
 
-func (r *runner) update(item domain.PortForward) {
-	rules := rulesOf(item)
-	allowed := func(addr netip.Addr) bool { return r.manager.opts.Limits.CheckRules(rules, addr) == "" }
+func (r *runner) update(item domain.PortForward, grants []domain.PortGrant) {
+	r.game.set(item.Game)
 	r.mu.Lock()
-	r.rules = rules
+	r.rules, r.joinOnly, r.grants = rulesOf(item), item.JoinRequired, grants
+	rules := r.currentRules()
+	allowed := func(addr netip.Addr) bool { return r.manager.opts.Limits.CheckRules(rules, addr) == "" }
 	for conn, addr := range r.conns {
 		if !allowed(addr) {
 			_ = conn.Close()
@@ -263,7 +304,6 @@ func (r *runner) listenOne(protocol string, offset int) {
 		return
 	}
 	address := net.JoinHostPort(r.manager.opts.ListenHost, strconv.Itoa(r.key.listenPort+offset))
-	at := endpoint{protocol, offset}
 	var err error
 	switch protocol {
 	case domain.PortProtocolTCP:
@@ -283,6 +323,7 @@ func (r *runner) listenOne(protocol string, offset int) {
 		if socket, err = relay.ListenUDP(address); err == nil {
 			item := relay.NewUDP(socket, relay.UDPOptions{
 				Dial:    func(ctx context.Context) (net.Conn, error) { return r.dial(ctx, "udp", offset) },
+				Screen:  r.screen,
 				Allow:   r.allow,
 				OnOpen:  r.opened,
 				OnReply: r.upstreamWorks,
@@ -294,10 +335,16 @@ func (r *runner) listenOne(protocol string, offset int) {
 			go r.serveUDP(item, offset)
 		}
 	}
+	r.listened(protocol, offset, err)
+}
+
+// listened needs the lock.
+func (r *runner) listened(protocol string, offset int, err error) {
+	at := endpoint{protocol, offset}
 	if err != nil {
 		message := listenErrorText(protocol, r.key.listenPort+offset, err)
 		if r.listenErrs[at] != message {
-			r.manager.opts.Logger.Warn("port forward: listen failed", "protocol", protocol, "address", address, "error", err)
+			r.manager.opts.Logger.Warn("port forward: listen failed", "protocol", protocol, "port", r.key.listenPort+offset, "error", err)
 		}
 		r.listenErrs[at] = message
 		return
@@ -340,17 +387,29 @@ func (r *runner) acceptTCP(listener net.Listener, offset int) {
 			continue
 		}
 		remote := addrPortOf(conn.RemoteAddr())
-		if !r.allow(remote.Addr()) || !r.track(conn, remote.Addr()) {
+		if r.manager.isOwnConnection(remote.Addr()) {
 			_ = conn.Close()
 			continue
 		}
-		go r.handleTCP(conn, remote, offset)
+		if reason := r.check(remote.Addr()); reason != "" {
+			r.turnAway(conn, remote.Addr(), reason)
+			continue
+		}
+		if !r.track(conn, remote.Addr()) {
+			_ = conn.Close()
+			continue
+		}
+		go func() {
+			defer conn.Close()
+			r.handleTCP(conn, remote, offset, nil)
+		}()
 	}
 }
 
-func (r *runner) handleTCP(conn net.Conn, remote netip.AddrPort, offset int) {
+// handleTCP sends what was read from the client already as first. It returns
+// false when the target did not take the connection.
+func (r *runner) handleTCP(conn net.Conn, remote netip.AddrPort, offset int, first []byte) bool {
 	defer r.untrack(conn, remote.Addr())
-	defer conn.Close()
 	r.opened()
 	defer r.finished()
 
@@ -359,17 +418,21 @@ func (r *runner) handleTCP(conn net.Conn, remote netip.AddrPort, offset int) {
 	cancel()
 	if err != nil {
 		r.upstreamFailed(err)
-		return
+		return false
 	}
 	defer upstream.Close()
-	if r.key.proxyProtocol {
-		if _, err := upstream.Write(relay.ProxyV2Header(remote, addrPortOf(conn.LocalAddr()))); err != nil {
+	if r.key.proxyProtocol > 0 {
+		first = append(relay.ProxyHeader(r.key.proxyProtocol, remote, addrPortOf(conn.LocalAddr())), first...)
+	}
+	if len(first) > 0 {
+		if _, err := upstream.Write(first); err != nil {
 			r.upstreamFailed(err)
-			return
+			return false
 		}
 	}
 	r.upstreamWorks()
 	relay.TCP(conn, upstream, relay.TCPIdleTimeout, &r.traffic)
+	return true
 }
 
 func (r *runner) dial(ctx context.Context, network string, offset int) (net.Conn, error) {
@@ -390,19 +453,11 @@ func (r *runner) upstreamWorks() {
 }
 
 func (r *runner) allow(addr netip.Addr) bool {
-	r.mu.Lock()
-	rules := r.rules
-	r.mu.Unlock()
-	reason := r.manager.opts.Limits.Check(rules, addr)
-	if reason == "" {
-		return true
+	reason := r.check(addr)
+	if reason != "" {
+		r.refused(reason, addr)
 	}
-	denial := r.manager.denial(reason, addr)
-	r.mu.Lock()
-	r.denied++
-	r.lastDenied = denial
-	r.mu.Unlock()
-	return false
+	return reason == ""
 }
 
 func (r *runner) track(conn net.Conn, addr netip.Addr) bool {
@@ -460,13 +515,14 @@ func (r *runner) status() Status {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	status := Status{
-		State:      StateListening,
-		Active:     r.active,
-		Total:      r.total,
-		Denied:     r.denied,
-		LastDenied: r.lastDenied,
-		RxBytes:    r.traffic.Rx.Load(),
-		TxBytes:    r.traffic.Tx.Load(),
+		State:       StateListening,
+		Unpublished: r.missingLines(),
+		Active:      r.active,
+		Total:       r.total,
+		Denied:      r.denied,
+		LastDenied:  r.lastDenied,
+		RxBytes:     r.traffic.Rx.Load(),
+		TxBytes:     r.traffic.Tx.Load(),
 	}
 	for _, protocol := range []string{domain.PortProtocolTCP, domain.PortProtocolUDP} {
 		for offset := range r.key.portCount {
