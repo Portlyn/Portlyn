@@ -27,6 +27,8 @@ type serviceHealthInfo struct {
 	Latency   time.Duration
 	// Since is known for services that have been watched for a while.
 	Since *time.Time
+	// Targets has the state of every target of a service with several.
+	Targets map[uint]serviceHealthInfo
 }
 
 const (
@@ -106,6 +108,9 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	if item.LastDeployedAt == nil {
 		return serviceHealthInfo{Status: "pending", Reason: "not_deployed", CheckedAt: checkedAt}
 	}
+	if len(item.Targets) > 0 {
+		return s.evaluateTargetsHealth(ctx, item)
+	}
 	if err := validateServiceTargetURL(item.TargetURL); err != nil {
 		return serviceHealthInfo{
 			Status:    "unhealthy",
@@ -146,6 +151,9 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 		Name: item.Name,
 		URL:  probeURL,
 		Host: probeHost,
+
+		Path:   item.HealthPath,
+		Status: item.HealthStatus,
 	})
 	if err != nil {
 		return serviceHealthInfo{
@@ -268,6 +276,9 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 			return
 		}
 		item.NodeID = nodeID
+	}
+	if !s.applyTargetFields(w, r.Context(), item, nil, req.serviceTargetFields) {
+		return
 	}
 	if err := validateServiceTargetURL(item.TargetURL); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
@@ -489,6 +500,9 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 		item.NodeID = nodeID
 	}
+	if !s.applyTargetFields(w, r.Context(), item, item.AllTargets(), req.serviceTargetFields) {
+		return
+	}
 	if err := validateServiceSettings(*item); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
@@ -499,7 +513,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if !s.routeIsFree(w, r, *item, &previous) {
 		return
 	}
-	if err := s.services.Update(r.Context(), item); err != nil {
+	if err := s.services.UpdateWithTargets(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return
 	}

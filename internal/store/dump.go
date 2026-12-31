@@ -36,6 +36,7 @@ func models() []any {
 		&domain.CertificateSAN{},
 		&domain.ServiceGroup{},
 		&domain.Service{},
+		&domain.ServiceTarget{},
 		&domain.ServiceGroupMembership{},
 		&domain.PortForward{},
 		&domain.LoginToken{},

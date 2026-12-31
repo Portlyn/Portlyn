@@ -463,6 +463,11 @@ export interface Service {
   service_overrides_group?: boolean;
   node_id?: number | null;
   node?: Node | null;
+  targets?: ServiceTarget[];
+  spread_targets?: boolean;
+  health_path?: string;
+  health_status?: number;
+  health_interval?: number;
   last_deployed_at: string | null;
   deployment_revision: number;
   service_status?: string;
@@ -471,6 +476,22 @@ export interface Service {
   service_status_since?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ServiceTarget {
+  id: number;
+  url: string;
+  node_id: number | null;
+  mac: string;
+  status: string;
+  error?: string;
+  checked_at?: string | null;
+  woken_at?: string | null;
+}
+
+export interface WakeAnswer {
+  mac?: string;
+  same_network: boolean;
 }
 
 export interface AuditLog {

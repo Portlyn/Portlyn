@@ -38,6 +38,7 @@ type agent struct {
 	client      *tunnel.Client
 	forwards    *forwarder
 	ports       *portForwards
+	stopWake    func()
 	startedAt   time.Time
 	connected   bool
 	complained  bool
@@ -172,6 +173,9 @@ func (a *agent) startTunnel(ctx context.Context) {
 	a.client = client
 	a.forwards = newForwarder(client, a.peers)
 	a.ports = newPortForwards(client, a.peers)
+	if a.stopWake, err = serveWake(client, a.peers); err != nil {
+		log.Printf("machines in this network cannot be woken: %v", err)
+	}
 	listener, err := client.ListenTCP(tunnel.ControlPort)
 	if err != nil {
 		log.Printf("changes reach this node only once a minute: %v", err)
@@ -191,8 +195,11 @@ func (a *agent) stopTunnel() {
 	}
 	a.forwards.stop()
 	a.ports.stop()
+	if a.stopWake != nil {
+		a.stopWake()
+	}
 	a.client.Stop()
-	a.client, a.forwards, a.ports = nil, nil, nil
+	a.client, a.forwards, a.ports, a.stopWake = nil, nil, nil, nil
 	a.connected = false
 }
 

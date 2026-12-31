@@ -3,10 +3,12 @@
 import { FieldRow, Segments, Switch, TextField } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import type { Node } from "@/lib/types";
+import { MACField } from "./mac-field";
 import { type TargetParts, targetProblem } from "./service-state";
 
 export interface TargetDraft extends TargetParts {
   nodeID: string | null;
+  mac: string;
   passHost: boolean;
   skipVerify: boolean;
 }
@@ -78,6 +80,7 @@ export function TargetFields({
       {short ? null : (
         <>
           <TextField label="Path on the target" placeholder="/" value={draft.path} onChange={(path) => onChange({ path })} />
+          <MACField value={draft.mac} onChange={(mac) => onChange({ mac })} host={draft.host} nodeID={draft.nodeID} error={checked && problems.mac} />
           <Switch
             label="Pass on the public host name"
             hint="For apps that build links from it or serve several sites"

@@ -192,7 +192,7 @@ type createServiceRequest struct {
 	DomainID           uint                      `json:"domain_id" validate:"required,gt=0"`
 	Subdomain          string                    `json:"subdomain" validate:"omitempty,max=255"`
 	Path               string                    `json:"path" validate:"required,max=255"`
-	TargetURL          string                    `json:"target_url" validate:"required,url"`
+	TargetURL          string                    `json:"target_url" validate:"required_without=Targets,omitempty,url"`
 	TLSMode            string                    `json:"tls_mode" validate:"required,oneof=offload passthrough none"`
 	PassHostHeader     bool                      `json:"pass_host_header"`
 	UpstreamSkipVerify bool                      `json:"upstream_skip_verify"`
@@ -216,6 +216,7 @@ type createServiceRequest struct {
 	NodeID             *uint                     `json:"node_id"`
 	Node               string                    `json:"node" validate:"omitempty,max=255"`
 	ClearNodeID        *bool                     `json:"clear_node_id"`
+	serviceTargetFields
 }
 
 type updateServiceRequest struct {
@@ -248,6 +249,7 @@ type updateServiceRequest struct {
 	NodeID             *uint                      `json:"node_id"`
 	Node               *string                    `json:"node" validate:"omitempty,max=255"`
 	ClearNodeID        *bool                      `json:"clear_node_id"`
+	serviceTargetFields
 }
 
 type createGroupRequest struct {

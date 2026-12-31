@@ -57,6 +57,8 @@ type Manager struct {
 	deniedAudit               *denialThrottle
 	forwarders                *forwarderDetector
 	forwarderHook             func(context.Context, domain.ForwarderReport)
+	targets                   *targetBook
+	wakes                     wakeBook
 }
 
 type RuntimeRoute struct {
@@ -98,6 +100,8 @@ type Route struct {
 	AccessRules           []compiledAccessRule
 	DeploymentRevision    uint64
 	ReverseProxyHandler   http.Handler
+	// Targets replaces the handler for services with several targets.
+	Targets []RouteTarget
 }
 
 type compiledAccessWindow struct {
@@ -161,11 +165,11 @@ func ownAPITransport() *http.Transport {
 func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, authService *auth.Service, auditLogger *audit.Logger, logger *slog.Logger, metrics *observability.Metrics, options ManagerOptions) *Manager {
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
+		DialContext: quickWhenSeveral((&net.Dialer{
 			Timeout:   10 * time.Second,
 			KeepAlive: 30 * time.Second,
 			Control:   makeDialControl(options.BlockPrivateUpstreams),
-		}).DialContext,
+		}).DialContext),
 		MaxIdleConns:          512,
 		MaxIdleConnsPerHost:   128,
 		MaxConnsPerHost:       0,
@@ -186,7 +190,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 	if options.TunnelDialer != nil {
 		dialer := options.TunnelDialer
 		tunnelTransport = &http.Transport{
-			DialContext:           dialer.DialContext,
+			DialContext:           quickWhenSeveral(dialer.DialContext),
 			MaxIdleConns:          128,
 			MaxIdleConnsPerHost:   32,
 			IdleConnTimeout:       90 * time.Second,
@@ -198,6 +202,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 
 	manager := &Manager{
 		forwarders:                newForwarderDetector(),
+		targets:                   newTargetBook(),
 		routes:                    routingStore,
 		services:                  options.ServiceDeploymentStore,
 		cache:                     cache,
@@ -540,15 +545,20 @@ func (m *Manager) Handler() http.Handler {
 		} else {
 			r.Header.Del("X-Portlyn-Client-Cert-SHA256")
 		}
-		if degraded, degradedReason := m.isTargetDegraded(route.TargetURL); degraded {
+		if degraded, degradedReason := m.isTargetDegraded(route.TargetURL); degraded && route.Targets == nil {
 			outcome = "degraded"
 			reason = degradedReason
 			refuse(writer, r, http.StatusServiceUnavailable, "target_degraded", "target temporarily degraded after repeated upstream failures", notAnswering(route))
 			return
 		}
+		sticky := stickyTarget(r, route)
 		m.stripPortlynCredentials(r)
 		if strings.HasPrefix(r.URL.Path, "/") && canonicalPath != r.URL.Path {
 			setCanonicalPath(r.URL, canonicalPath)
+		}
+		if route.Targets != nil {
+			outcome, reason = m.serveTargets(writer, r, &route, sticky, !preflight)
+			return
 		}
 		route.ReverseProxyHandler.ServeHTTP(writer, r)
 	})

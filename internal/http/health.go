@@ -77,6 +77,9 @@ type HTTPHealthTarget struct {
 	Name string
 	URL  string
 	Host string
+	// Path and Status are only set for services with a check of their own.
+	Path   string
+	Status int
 }
 
 type httpTargetsHealthCheck struct {
@@ -141,6 +144,9 @@ func probeHTTPHealthTarget(ctx context.Context, client *http.Client, target HTTP
 	}
 	if err := validateServiceTargetURL(target.URL); err != nil {
 		return err
+	}
+	if target.hasOwnCheck() {
+		return probeOwnCheck(ctx, client, target)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, target.URL, nil)
 	if err != nil {

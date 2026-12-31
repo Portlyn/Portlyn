@@ -1,15 +1,27 @@
 import type { Tone } from "@/components/ui/status";
-import type { Service } from "@/lib/types";
+import type { Service, ServiceTarget } from "@/lib/types";
 
 /** Nodes ask for new targets once a minute. */
 const NODE_DELAY_MS = 90_000;
+/** As long as the hub keeps visitors waiting. */
+const WAKE_MS = 5 * 60_000;
+
+export function waitsForNode(service: Service, now: number) {
+  const changed = service.last_deployed_at ? new Date(service.last_deployed_at).getTime() : 0;
+  return now - changed < NODE_DELAY_MS;
+}
+
+export function isWaking(target: Pick<ServiceTarget, "status" | "woken_at">, now = Date.now()) {
+  return target.status !== "healthy" && !!target.woken_at && now - new Date(target.woken_at).getTime() < WAKE_MS;
+}
 
 export function serviceState(service: Service, now = Date.now()): { tone: Tone; label: string } {
   if (!service.enabled) return { tone: "off", label: "Paused" };
   if (service.service_status === "healthy") return { tone: "ok", label: "Online" };
+  if (service.targets?.some((target) => isWaking(target, now))) return { tone: "wait", label: "Waking up" };
+  if (service.service_status === "asleep") return { tone: "off", label: "Asleep" };
   if (service.service_status !== "unhealthy") return { tone: "wait", label: "Not checked yet" };
-  const changed = service.last_deployed_at ? new Date(service.last_deployed_at).getTime() : 0;
-  if (service.node_id && now - changed < NODE_DELAY_MS) return { tone: "wait", label: "Waiting for node" };
+  if (service.node_id && waitsForNode(service, now)) return { tone: "wait", label: "Waiting for node" };
   return { tone: "bad", label: "No answer" };
 }
 
@@ -53,8 +65,9 @@ export function joinTarget({ scheme, host, port, path }: TargetParts) {
   return `${scheme}://${bracketed}${port.trim() ? `:${port.trim()}` : ""}${suffix}`;
 }
 
-export function targetProblem({ host, port }: TargetParts): Partial<Record<"host" | "port", string>> {
-  const problems: Partial<Record<"host" | "port", string>> = {};
+export function targetProblem({ host, port, mac }: TargetParts & { mac?: string }): Partial<Record<"host" | "port" | "mac", string>> {
+  const problems: Partial<Record<"host" | "port" | "mac", string>> = {};
+  if (mac?.trim() && !/^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i.test(mac.trim())) problems.mac = "Like 00:11:32:aa:bb:cc";
   if (!/^[^\s/@?#]+$/.test(host.trim())) problems.host = "Host name or IP address";
   const number = Number(port);
   if (port.trim() && !(Number.isInteger(number) && number >= 1 && number <= 65535)) problems.port = "1 to 65535";

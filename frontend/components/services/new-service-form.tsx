@@ -35,7 +35,7 @@ export function NewServiceForm({
     path: "/",
     loginHosts: []
   });
-  const [target, setTarget] = useState<TargetDraft>({ scheme: "http", host: "", port: "", path: "", nodeID: null, passHost: false, skipVerify: false });
+  const [target, setTarget] = useState<TargetDraft>({ scheme: "http", host: "", port: "", path: "", nodeID: null, mac: "", passHost: false, skipVerify: false });
   const [access, setAccess] = useState<AccessDraft>({ who: "account", sso: false, members: [], pin: "", hint: "", emails: [] });
   const [checked, setChecked] = useState(false);
 
