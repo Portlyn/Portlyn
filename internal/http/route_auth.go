@@ -299,17 +299,20 @@ func (s *Server) buildRouteAccessBridgeURL(r *stdhttp.Request, service *domain.S
 	if err != nil {
 		return "", err
 	}
-	// Only a hub that is used without HTTPS altogether hands over without it.
-	scheme := "https"
-	if s.cfg.AllowInsecureDevMode || (!s.requestSecure(r) && strings.HasPrefix(s.cfg.FrontendBaseURL, "http://")) {
-		scheme = "http"
-	}
 	values := url.Values{}
 	values.Set("token", token)
 	if returnTo != "" {
 		values.Set("returnTo", returnTo)
 	}
-	return scheme + "://" + host + s.sharedPort(returnTo) + "/_portlyn/route-access?" + values.Encode(), nil
+	return s.serviceScheme(r) + "://" + host + s.sharedPort(returnTo) + "/_portlyn/route-access?" + values.Encode(), nil
+}
+
+// serviceScheme is https unless the hub is used without HTTPS altogether.
+func (s *Server) serviceScheme(r *stdhttp.Request) string {
+	if s.cfg.AllowInsecureDevMode || (!s.requestSecure(r) && strings.HasPrefix(s.dashboardURL(), "http://")) {
+		return "http"
+	}
+	return "https"
 }
 
 // sharedPort keeps the port of the address when the dashboard is on it as well.

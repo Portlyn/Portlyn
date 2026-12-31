@@ -79,7 +79,7 @@ func (s *Server) handleCreateSharedLink(w stdhttp.ResponseWriter, r *stdhttp.Req
 		"expires_at": link.ExpiresAt,
 		"max_uses":   link.MaxUses,
 	})
-	writeJSON(w, stdhttp.StatusCreated, sharedLinkResponse{SharedLink: *link, URL: s.sharedLinkURL(service, token)})
+	writeJSON(w, stdhttp.StatusCreated, sharedLinkResponse{SharedLink: *link, URL: s.sharedLinkURL(r, service, token)})
 }
 
 func (s *Server) handleEndSharedLink(w stdhttp.ResponseWriter, r *stdhttp.Request) {

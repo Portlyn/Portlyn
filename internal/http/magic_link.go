@@ -57,7 +57,7 @@ func (s *Server) handleIssueMagicLink(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		"label":      label,
 	})
 	writeJSON(w, stdhttp.StatusCreated, issueMagicLinkResponse{
-		URL:       s.sharedLinkURL(service, result.Token),
+		URL:       s.sharedLinkURL(r, service, result.Token),
 		Token:     result.Token,
 		ExpiresAt: result.ExpiresAt,
 	})
@@ -83,11 +83,7 @@ func (s *Server) loadSharedService(w stdhttp.ResponseWriter, r *stdhttp.Request)
 	return service, true
 }
 
-func (s *Server) sharedLinkURL(service *domain.Service, token string) string {
-	scheme := "https"
-	if s.cfg.AllowInsecureDevMode {
-		scheme = "http"
-	}
-	return scheme + "://" + strings.ToLower(domain.ServiceHost(*service)) + s.sharedPort(s.cfg.FrontendBaseURL) +
+func (s *Server) sharedLinkURL(r *stdhttp.Request, service *domain.Service, token string) string {
+	return s.serviceScheme(r) + "://" + strings.ToLower(domain.ServiceHost(*service)) + s.sharedPort(s.dashboardURL()) +
 		"/_portlyn/magic/" + token + "?service=" + strconv.FormatUint(uint64(service.ID), 10)
 }
