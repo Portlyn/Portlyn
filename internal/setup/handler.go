@@ -71,13 +71,7 @@ func (w noReferrer) Write(content []byte) (int, error) {
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	fixed := ""
-	if !s.cfg.FrontendBaseURLDefault {
-		fixed = s.cfg.FrontendBaseURL
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"fixed_address": fixed})
+	writeJSON(w, http.StatusOK, map[string]string{"fixed_address": s.fixedAddress})
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

@@ -358,6 +358,49 @@ func TestRestoreRefusesWhatCannotWork(t *testing.T) {
 	})
 }
 
+func TestAnotherHubWasFaster(t *testing.T) {
+	file, _ := oldHub(t, true)
+	cfg, db := emptyHub(t)
+	server, code := newSetup(t, cfg, db)
+	if err := store.NewUserStore(db).Create(t.Context(), &domain.User{Email: "first@example.com", Role: domain.RoleAdmin, Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"address":"203.0.113.9","email":"second@example.com","password":"StrongPass123!"}`
+	for name, answer := range map[string]*httptest.ResponseRecorder{
+		"start":   start(server, "http://203.0.113.9/api/v1/setup", code, body),
+		"restore": restore(t, server, code, passphrase, file),
+	} {
+		if answer.Code != http.StatusConflict {
+			t.Errorf("%s: %d %s", name, answer.Code, answer.Body)
+		}
+	}
+	if users := accounts(t, db); len(users) != 1 || users[0].Email != "first@example.com" {
+		t.Fatalf("%+v", users)
+	}
+	select {
+	case <-server.done:
+	default:
+		t.Fatal("the hub does not go on")
+	}
+}
+
+func TestStatusAnswersDuringARestore(t *testing.T) {
+	cfg, db := emptyHub(t)
+	server, code := newSetup(t, cfg, db)
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	answered := make(chan int, 1)
+	go func() { answered <- send(server, http.MethodGet, "/api/v1/setup", code, "", nil).Code }()
+	select {
+	case status := <-answered:
+		if status != http.StatusOK {
+			t.Fatalf("got %d", status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the page hangs until the restore ends")
+	}
+}
+
 func TestRunEndsWithTheSetup(t *testing.T) {
 	cfg, db := emptyHub(t)
 	cfg.HTTPAddr, cfg.ProxyHTTPAddr = "127.0.0.1:0", "127.0.0.1:0"

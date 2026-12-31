@@ -39,7 +39,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.begin(w) {
+	if !s.begin(w, r) {
 		return
 	}
 	defer s.mu.Unlock()
@@ -72,10 +72,22 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 }
 
 // begin holds the lock when it returns true.
-func (s *Server) begin(w http.ResponseWriter) bool {
+func (s *Server) begin(w http.ResponseWriter, r *http.Request) bool {
 	if !s.mu.TryLock() {
 		writeError(w, http.StatusConflict, "setup_running", "the setup is already running")
 		return false
+	}
+	if !s.finished {
+		// Another hub on the same database may have been faster.
+		empty, err := withoutAccount(r.Context(), s.db)
+		if err != nil {
+			s.mu.Unlock()
+			s.internalError(w, err)
+			return false
+		}
+		if !empty {
+			s.finish()
+		}
 	}
 	if s.finished {
 		s.mu.Unlock()

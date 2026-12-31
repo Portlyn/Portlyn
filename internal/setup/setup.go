@@ -33,6 +33,8 @@ type Server struct {
 	code     codeHash
 	attempts *rate.LocalLimiter
 	done     chan struct{}
+	// fixedAddress is set by FRONTEND_BASE_URL.
+	fixedAddress string
 
 	// mu makes sure that only one setup runs at a time.
 	mu       sync.Mutex
@@ -57,14 +59,19 @@ func withoutAccount(ctx context.Context, db *gorm.DB) (bool, error) {
 // New returns the server and the code that it asks for.
 func New(options Options) (*Server, string) {
 	code, hash := newCode()
+	fixed := ""
+	if !options.Config.FrontendBaseURLDefault {
+		fixed = options.Config.FrontendBaseURL
+	}
 	return &Server{
-		db:       options.DB,
-		cfg:      options.Config,
-		pages:    options.Pages,
-		logger:   options.Logger,
-		code:     hash,
-		attempts: rate.NewLocalLimiter(),
-		done:     make(chan struct{}),
+		fixedAddress: fixed,
+		db:           options.DB,
+		cfg:          options.Config,
+		pages:        options.Pages,
+		logger:       options.Logger,
+		code:         hash,
+		attempts:     rate.NewLocalLimiter(),
+		done:         make(chan struct{}),
 	}, code
 }
 

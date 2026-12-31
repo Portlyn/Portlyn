@@ -16,7 +16,7 @@ var errForm = errors.New("the request needs a passphrase and then a file")
 
 // handleRestore reads the form as a stream, a backup can be large.
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
-	if !s.begin(w) {
+	if !s.begin(w, r) {
 		return
 	}
 	defer s.mu.Unlock()
