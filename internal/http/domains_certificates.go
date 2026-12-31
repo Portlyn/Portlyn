@@ -31,14 +31,25 @@ func (s *Server) handleCreateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		Notes:       req.Notes,
 		IPAllowlist: normalizeStringList(req.IPAllowlist),
 		IPBlocklist: normalizeStringList(req.IPBlocklist),
+		WWWRedirect: derefString(req.WWWRedirect),
 	}
 	if err := proxy.ValidateService(domain.Service{IPAllowlist: item.IPAllowlist, IPBlocklist: item.IPBlocklist}); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+	if err := s.checkWWWRedirect(r.Context(), item); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
 	if err := s.domains.Create(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return
+	}
+	if item.WWWRedirect != "" {
+		if err := s.useWWWRedirect(r.Context(), item); err != nil {
+			s.internalError(w, err)
+			return
+		}
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "domain", &item.ID, item)
 
@@ -96,6 +107,13 @@ func (s *Server) handleUpdateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 	if req.IPBlocklist != nil {
 		item.IPBlocklist = normalizeStringList(*req.IPBlocklist)
 	}
+	if req.WWWRedirect != nil && *req.WWWRedirect != item.WWWRedirect {
+		item.WWWRedirect = *req.WWWRedirect
+		if err := s.checkWWWRedirect(r.Context(), item); err != nil {
+			writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+			return
+		}
+	}
 
 	if err := proxy.ValidateService(domain.Service{IPAllowlist: item.IPAllowlist, IPBlocklist: item.IPBlocklist}); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
@@ -108,6 +126,12 @@ func (s *Server) handleUpdateDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 	if err := s.invalidateServiceHostsForDomain(r.Context(), previousHost, item.Name, affectedServices); err != nil {
 		s.internalError(w, err)
 		return
+	}
+	if req.WWWRedirect != nil {
+		if err := s.useWWWRedirect(r.Context(), item); err != nil {
+			s.internalError(w, err)
+			return
+		}
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "domain", &item.ID, item)
 	writeJSON(w, stdhttp.StatusOK, item)

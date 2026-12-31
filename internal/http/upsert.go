@@ -56,6 +56,13 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		existing.Notes = req.Notes
 		existing.IPAllowlist = normalizeStringList(req.IPAllowlist)
 		existing.IPBlocklist = normalizeStringList(req.IPBlocklist)
+		if req.WWWRedirect != nil {
+			existing.WWWRedirect = *req.WWWRedirect
+			if err := s.checkWWWRedirect(r.Context(), existing); err != nil {
+				writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+				return
+			}
+		}
 		if err := s.domains.Update(r.Context(), existing); err != nil {
 			s.internalError(w, err)
 			return
@@ -63,6 +70,12 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		if err := s.invalidateServiceHostsForDomain(r.Context(), name, name, affectedServices); err != nil {
 			s.internalError(w, err)
 			return
+		}
+		if req.WWWRedirect != nil {
+			if err := s.useWWWRedirect(r.Context(), existing); err != nil {
+				s.internalError(w, err)
+				return
+			}
 		}
 		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "domain", &existing.ID, existing)
 		writeJSON(w, stdhttp.StatusOK, existing)
@@ -76,10 +89,21 @@ func (s *Server) handleUpsertDomain(w stdhttp.ResponseWriter, r *stdhttp.Request
 		Notes:       req.Notes,
 		IPAllowlist: normalizeStringList(req.IPAllowlist),
 		IPBlocklist: normalizeStringList(req.IPBlocklist),
+		WWWRedirect: derefString(req.WWWRedirect),
+	}
+	if err := s.checkWWWRedirect(r.Context(), item); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
 	}
 	if err := s.domains.Create(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return
+	}
+	if item.WWWRedirect != "" {
+		if err := s.useWWWRedirect(r.Context(), item); err != nil {
+			s.internalError(w, err)
+			return
+		}
 	}
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "upsert", "domain", &item.ID, item)
 	autoCert := req.AutoCertificate == nil || *req.AutoCertificate
@@ -127,7 +151,10 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 		item.NodeID = nodeID
 	}
-	if err := validateServiceTargetURL(item.TargetURL); err != nil {
+	if existing != nil {
+		item.Delivery = existing.Delivery
+	}
+	if err := applyTarget(item, nil, req.Delivery); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}

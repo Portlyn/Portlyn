@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"time"
 )
 
@@ -76,6 +77,7 @@ type createDomainRequest struct {
 	IPBlocklist     []string `json:"ip_blocklist"`
 	AutoCertificate *bool    `json:"auto_certificate"`
 	DNSProviderID   *uint    `json:"dns_provider_id" validate:"omitempty,gt=0"`
+	WWWRedirect     *string  `json:"www_redirect" validate:"omitempty,oneof='' to_bare to_www"`
 }
 
 type updateDomainRequest struct {
@@ -85,6 +87,7 @@ type updateDomainRequest struct {
 	Notes       *string   `json:"notes"`
 	IPAllowlist *[]string `json:"ip_allowlist"`
 	IPBlocklist *[]string `json:"ip_blocklist"`
+	WWWRedirect *string   `json:"www_redirect" validate:"omitempty,oneof='' to_bare to_www"`
 }
 
 type createCertificateRequest struct {
@@ -193,6 +196,7 @@ type createServiceRequest struct {
 	NodeID             *uint                     `json:"node_id"`
 	Node               string                    `json:"node" validate:"omitempty,max=255"`
 	ClearNodeID        *bool                     `json:"clear_node_id"`
+	Delivery           json.RawMessage           `json:"delivery"`
 }
 
 type updateServiceRequest struct {
@@ -206,7 +210,7 @@ type updateServiceRequest struct {
 	PassHostHeader     *bool                      `json:"pass_host_header"`
 	UpstreamSkipVerify *bool                      `json:"upstream_skip_verify"`
 	UpstreamCAPEM      *string                    `json:"upstream_ca_pem" validate:"omitempty,max=32768"`
-	UpstreamServerName *string                    `json:"upstream_server_name" validate:"omitempty,hostname_rfc1123"`
+	UpstreamServerName *string                    `json:"upstream_server_name" validate:"omitempty,len=0|hostname_rfc1123"`
 	AuthPolicy         *string                    `json:"auth_policy" validate:"omitempty,oneof=public authenticated admin_only"`
 	AccessPolicy       *accessPolicyRequest       `json:"access_policy"`
 	UseGroupPolicy     *bool                      `json:"use_group_policy"`
@@ -225,6 +229,7 @@ type updateServiceRequest struct {
 	NodeID             *uint                      `json:"node_id"`
 	Node               *string                    `json:"node" validate:"omitempty,max=255"`
 	ClearNodeID        *bool                      `json:"clear_node_id"`
+	Delivery           json.RawMessage            `json:"delivery"`
 }
 
 type createGroupRequest struct {

@@ -100,8 +100,8 @@ func (s *Server) certInfoForService(ctx context.Context, item domain.Service) ac
 
 func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service) serviceHealthInfo {
 	checkedAt := time.Now().UTC()
-	if !item.Enabled {
-		return serviceHealthInfo{Status: "paused", Reason: "paused", CheckedAt: checkedAt}
+	if status := restingStatus(item); status != "" {
+		return serviceHealthInfo{Status: status, Reason: status, CheckedAt: checkedAt}
 	}
 	if item.LastDeployedAt == nil {
 		return serviceHealthInfo{Status: "pending", Reason: "not_deployed", CheckedAt: checkedAt}
@@ -122,7 +122,7 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	if tlsConfig := upstreamTLSClientConfig(item); tlsConfig != nil {
 		transport.TLSClientConfig = tlsConfig
 	}
-	client := &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: transport}
+	client := &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: probeTransport(transport, item)}
 	if item.NodeID != nil && item.Node != nil && s.tunnel != nil {
 		nodeTarget, viaNode := domain.ResolveNodeTarget(item, item.TargetURL)
 		if srv := s.tunnel.Server(); viaNode && srv != nil && srv.Started() {
@@ -132,7 +132,7 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 			if tlsConfig := upstreamTLSClientConfig(item); tlsConfig != nil {
 				tunnelTransport.TLSClientConfig = tlsConfig
 			}
-			client = &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: tunnelTransport}
+			client = &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: probeTransport(tunnelTransport, item)}
 		}
 	}
 
@@ -269,7 +269,7 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 		item.NodeID = nodeID
 	}
-	if err := validateServiceTargetURL(item.TargetURL); err != nil {
+	if err := applyTarget(item, nil, req.Delivery); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
@@ -384,12 +384,9 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if req.Path != nil {
 		item.Path = *req.Path
 	}
-	if req.TargetURL != nil {
-		item.TargetURL = *req.TargetURL
-		if err := validateServiceTargetURL(item.TargetURL); err != nil {
-			writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
-			return
-		}
+	if err := applyTarget(item, req.TargetURL, req.Delivery); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
 	}
 	if req.TLSMode != nil {
 		item.TLSMode = *req.TLSMode
@@ -548,6 +545,8 @@ func (s *Server) invalidateServiceHostsForDomain(ctx context.Context, previousDo
 	}
 	addHost(previousDomainName)
 	addHost(currentDomainName)
+	addHost(wwwName(previousDomainName))
+	addHost(wwwName(currentDomainName))
 	for _, service := range services {
 		addHost(domain.ServiceHostname(previousDomainName, service.Subdomain))
 		addHost(domain.ServiceHostname(currentDomainName, service.Subdomain))

@@ -83,6 +83,10 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 	e.check("service_deployed", "deny_not_deployed", item.LastDeployedAt != nil, deployed, deployed)
 
 	s.explainNetwork(e, item, client)
+	if maintenance := item.Delivery.Maintenance; maintenance.On {
+		e.check("maintenance", "deny_maintenance", limits.Contains(limits.ParsePrefixes(maintenance.Networks), client),
+			"Service is under maintenance, this network can still get in.", "Service is under maintenance.")
+	}
 	rule := explainRules(e, item, client, req.Path)
 	if rule != domain.AccessRuleAllow && rule != domain.AccessRuleDeny {
 		s.explainLogin(r.Context(), e, item, rule, strings.TrimSpace(req.UserEmail))

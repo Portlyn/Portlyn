@@ -140,6 +140,8 @@ func serviceResponse(item domain.Service, health serviceHealthInfo, cert acme.Ce
 		"pass_host_header":               item.PassHostHeader,
 		"upstream_skip_verify":           item.UpstreamSkipVerify,
 		"upstream_ca_configured":         strings.TrimSpace(item.UpstreamCAPEM) != "",
+		"upstream_server_name":           item.UpstreamServerName,
+		"delivery":                       item.Delivery,
 		"auth_policy":                    item.AuthPolicy,
 		"access_mode":                    item.AccessMode,
 		"allowed_roles":                  item.AllowedRoles,
