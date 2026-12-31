@@ -1237,7 +1237,7 @@ paths:
         - { in: query, name: service_id, schema: { type: integer } }
         - { in: query, name: status, schema: { type: string }, description: "Exact code or a class like 4xx" }
         - { in: query, name: ip, schema: { type: string }, description: Client IP prefix }
-        - { in: query, name: q, schema: { type: string }, description: Matches path, user agent or user email }
+        - { in: query, name: q, schema: { type: string }, description: Matches path, user agent, user email or key name }
         - { in: query, name: outcome, schema: { type: string } }
         - { in: query, name: country, schema: { type: string }, description: "Country codes, separated by commas" }
         - { in: query, name: asn, schema: { type: string }, description: "Network operators, like 3320 or AS3320, separated by commas" }

@@ -176,10 +176,12 @@
   },
   "Nextcloud": {
     "admin": [
+      "/ocs/*/apps/app_api",
       "/ocs/*/apps/provisioning_api",
       "/ocs/*/apps/serverinfo",
       "/ocs/*/apps/updatenotification",
       "/ocs/*/apps/user_ldap",
+      "/ocs/*/apps/webhook_listeners",
       "/ocs/*/cloud/apps",
       "/ocs/*/cloud/groups",
       "/ocs/*/cloud/users/$",
@@ -187,7 +189,12 @@
       "/ocs/*/cloud/users/*/enable",
       "/ocs/*/cloud/users/*/groups",
       "/ocs/*/cloud/users/*/subadmins",
-      "/ocs/*/cloud/users/*/welcome"
+      "/ocs/*/cloud/users/*/welcome",
+      "/ocs/*/cloud/users/*/wipe",
+      "/ocs/*/cloud/users/details",
+      "/ocs/*/cloud/users/disabled",
+      "/ocs/*/cloud/users/recent",
+      "/ocs/*/twofactor"
     ],
     "open": [
       "/.well-known/caldav",
@@ -209,22 +216,30 @@
     ]
   },
   "Paperless": {
-    "admin": [
-      "/api/config",
-      "/api/groups/*",
-      "/api/logs",
-      "/api/mail_accounts",
-      "/api/mail_rules",
-      "/api/oauth",
-      "/api/processed_mail",
-      "/api/schema",
-      "/api/status",
-      "/api/users/*",
-      "/api/workflow_actions",
-      "/api/workflow_triggers",
-      "/api/workflows"
-    ],
-    "open": ["/api"]
+    "admin": ["/api/groups/*", "/api/users/*"],
+    "open": [
+      "/api/$",
+      "/api/auth/headless",
+      "/api/correspondents",
+      "/api/custom_fields",
+      "/api/document_types",
+      "/api/documents",
+      "/api/groups",
+      "/api/profile",
+      "/api/remote_version",
+      "/api/saved_views",
+      "/api/search",
+      "/api/share_link_bundles",
+      "/api/share_links",
+      "/api/statistics",
+      "/api/storage_paths",
+      "/api/tags",
+      "/api/tasks",
+      "/api/token",
+      "/api/trash",
+      "/api/ui_settings",
+      "/api/users"
+    ]
   },
   "Plex": {
     "admin": [
