@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -94,9 +95,9 @@ func TestAChangedTargetGetsANewChance(t *testing.T) {
 
 func TestAPostIsNotSentTwice(t *testing.T) {
 	node := uint(7)
-	received := 0
+	var received atomic.Int32
 	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		received++
+		received.Add(1)
 		_, _ = io.ReadAll(r.Body)
 		conn, _, _ := w.(http.Hijacker).Hijack()
 		_ = conn.Close()
@@ -109,8 +110,8 @@ func TestAPostIsNotSentTwice(t *testing.T) {
 		tunnel := fakeNodeTunnel{"10.42.0.3:20001": broken.Listener.Addr().String()}
 		return NewManager(newFakeRoutingStore(route), NewInMemoryConfigCache(), NewInMemoryConfigBus(), nil, nil, nil, nil, ManagerOptions{TunnelDialer: tunnel})
 	}
-	if rec := askWith(manager(), http.MethodPost, "pay", nil); rec.Code != http.StatusBadGateway || received != 1 {
-		t.Fatalf("got %d after %d deliveries", rec.Code, received)
+	if rec := askWith(manager(), http.MethodPost, "pay", nil); rec.Code != http.StatusBadGateway || received.Load() != 1 {
+		t.Fatalf("got %d after %d deliveries", rec.Code, received.Load())
 	}
 	if rec := askWith(manager(), http.MethodGet, "", nil); rec.Body.String() != "other " {
 		t.Fatalf("a safe request must move on: %d %q", rec.Code, rec.Body.String())
