@@ -16,8 +16,8 @@ import styles from "./services.module.css";
 async function downloadService(id: number) {
   try {
     await apiDownload(`/api/v1/setup/export?service_id=${id}`, {}, "service.yaml");
-  } catch {
-    toast.error("The service could not be downloaded.");
+  } catch (error) {
+    toast.error(error, "The service could not be downloaded.");
   }
 }
 

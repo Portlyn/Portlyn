@@ -89,6 +89,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 - Hash chained audit log with previous hash verification and optional retention (`AUDIT_RETENTION_DAYS`)
 - Webhook fan out to Slack, Discord, ntfy, and generic JSON, signed with HMAC-SHA256
 - Per service exposure scanner with DNS, TLS, header, redirect, and auth posture checks
+- The whole setup as a YAML file: export, dry run, apply, follow a file from Git, import from Pangolin and Nginx Proxy Manager
 - Access tester and per request decision trace for troubleshooting policy denials
 
 ### Supply chain
