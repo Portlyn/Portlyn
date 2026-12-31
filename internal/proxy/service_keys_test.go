@@ -322,7 +322,9 @@ func TestOnlyProgramsAreAskedForAPassword(t *testing.T) {
 	if got := gate.serve(http.MethodGet, wiki+"/", nil).Header().Get("WWW-Authenticate"); got == "" {
 		t.Error("a program does not learn that it can send a password")
 	}
-	if got := gate.serve(http.MethodGet, wiki+"/", http.Header{"Sec-Fetch-Mode": {"cors"}}).Header().Get("WWW-Authenticate"); got != "" {
-		t.Error("the browser asks for a password in the middle of a page")
+	for name, value := range map[string]string{"Sec-Fetch-Mode": "cors", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"} {
+		if got := gate.serve(http.MethodGet, wiki+"/", http.Header{name: {value}}).Header().Get("WWW-Authenticate"); got != "" {
+			t.Errorf("a browser known by %s asks for a password in the middle of a page", name)
+		}
 	}
 }
