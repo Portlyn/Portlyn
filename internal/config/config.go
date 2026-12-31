@@ -100,7 +100,6 @@ type Config struct {
 	AuditDropPolicy                 string
 	AuditRetentionDays              int
 	AuditWebhookAllowPrivateTargets bool
-	RouteCacheTTL                   time.Duration
 	RouteLocalCacheTTL              time.Duration
 	RouteLocalCacheSize             int
 	AllowInsecureDevMode            bool
@@ -275,7 +274,6 @@ func load(createKeys bool) (Config, error) {
 		AuditDropPolicy:                 strings.ToLower(getEnv("AUDIT_DROP_POLICY", "sync_fallback")),
 		AuditRetentionDays:              getEnvInt("AUDIT_RETENTION_DAYS", 0),
 		AuditWebhookAllowPrivateTargets: getEnvBool("AUDIT_WEBHOOK_ALLOW_PRIVATE_TARGETS", false),
-		RouteCacheTTL:                   getEnvDuration("ROUTE_CACHE_TTL", 30*time.Second),
 		RouteLocalCacheTTL:              getEnvDuration("ROUTE_LOCAL_CACHE_TTL", 5*time.Second),
 		RouteLocalCacheSize:             getEnvInt("ROUTE_LOCAL_CACHE_SIZE", 2048),
 		AllowInsecureDevMode:            allowInsecureDevMode,
