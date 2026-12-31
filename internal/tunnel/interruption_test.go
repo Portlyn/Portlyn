@@ -38,7 +38,7 @@ func waitForHandshake(t testing.TB, hub *Server, publicKey string) time.Time {
 
 func freeUDPPort(t testing.TB) int {
 	t.Helper()
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	conn, err := net.ListenPacket("udp", ":0")
 	if err != nil {
 		t.Fatal(err)
 	}
