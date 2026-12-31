@@ -52,6 +52,9 @@ const labels: Record<string, string> = {
   country: "Country",
   operator: "Network operator",
   access_rules: "Access rules",
+  access_rules_lockdown: "Access rules",
+  named_network: "Network",
+  lockdown: "Lockdown",
   access_window: "Access hours",
   access_mode: "Login",
   user_resolved: "User",
@@ -91,6 +94,12 @@ function stepText({ name, status, message }: ExplainStep, asked: Asked) {
     case "access_rules":
       if (message.startsWith("Enter ")) return "Needs an address";
       return message.startsWith("No access rule") ? "No rule matches" : plain(message).replace(/\.$/, "");
+    case "lockdown":
+      return "On, only people with an account get in";
+    case "named_network":
+      return message.replace(/^Client IP belongs to (.+)\.$/, "$1");
+    case "access_rules_lockdown":
+      return "Letting in without signing in does not count during a lockdown";
     case "access_window":
       return passed ? "Open at this time" : "Closed at this time";
     case "access_mode":

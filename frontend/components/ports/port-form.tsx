@@ -122,6 +122,7 @@ export function PortForm({
             onChange={(proxyProtocol) => update({ proxyProtocol })}
           />
         )}
+        <Switch label="Stays open during a lockdown" checked={draft.staysOpen} onChange={(staysOpen) => update({ staysOpen })} />
       </Form>
       <ConfirmDialog
         open={warning !== null}

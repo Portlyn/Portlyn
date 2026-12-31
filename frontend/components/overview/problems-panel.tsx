@@ -1,6 +1,7 @@
 import { IconAlertTriangle, IconCertificate, IconServer2, IconSettings, IconSitemap } from "@tabler/icons-react";
 import type { ReactElement } from "react";
 
+import { LockdownButton } from "@/components/lockdown/lockdown-button";
 import type { Problem } from "@/components/system/problems";
 import { AppIcon, IconTile } from "@/components/ui/app-icon";
 import { LinkButton } from "@/components/ui/button";
@@ -19,7 +20,9 @@ const icons: Record<string, ReactElement> = {
 export function ProblemsPanel({ problems, services }: { problems: Problem[]; services: Service[] }) {
   return (
     <Panel>
-      <PanelHead title="Needs attention" />
+      <PanelHead title="Needs attention">
+        <LockdownButton />
+      </PanelHead>
       {problems.length === 0 ? <EmptyRow>Nothing right now.</EmptyRow> : null}
       {problems.map((problem) => {
         const service = services.find((item) => item.id === problem.service || item.name === problem.service);

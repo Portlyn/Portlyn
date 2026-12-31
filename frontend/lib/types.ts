@@ -79,6 +79,30 @@ export interface AccessRule {
   action: AccessRuleAction;
   sources: string[];
   paths: string[];
+  methods?: string[];
+}
+
+export interface NamedNetwork {
+  id: number;
+  name: string;
+  kind: "addresses" | "node" | "devices";
+  addresses: string[];
+  node_id: number | null;
+  node_name?: string;
+  /** What the network contains right now. */
+  current: string[];
+  /** Strangers may have the same address as the node. */
+  shared_address: boolean;
+  used_by: string[];
+}
+
+export interface Lockdown {
+  active: boolean;
+  changed_by: string;
+  changed_at: string;
+  services: string[];
+  ports: string[];
+  stays_open: string[];
 }
 
 export interface AccessLogEntry {
@@ -212,7 +236,7 @@ export interface Node {
 export type PortProtocol = "tcp" | "udp" | "tcp+udp";
 
 export interface PortForwardStatus {
-  state: "listening" | "pending" | "error" | "disabled";
+  state: "listening" | "pending" | "error" | "disabled" | "lockdown";
   error?: string;
   active: number;
   total: number;
@@ -238,6 +262,7 @@ export interface PortForward {
   allowed_countries: string[];
   blocked_countries: string[];
   blocked_asns: number[];
+  stays_open?: boolean;
   enabled: boolean;
   status: PortForwardStatus;
   created_at: string;
@@ -259,6 +284,7 @@ export interface PortForwardPayload {
   allowed_countries: string[];
   blocked_countries: string[];
   blocked_asns: number[];
+  stays_open: boolean;
 }
 
 export interface MeshClient {
@@ -350,6 +376,7 @@ export interface ServiceGroup {
   default_access_policy: AccessPolicy;
   access_method: AccessMethod;
   access_method_config: AccessMethodConfig;
+  access_rules?: AccessRule[];
   services?: Service[];
   service_count?: number;
   created_at: string;
@@ -391,6 +418,7 @@ export interface Service {
   access_windows: AccessWindow[];
   access_rules?: AccessRule[];
   login_hosts?: string[];
+  stays_open?: boolean;
   service_groups?: ServiceGroup[];
   inherited_from_group?: { id: number; name: string } | null;
   service_overrides_group?: boolean;

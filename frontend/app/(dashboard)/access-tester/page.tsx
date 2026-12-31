@@ -8,7 +8,7 @@ import { type Outcome, Result } from "@/components/access-tester/result";
 import styles from "@/components/access-tester/tester.module.css";
 import { Button } from "@/components/ui/button";
 import { LoadingRows } from "@/components/ui/empty";
-import { Form, TextField } from "@/components/ui/field";
+import { FieldRow, Form, TextField } from "@/components/ui/field";
 import { LoadError } from "@/components/ui/notice";
 import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
@@ -19,7 +19,9 @@ import type { Service, User } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useResource } from "@/lib/use-resource";
 
-const empty = { email: "", address: "", path: "", time: "" };
+const empty = { email: "", address: "", path: "", method: "GET", time: "" };
+
+const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"].map((value) => ({ value, label: value }));
 
 function isAddress(value: string) {
   const result = parseSource(value);
@@ -65,6 +67,7 @@ function AccessTester() {
           user_email: email || undefined,
           client_ip: address || undefined,
           path: draft.path.trim() || undefined,
+          method: draft.method,
           time: draft.time ? new Date(draft.time).toISOString() : undefined
         })
       });
@@ -116,7 +119,10 @@ function AccessTester() {
                   onChange={(value) => update({ address: value })}
                   error={checked && addressError}
                 />
-                <TextField label="Path" placeholder="/" value={draft.path} onChange={(path) => update({ path })} />
+                <FieldRow>
+                  <TextField label="Path" placeholder="/" value={draft.path} onChange={(path) => update({ path })} />
+                  <Select label="Method" value={draft.method} options={methods} onChange={(method) => update({ method: method ?? "GET" })} />
+                </FieldRow>
                 <TextField
                   label="Time"
                   hint={draft.time ? undefined : "Now, if left empty"}

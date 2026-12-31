@@ -3,6 +3,7 @@
 import { IconFolders, IconPencil, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 
+import { plural } from "@/components/domains/plural";
 import { GroupForm, type GroupPayload } from "@/components/services/group-form";
 import { IconTile } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
@@ -106,7 +107,13 @@ export default function ServiceGroupsPage() {
         );
       }
     },
-    { key: "access", label: "Access", width: "minmax(0, 1fr)", render: (group) => whoText(sourceOfGroup(group), groupNames) }
+    { key: "access", label: "Access", width: "minmax(0, 1fr)", render: (group) => (
+        <>
+          {whoText(sourceOfGroup(group), groupNames)}
+          {group.access_rules?.length ? <span className="muted">, {plural(group.access_rules.length, "rule")}</span> : null}
+        </>
+      )
+    }
   ];
 
   return (

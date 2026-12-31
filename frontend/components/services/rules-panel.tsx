@@ -1,27 +1,29 @@
 "use client";
 
+import { usePlaceNames } from "@/components/access/use-known-places";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHead } from "@/components/ui/panel";
-import type { AccessRule } from "@/lib/types";
-import { ruleActions } from "./rules-form";
+import { operatorsIn, ruleSentence } from "@/lib/places";
+import { inheritedGroup } from "@/lib/service-access";
+import type { Service } from "@/lib/types";
 import styles from "./services.module.css";
 
-function describe(rule: AccessRule) {
-  const where = rule.paths.length ? rule.paths.join(", ") : "every path";
-  const from = rule.sources.length ? rule.sources.join(", ") : "everywhere";
-  return `${where} from ${from}`;
-}
-
-export function RulesPanel({ rules, onEdit }: { rules: AccessRule[]; onEdit: () => void }) {
+/** The own rules come first, then those of the service group the access is taken from. */
+export function RulesPanel({ service, onEdit }: { service: Service; onEdit: () => void }) {
+  const own = service.access_rules ?? [];
+  const group = inheritedGroup(service);
+  const shared = group?.access_rules ?? [];
+  const rules = [...own.map((rule) => ({ rule, from: "" })), ...shared.map((rule) => ({ rule, from: group?.name ?? "" }))];
+  const names = usePlaceNames(operatorsIn([...own, ...shared]));
   return (
     <Panel>
       <PanelHead title="Rules" note={rules.length === 0 ? "none" : undefined}>
-        <Button onClick={onEdit}>{rules.length === 0 ? "Add" : "Edit"}</Button>
+        <Button onClick={onEdit}>{own.length === 0 ? "Add" : "Edit"}</Button>
       </PanelHead>
-      {rules.map((rule, index) => (
+      {rules.map(({ rule, from }, index) => (
         <div key={index} className={styles.rule}>
-          {ruleActions[rule.action]} <span>{describe(rule)}</span>
-          {rule.name ? <small>{rule.name}</small> : null}
+          {ruleSentence(rule, names)}
+          {rule.name || from ? <small>{[rule.name, from && `Set in ${from}`].filter(Boolean).join(", ")}</small> : null}
         </div>
       ))}
     </Panel>
