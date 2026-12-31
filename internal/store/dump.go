@@ -300,12 +300,37 @@ func SnapshotBeforeMigration(ctx context.Context, db *gorm.DB, databasePath stri
 	if err != nil || len(pending) == 0 {
 		return "", err
 	}
-	path := databasePath + ".before-" + now.UTC().Format("20060102-150405")
+	path := databasePath + ".before-" + now.UTC().Format(snapshotStamp)
 	if err := Snapshot(ctx, db, path); err != nil {
 		return "", err
 	}
 	return path, dropOldSnapshots(databasePath, 3)
 }
+
+// PutBackSnapshot returns to the copy that an update made, if there is one from
+// after since. The hub must not be running. What it replaces stays as .failed.
+func PutBackSnapshot(databasePath string, since time.Time) error {
+	names, err := filepath.Glob(globEscape(databasePath) + ".before-*")
+	if err != nil || len(names) == 0 {
+		return err
+	}
+	slices.Sort(names)
+	i := slices.IndexFunc(names, func(name string) bool {
+		made, err := time.Parse(snapshotStamp, strings.TrimPrefix(name, databasePath+".before-"))
+		return err == nil && !made.Before(since.UTC().Truncate(time.Second))
+	})
+	if i < 0 {
+		return nil
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Rename(databasePath+suffix, databasePath+".failed"+suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return os.Rename(names[i], databasePath)
+}
+
+const snapshotStamp = "20060102-150405"
 
 func dropOldSnapshots(databasePath string, keep int) error {
 	names, err := filepath.Glob(globEscape(databasePath) + ".before-*")

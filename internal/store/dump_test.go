@@ -179,3 +179,32 @@ func TestSnapshotsAreMadeBeforeMigrationsOnly(t *testing.T) {
 		t.Fatalf("%d copies kept", len(entries))
 	}
 }
+
+func TestPutBackSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "portlyn.db")
+	started := time.Date(2026, 12, 31, 12, 0, 30, 500, time.UTC)
+	files := map[string]string{
+		path: "new", path + "-wal": "new log",
+		path + ".before-20261230-120000": "last month",
+		path + ".before-20261231-120030": "right before",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := PutBackSnapshot(path, started); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{path: "right before", path + ".failed": "new", path + ".failed-wal": "new log", path + "-wal": ""} {
+		if content, _ := os.ReadFile(name); string(content) != want {
+			t.Errorf("%s: %q", filepath.Base(name), content)
+		}
+	}
+	if err := PutBackSnapshot(path, started.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if content, _ := os.ReadFile(path); string(content) != "right before" {
+		t.Errorf("an old copy was used: %q", content)
+	}
+}
