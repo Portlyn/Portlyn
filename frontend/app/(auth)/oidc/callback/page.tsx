@@ -12,7 +12,7 @@ import { LinkButton } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { Notice } from "@/components/ui/notice";
 import { finishOIDCLogin } from "@/lib/auth";
-import { useT } from "@/lib/language";
+import { languageReady, t as say, useT } from "@/lib/language";
 import type { User } from "@/lib/types";
 
 function CallbackContent() {
@@ -20,20 +20,17 @@ function CallbackContent() {
   const params = useSearchParams();
   const config = useAuthConfig();
   const started = useRef(false);
+  const code = params.get("code");
+  const state = params.get("state");
   const [factor, setFactor] = useState<{ token: string; next?: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const error = code && state ? failure : t("sso.incomplete");
 
   const enter = useCallback((user: User, next?: string) => window.location.replace(landingPath(next, user.role)), []);
 
   useEffect(() => {
-    if (started.current) return;
+    if (started.current || !code || !state) return;
     started.current = true;
-    const code = params.get("code");
-    const state = params.get("state");
-    if (!code || !state) {
-      setError(t("sso.incomplete"));
-      return;
-    }
     finishOIDCLogin(code, state)
       .then((response) => {
         if (response.requires_mfa && response.mfa_token) {
@@ -42,8 +39,11 @@ function CallbackContent() {
           enter(response.user, response.next);
         }
       })
-      .catch((err) => setError(authMessage(err, t("sso.notCompleted"))));
-  }, [enter, params, t]);
+      .catch(async (err) => {
+        await languageReady();
+        setFailure(authMessage(err, say("sso.notCompleted")));
+      });
+  }, [code, enter, state]);
 
   if (!config) {
     return <LoadingPage />;
