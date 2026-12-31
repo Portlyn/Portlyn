@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { liveOnly, liveReason, signInExpectingSuccess } from "./helpers";
+import { chooseIn, liveOnly, liveReason, signInExpectingSuccess } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -69,9 +69,7 @@ test.describe("domains and routing", () => {
 
     await page.getByRole("button", { name: "Edit", exact: true }).first().click();
     await page.getByRole("radio", { name: "Only some people or groups" }).click();
-    await page.getByRole("combobox", { name: "People and groups" }).click();
-    await page.getByRole("option", { name: "Admins" }).click();
-    await page.keyboard.press("Escape");
+    await chooseIn(page, "People and groups", "Admins");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0, { timeout: 15_000 });
     await page.reload();

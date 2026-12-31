@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { chooseIn } from "./helpers";
 import type { FakeApp } from "./support/app";
 import { type Account, expect, liveOnly, liveReason, type Lab, test } from "./support/lab";
 
@@ -12,11 +13,7 @@ const WAYS: Array<{ who: string; stranger: Look; viewer: Look; member: Look; fil
     stranger: "sign in",
     viewer: "no access",
     member: "app",
-    fill: async (page, group) => {
-      await page.getByRole("combobox", { name: "People and groups" }).click();
-      await page.getByRole("option", { name: group }).click();
-      await page.keyboard.press("Escape");
-    }
+    fill: (page, group) => chooseIn(page, "People and groups", group)
   },
   { who: "People with a code by email", stranger: "email", viewer: "email", member: "email" },
   { who: "People who know a PIN", stranger: "pin", viewer: "pin", member: "pin", fill: (page) => page.getByLabel("PIN", { exact: true }).fill("4711") },

@@ -39,6 +39,7 @@ export async function startFreshHub(baseURL: string, certificate?: { cert: strin
   while (!printed()) {
     if (hub.exitCode !== null || Date.now() > deadline) {
       hub.kill();
+      rmSync(folder, { recursive: true, force: true });
       throw new Error(`the hub printed no setup link:\n${log}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 50));

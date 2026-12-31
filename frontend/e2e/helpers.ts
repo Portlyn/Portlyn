@@ -49,3 +49,17 @@ export async function skipSetup(page: Page) {
   }
   await expect(mainNavigation(page)).toBeVisible({ timeout: 15_000 });
 }
+
+/**
+ * Chooses in a list that stays open for more and closes it. Right after the
+ * choice the focus is still in the list, Escape would then close the form.
+ */
+export async function chooseIn(page: Page, label: string, option: string, typed = "") {
+  const field = page.getByRole("combobox", { name: label });
+  await field.click();
+  if (typed) await page.keyboard.type(typed);
+  await page.getByRole("option", { name: option }).click();
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+}
