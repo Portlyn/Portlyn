@@ -4,7 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"net"
 	stdhttp "net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -59,16 +61,35 @@ func randomJoinToken() (string, error) {
 }
 
 // joinBaseURL is where friends reach the hub. An installation that only knows
-// itself as localhost uses the address the owner has open right now.
+// itself as localhost uses the address the owner has open right now. The own
+// proxy passes that name on without the port.
 func (s *Server) joinBaseURL(r *stdhttp.Request) string {
-	if base := strings.TrimRight(s.cfg.FrontendBaseURL, "/"); !isLocalName(hostOf(base)) {
-		return base
+	base, err := url.Parse(strings.TrimRight(s.cfg.FrontendBaseURL, "/"))
+	if err == nil && !isLocalName(base.Hostname()) {
+		return base.String()
+	}
+	host, forwarded := s.visitedHost(r)
+	if forwarded && err == nil {
+		if port := base.Port(); port != "" {
+			host = net.JoinHostPort(strings.Trim(host, "[]"), port)
+		}
+		return base.Scheme + "://" + host
 	}
 	scheme := "http"
 	if s.requestSecure(r) {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host
+	return scheme + "://" + host
+}
+
+// visitedHost is the name in the address bar of the browser.
+func (s *Server) visitedHost(r *stdhttp.Request) (host string, forwarded bool) {
+	if s.requestFromTrustedProxy(r) {
+		if host := firstForwardedValue(r.Header.Get("X-Forwarded-Host")); host != "" {
+			return host, true
+		}
+	}
+	return r.Host, false
 }
 
 func (s *Server) joinLinkResponse(r *stdhttp.Request, item domain.JoinLink) joinLinkResponse {

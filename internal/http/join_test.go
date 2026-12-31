@@ -342,3 +342,19 @@ func TestGameServerFields(t *testing.T) {
 		t.Fatalf("games: %d, %d", status, len(games))
 	}
 }
+
+func TestLocalHubLinksToTheVisitedName(t *testing.T) {
+	server := &Server{cfg: config.Config{FrontendBaseURL: "http://localhost:8080", TrustedProxyCIDRs: []string{"127.0.0.0/8"}}}
+	request := func(from string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18080/", nil)
+		r.RemoteAddr = from + ":4000"
+		r.Header.Set("X-Forwarded-Host", "hub.lan")
+		return r
+	}
+	if got := server.joinBaseURL(request("127.0.0.1")); got != "http://hub.lan:8080" {
+		t.Fatalf("through the proxy: %q", got)
+	}
+	if got := server.joinBaseURL(request("192.0.2.1")); got != "http://127.0.0.1:18080" {
+		t.Fatalf("header of a stranger: %q", got)
+	}
+}
