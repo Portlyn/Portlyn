@@ -17,9 +17,9 @@ it("opens every app at its own address", async () => {
   render(<ViewerServices />);
 
   const photos = await screen.findByRole("link", { name: "Photos" });
-  expect(photos.getAttribute("href")).toBe("http://photos.example.com:3000");
+  expect(photos.getAttribute("href")).toBe("http://photos.example.com");
   expect(photos.getAttribute("target")).toBe("_blank");
-  expect(screen.getByRole("link", { name: "Wiki" }).getAttribute("href")).toBe("http://docs.example.com:3000/wiki");
+  expect(screen.getByRole("link", { name: "Wiki" }).getAttribute("href")).toBe("http://docs.example.com/wiki");
   expect(screen.getByText("photos.example.com")).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Lab" })).toBeNull();
 });

@@ -8,12 +8,12 @@ const service = { id: 4, name: "Wiki", domain_name: "wiki.example.com", path: "/
 describe("return target of a service", () => {
   it("accepts addresses on the host of the service", () => {
     expect(buildReturnTarget(service, "http://wiki.example.com/page?a=1")?.toString()).toBe("http://wiki.example.com/page?a=1");
-    expect(buildReturnTarget(service, "/page")?.toString()).toBe("http://wiki.example.com:3000/page");
+    expect(buildReturnTarget(service, "/page")?.toString()).toBe("http://wiki.example.com/page");
   });
 
   it("opens the service itself for a missing or foreign address", () => {
     for (const returnTo of [null, "https://evil.example/", "javascript:alert(1)", "https://user:pw@wiki.example.com/"]) {
-      expect(buildReturnTarget(service, returnTo)?.toString()).toBe("http://wiki.example.com:3000/");
+      expect(buildReturnTarget(service, returnTo)?.toString()).toBe("http://wiki.example.com/");
     }
   });
 
