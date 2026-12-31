@@ -19,7 +19,7 @@ Each day is a file in the folder `requests` of the data directory, `/data/reques
 | Keep for (days) | 7 |
 | Addresses of visitors | Complete |
 
-Shortened addresses keep the first three numbers of an IPv4 address and the first 48 bits of an IPv6 address. The choice applies to new requests, older ones stay as they are until their day is removed.
+Shortened addresses keep the first three numbers of an IPv4 address and the first 48 bits of an IPv6 address. The choice applies to new requests, older ones stay as they are until their day is removed. It does not change the audit log, which names the addresses of refused visitors, or the hub's own output (`docker logs`).
 
 ## Traffic
 
