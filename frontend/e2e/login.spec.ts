@@ -70,7 +70,7 @@ test.describe("authentication", () => {
 
   test("stays signed in when the access token runs out", async ({ page, context }) => {
     await signInExpectingSuccess(page);
-    await context.clearCookies({ name: "portlyn_session" });
+    await context.clearCookies({ name: /^portlyn_(session|csrf)$/ });
     await page.goto("/services");
     await expect(page.getByRole("heading", { name: "Services" })).toBeVisible();
     await expect(page).toHaveURL(/\/services/);

@@ -1,0 +1,59 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { Providers, useAuth } from "@/components/providers";
+import { apiFetch } from "@/lib/api";
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+const place = vi.hoisted(() => ({ pathname: "/" }));
+
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => place.pathname }));
+
+function Who() {
+  return <p>{useAuth().user?.email ?? "nobody"}</p>;
+}
+
+let signedIn: boolean;
+
+function open(address: string) {
+  window.history.replaceState(null, "", address);
+  place.pathname = window.location.pathname;
+  render(
+    <Providers>
+      <Who />
+    </Providers>
+  );
+}
+
+beforeEach(() => {
+  signedIn = true;
+  globalThis.fetch = vi.fn().mockImplementation(async () =>
+    signedIn
+      ? new Response(JSON.stringify({ email: "lena@example.com", role: "viewer" }))
+      : new Response(JSON.stringify({ error: { code: "unauthorized", message: "missing or invalid session" } }), { status: 401 })
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  window.history.replaceState(null, "", "/");
+});
+
+it("comes back to the same page after the session is over", async () => {
+  open("/domains?domain=3");
+  await screen.findByText("lena@example.com");
+  signedIn = false;
+  await apiFetch("/api/v1/domains").catch(() => undefined);
+  expect(router.replace).toHaveBeenCalledWith("/login?next=%2Fdomains%3Fdomain%3D3");
+});
+
+it("stays on the sign-in page of a service when the session is over", async () => {
+  open("/route-login?serviceId=3");
+  await screen.findByText("lena@example.com");
+  signedIn = false;
+  await apiFetch("/api/v1/route-auth/session-bridge-token", { method: "POST" }).catch(() => undefined);
+  await waitFor(() => expect(screen.getByText("nobody")).toBeInTheDocument());
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(router.push).not.toHaveBeenCalled();
+});
