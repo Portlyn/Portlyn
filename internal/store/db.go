@@ -67,6 +67,8 @@ func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 		SlowThreshold:             time.Second,
 		LogLevel:                  gormLogLevel(cfg.DatabaseLogLevel),
 		IgnoreRecordNotFoundError: true,
+		// The values are hashes and sealed secrets as well.
+		ParameterizedQueries: true,
 	})
 	// Without PrepareStmt: its cache takes a lock that a query waiting for a
 	// connection keeps from the transaction holding it. With the single connection

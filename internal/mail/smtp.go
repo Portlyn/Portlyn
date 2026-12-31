@@ -188,23 +188,9 @@ func sanitizeAddress(value string) string {
 	return strings.TrimSpace(parsed.Address)
 }
 
-func sanitizeAddressList(values []string) []string {
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if sanitized := sanitizeAddress(value); sanitized != "" {
-			out = append(out, sanitized)
-		}
-	}
-	return out
-}
-
 func sanitizeHeaderValue(value string) string {
 	trimmed := strings.TrimSpace(value)
 	trimmed = strings.ReplaceAll(trimmed, "\r", " ")
 	trimmed = strings.ReplaceAll(trimmed, "\n", " ")
 	return strings.TrimSpace(trimmed)
-}
-
-func ResolveHostPort(host string, port int) string {
-	return net.JoinHostPort(host, fmt.Sprintf("%d", port))
 }

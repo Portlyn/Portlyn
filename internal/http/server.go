@@ -730,14 +730,6 @@ func (s *Server) internalError(w stdhttp.ResponseWriter, err error) {
 	writeError(w, stdhttp.StatusInternalServerError, "internal_error", "an internal error occurred")
 }
 
-func (s *Server) pingDB(ctx context.Context) error {
-	sqlDB, err := s.db.DB()
-	if err != nil {
-		return err
-	}
-	return sqlDB.PingContext(ctx)
-}
-
 func (s *Server) loadNode(w stdhttp.ResponseWriter, r *stdhttp.Request) (*domain.Node, bool) {
 	id, ok := s.parseIDParam(w, r, "id")
 	if !ok {

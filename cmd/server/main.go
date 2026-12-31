@@ -634,7 +634,9 @@ func main() {
 
 	proxyHTTPHandler := acmeManager.ChallengeHandler(acmeManager.RedirectHandler(server.ProxyHandler()))
 
+	openRequests := requestsUntil(rootCtx, lastRequests)
 	proxyServer := &http.Server{
+		BaseContext:       openRequests,
 		Addr:              cfg.ProxyHTTPAddr,
 		Handler:           proxyHTTPHandler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -685,6 +687,7 @@ func main() {
 	if httpsListener != nil {
 		proxyTLSListener = tls.NewListener(httpsListener, acmeManager.TLSConfig())
 		proxyHTTPSServer = &http.Server{
+			BaseContext:       openRequests,
 			Addr:              cfg.ProxyHTTPSAddr,
 			Handler:           acmeManager.ChallengeHandler(server.ProxyHandler()),
 			ReadHeaderTimeout: 10 * time.Second,

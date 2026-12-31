@@ -12,6 +12,7 @@ import (
 
 	"portlyn/internal/clientcert"
 	"portlyn/internal/domain"
+	"portlyn/internal/forwarded"
 	"portlyn/internal/tunnel"
 )
 
@@ -314,12 +315,12 @@ func verifyNodeMTLS(r *stdhttp.Request, expectedFingerprint string, allowHeaderF
 	if !allowHeaderFallback {
 		return false
 	}
-	forwarded := strings.ToLower(strings.TrimSpace(r.Header.Get(clientcert.FingerprintHeader)))
-	if forwarded == "" || forwarded != expected {
+	sent := strings.ToLower(strings.TrimSpace(r.Header.Get(clientcert.FingerprintHeader)))
+	if sent == "" || sent != expected {
 		return false
 	}
-	if addr, ok := remoteAddrFromRequest(r); !ok || addr.Unmap().IsLoopback() {
-		return clientcert.Verify(headerSecret, forwarded, r.Header.Get(clientcert.SignatureHeader))
+	if addr, ok := forwarded.Peer(r); !ok || addr.Unmap().IsLoopback() {
+		return clientcert.Verify(headerSecret, sent, r.Header.Get(clientcert.SignatureHeader))
 	}
 	return true
 }

@@ -183,7 +183,7 @@ export interface Domain {
 
 export type NameState = "here" | "missing" | "elsewhere" | "cloudflare" | "private" | "unknown";
 
-export interface DNSRecord {
+interface DNSRecord {
   type: "A" | "AAAA";
   name: string;
   value: string;

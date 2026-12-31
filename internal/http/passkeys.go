@@ -43,11 +43,6 @@ func (s *Server) handleBeginPasskeyRegistration(w stdhttp.ResponseWriter, r *std
 	writeJSON(w, stdhttp.StatusOK, result)
 }
 
-type finishPasskeyRegistrationRequest struct {
-	SessionID string `json:"session_id" validate:"required"`
-	Label     string `json:"label"`
-}
-
 func (s *Server) handleFinishPasskeyRegistration(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	if s.webauthn == nil {
 		writeError(w, stdhttp.StatusServiceUnavailable, "webauthn_unavailable", "")
@@ -147,10 +142,6 @@ func (s *Server) writePasskeyLoginDecoy(w stdhttp.ResponseWriter, email string) 
 		return
 	}
 	writeJSON(w, stdhttp.StatusOK, result)
-}
-
-type finishPasskeyLoginRequest struct {
-	SessionID string `json:"session_id"`
 }
 
 func (s *Server) handleFinishPasskeyLogin(w stdhttp.ResponseWriter, r *stdhttp.Request) {

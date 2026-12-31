@@ -418,7 +418,3 @@ type enrollNodeRequest struct {
 	Description string `json:"description"`
 	Version     string `json:"version" validate:"omitempty,max=64"`
 }
-
-type revokeSessionRequest struct {
-	SessionID uint `json:"session_id" validate:"required,gt=0"`
-}

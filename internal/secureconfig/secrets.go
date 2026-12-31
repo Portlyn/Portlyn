@@ -21,39 +21,6 @@ func EncryptJSON(secret []byte, value map[string]string) (string, error) {
 	return EncryptString(secret, string(bytes))
 }
 
-func DecryptJSON(secret []byte, value string) (map[string]string, error) {
-	if strings.TrimSpace(value) == "" {
-		return map[string]string{}, nil
-	}
-	plaintext, err := DecryptString(secret, value)
-	if err != nil {
-		return nil, err
-	}
-	var out map[string]string
-	if err := json.Unmarshal([]byte(plaintext), &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func DecryptJSONWithSecrets(secrets [][]byte, value string) (map[string]string, error) {
-	var lastErr error
-	for _, secret := range secrets {
-		if len(secret) == 0 {
-			continue
-		}
-		out, err := DecryptJSON(secret, value)
-		if err == nil {
-			return out, nil
-		}
-		lastErr = err
-	}
-	if lastErr != nil {
-		return nil, lastErr
-	}
-	return nil, fmt.Errorf("no secrets available for decryption")
-}
-
 func EncryptJSONV2(secret []byte, value map[string]string) (string, error) {
 	bytes, err := json.Marshal(value)
 	if err != nil {
@@ -166,26 +133,6 @@ func DecryptStringWithSecrets(secrets [][]byte, value string) (string, error) {
 		return "", lastErr
 	}
 	return "", fmt.Errorf("no secrets available for decryption")
-}
-
-func EncryptBytesV1(secret []byte, value []byte) ([]byte, error) {
-	encrypted, err := EncryptStringV1(secret, string(value))
-	if err != nil {
-		return nil, err
-	}
-	return []byte(encrypted), nil
-}
-
-func IsEncryptedBytesV1(value []byte) bool {
-	return IsEncryptedValueV1(string(value))
-}
-
-func DecryptBytesV1WithSecrets(secrets [][]byte, value []byte) ([]byte, error) {
-	plaintext, err := DecryptStringV1WithSecrets(secrets, string(value))
-	if err != nil {
-		return nil, err
-	}
-	return []byte(plaintext), nil
 }
 
 func MaskConfig(config map[string]string) map[string]any {

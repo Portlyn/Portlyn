@@ -96,10 +96,6 @@
   color: var(--warn-text);
 }
 
-.tile small.wrap {
-  white-space: normal;
-}
-
 .pin {
   position: absolute;
   inset: 8px 8px auto auto;

@@ -11,6 +11,10 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// maxCachedHosts is for visitors who make up names. Every one of them is looked
+// up and remembered, also when there is no service behind it.
+const maxCachedHosts = 4096
+
 type InMemoryConfigCache struct {
 	mu    sync.RWMutex
 	items map[string]memoryCacheEntry
@@ -49,6 +53,9 @@ func (c *InMemoryConfigCache) SetRoutesForHost(_ context.Context, host string, r
 		return c.InvalidateHost(context.Background(), host)
 	}
 	c.mu.Lock()
+	if len(c.items) >= maxCachedHosts {
+		c.items = make(map[string]memoryCacheEntry)
+	}
 	c.items[normalizeHost(host)] = memoryCacheEntry{
 		routes:    cloneRouteConfigs(routes),
 		expiresAt: time.Now().UTC().Add(ttl),

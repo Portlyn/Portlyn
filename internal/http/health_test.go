@@ -91,64 +91,6 @@ func TestHandleLivezAlwaysReturnsOK(t *testing.T) {
 	}
 }
 
-func TestHTTPTargetsHealthCheckPassesWhenTargetResponds(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodHead && r.Method != http.MethodGet {
-			t.Fatalf("unexpected method %s", r.Method)
-		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer upstream.Close()
-
-	check := NewHTTPTargetsHealthCheck("service_targets", func(context.Context) ([]HTTPHealthTarget, error) {
-		return []HTTPHealthTarget{{Name: "app", URL: upstream.URL}}, nil
-	}, upstream.Client())
-
-	if err := check.Check(context.Background()); err != nil {
-		t.Fatalf("expected target to be healthy, got %v", err)
-	}
-}
-
-func TestHTTPTargetsHealthCheckFailsWhenTargetReturnsServerError(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-	}))
-	defer upstream.Close()
-
-	check := NewHTTPTargetsHealthCheck("service_targets", func(context.Context) ([]HTTPHealthTarget, error) {
-		return []HTTPHealthTarget{{Name: "app", URL: upstream.URL}}, nil
-	}, upstream.Client())
-
-	err := check.Check(context.Background())
-	if err == nil {
-		t.Fatal("expected target check to fail")
-	}
-	if got := err.Error(); got != "app: returned status 502" {
-		t.Fatalf("unexpected error: %s", got)
-	}
-}
-
-func TestServiceTargetsFromDomainBuildsDisplayName(t *testing.T) {
-	targets := ServiceTargetsFromDomain([]domain.Service{
-		{
-			Name:      "Genusswerk",
-			Path:      "/",
-			TargetURL: "http://host.docker.internal:3333",
-			Domain:    domain.Domain{Name: "genusswerk.local"},
-		},
-	})
-
-	if len(targets) != 1 {
-		t.Fatalf("expected 1 target, got %d", len(targets))
-	}
-	if targets[0].Name != "Genusswerk (genusswerk.local/)" {
-		t.Fatalf("unexpected target name %q", targets[0].Name)
-	}
-	if targets[0].URL != "http://host.docker.internal:3333" {
-		t.Fatalf("unexpected target url %q", targets[0].URL)
-	}
-}
-
 func TestEvaluateServiceHealthReturnsPendingWhenServiceNotDeployed(t *testing.T) {
 	server := &Server{}
 

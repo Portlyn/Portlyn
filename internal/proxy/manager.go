@@ -24,6 +24,7 @@ import (
 	"portlyn/internal/auth"
 	"portlyn/internal/clientcert"
 	"portlyn/internal/domain"
+	"portlyn/internal/forwarded"
 	"portlyn/internal/geoip"
 	"portlyn/internal/limits"
 	"portlyn/internal/lockdown"
@@ -985,7 +986,7 @@ func (m *Manager) forwardedProto(r *http.Request) string {
 		return "https"
 	}
 	if m.requestFromTrustedProxy(r) {
-		if proto := firstForwardedValue(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+		if proto := forwarded.First(r.Header.Get("X-Forwarded-Proto")); proto != "" {
 			return strings.ToLower(proto)
 		}
 	}
@@ -1003,64 +1004,8 @@ func (m *Manager) requestFromTrustedProxy(r *http.Request) bool {
 	if _, inTunnel := deviceOf(r); inTunnel {
 		return false
 	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err != nil {
-		host = strings.TrimSpace(r.RemoteAddr)
-	}
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
-		return false
-	}
-	return addrInTrustedCIDRs(addr, m.trustedProxyCIDRs)
-}
-
-func firstForwardedValue(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return ""
-	}
-	parts := strings.Split(value, ",")
-	return strings.TrimSpace(parts[0])
-}
-
-func addrInTrustedCIDRs(addr netip.Addr, cidrs []string) bool {
-	for _, raw := range cidrs {
-		prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))
-		if err == nil && prefix.Contains(addr) {
-			return true
-		}
-	}
-	return false
-}
-
-func clientIPFromForwardedChain(header string, trustedCIDRs []string) (netip.Addr, bool) {
-	header = strings.TrimSpace(header)
-	if header == "" {
-		return netip.Addr{}, false
-	}
-	parts := strings.Split(header, ",")
-	for i := len(parts) - 1; i >= 0; i-- {
-		addr, err := parseForwardedAddr(parts[i])
-		if err != nil {
-			// Everything further left was written by somebody unknown.
-			return netip.Addr{}, false
-		}
-		if !addrInTrustedCIDRs(addr, trustedCIDRs) {
-			return addr, true
-		}
-	}
-	return netip.Addr{}, false
-}
-
-// parseForwardedAddr also reads 192.0.2.1:4711 and ::ffff:192.0.2.1, some
-// proxies write them like that.
-func parseForwardedAddr(value string) (netip.Addr, error) {
-	value = strings.TrimSpace(value)
-	if withPort, err := netip.ParseAddrPort(value); err == nil {
-		return withPort.Addr().Unmap(), nil
-	}
-	addr, err := netip.ParseAddr(value)
-	return addr.Unmap(), err
+	addr, ok := forwarded.Peer(r)
+	return ok && forwarded.Trusted(addr, m.trustedProxyCIDRs)
 }
 
 func wantsHTML(r *http.Request) bool {

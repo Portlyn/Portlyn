@@ -10,11 +10,6 @@
   gap: 12px;
 }
 
-.wrap {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 @media (max-width: 800px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);

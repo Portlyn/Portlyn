@@ -215,7 +215,7 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if existing != nil {
 		item.ID = existing.ID
 	}
-	if !s.routeIsFree(w, r, *item, existing) {
+	if !s.referencesExist(w, r, item.NodeID, req.ServiceGroupIDs, nil) || !s.routeIsFree(w, r, *item, existing) {
 		return
 	}
 

@@ -65,13 +65,15 @@ func (s *ServiceStore) Delete(ctx context.Context, id uint) error {
 		&domain.ServiceHostKey{}, &domain.SharedLink{}, &domain.Visit{}, &domain.ServiceKey{}, &domain.AccessRequest{})
 }
 
+// ReplaceServiceGroups fails for a group that does not exist. Without Omit gorm
+// creates it, with nothing but its number.
 func (s *ServiceStore) ReplaceServiceGroups(ctx context.Context, serviceID uint, groupIDs []uint) error {
 	service := &domain.Service{ID: serviceID}
 	groups := make([]domain.ServiceGroup, 0, len(groupIDs))
 	for _, id := range groupIDs {
 		groups = append(groups, domain.ServiceGroup{ID: id})
 	}
-	return s.db.WithContext(ctx).Model(service).Association("ServiceGroups").Replace(groups)
+	return s.db.WithContext(ctx).Model(service).Omit("ServiceGroups.*").Association("ServiceGroups").Replace(groups)
 }
 
 func (s *ServiceStore) FindByRoute(ctx context.Context, domainID uint, subdomain, path string) (*domain.Service, error) {

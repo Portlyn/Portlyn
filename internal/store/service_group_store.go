@@ -59,12 +59,12 @@ func (s *ServiceGroupStore) ReplaceServices(ctx context.Context, serviceGroupID 
 	for _, id := range serviceIDs {
 		services = append(services, domain.Service{ID: id})
 	}
-	return s.db.WithContext(ctx).Model(item).Association("Services").Replace(services)
+	return s.db.WithContext(ctx).Model(item).Omit("Services.*").Association("Services").Replace(services)
 }
 
 func (s *ServiceGroupStore) AddService(ctx context.Context, serviceGroupID, serviceID uint) error {
 	item := &domain.ServiceGroup{ID: serviceGroupID}
-	return s.db.WithContext(ctx).Model(item).Association("Services").Append(&domain.Service{ID: serviceID})
+	return s.db.WithContext(ctx).Model(item).Omit("Services.*").Association("Services").Append(&domain.Service{ID: serviceID})
 }
 
 func (s *ServiceGroupStore) RemoveService(ctx context.Context, serviceGroupID, serviceID uint) error {

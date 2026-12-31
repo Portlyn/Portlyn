@@ -382,11 +382,3 @@ func normalizeBridgeHost(value string) string {
 	}
 	return trimmed
 }
-
-func parseBearerToken(header string) string {
-	header = strings.TrimSpace(header)
-	if !strings.HasPrefix(header, "Bearer ") {
-		return ""
-	}
-	return strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-}

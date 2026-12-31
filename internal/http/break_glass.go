@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"portlyn/internal/auth"
+	"portlyn/internal/forwarded"
 	"portlyn/internal/limits"
 )
 
@@ -87,7 +88,7 @@ func (s *Server) breakGlassAllowedSource(r *http.Request) bool {
 		if strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" || strings.TrimSpace(r.Header.Get("X-Real-Ip")) != "" {
 			return false
 		}
-		if addr, known = remoteAddrFromRequest(r); !known {
+		if addr, known = forwarded.Peer(r); !known {
 			return false
 		}
 	}
