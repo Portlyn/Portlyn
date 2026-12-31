@@ -1,19 +1,26 @@
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
-import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 
 export type Person = { sub: string; email: string; name: string; groups?: string[] };
+
+/** Where scripts/e2e-hub.sh runs the hub. */
+const hubFolder = path.resolve(process.env.PORTLYN_E2E_DIR || path.join(__dirname, "../../../.tmp/e2e"));
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 /** A single sign-on provider that lets everybody in as `person`. */
 export async function startProvider(clientID: string, clientSecret: string, person: Person) {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const file = (name: string) => readFileSync(path.join(hubFolder, name));
+  const address = file("provider.address").toString().trim();
   const codes = new Map<string, { nonce: string; redirect: string }>();
   let issuer = "";
   const provider = { issuer: "", person, close: () => new Promise((resolve) => server.close(resolve)) };
 
-  const server = createServer((request, response) => {
+  const server = createServer({ key: file("provider.key"), cert: file("provider.pem") }, (request, response) => {
     const url = new URL(request.url ?? "/", issuer);
     const json = (body: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
     switch (url.pathname) {
@@ -64,8 +71,8 @@ export async function startProvider(clientID: string, clientSecret: string, pers
         return json({ error: "not_found" }, 404);
     }
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await new Promise<void>((resolve) => server.listen(0, address, resolve));
+  issuer = `https://${address}:${(server.address() as AddressInfo).port}`;
   provider.issuer = issuer;
   return provider;
 }

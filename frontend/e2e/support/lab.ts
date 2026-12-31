@@ -9,7 +9,12 @@ export type Service = { id: number; name: string; hostname: string };
 export type Account = { id: number; email: string; password: string };
 type Access = "account" | "public" | { groups?: number[]; roles?: string[]; people?: number[] };
 
-const policy = (mode: string, roles: string[] = [], groups: number[] = []) => ({ access_mode: mode, allowed_roles: roles, allowed_groups: groups });
+const policy = (mode: string, { roles = [], groups = [], people = [] }: Exclude<Access, string> = {}) => ({
+  access_mode: mode,
+  allowed_roles: roles,
+  allowed_groups: groups,
+  allowed_users: people
+});
 
 /** The API as one account. */
 export class Api {
@@ -95,7 +100,6 @@ export class Lab {
   }
 
   async service(name: string, target: string | { url: string }, access: Access = "account", more: Record<string, unknown> = {}): Promise<Service> {
-    const limited = typeof access === "object";
     const service = await this.api.post<Service>("/services", {
       name,
       domain_id: await this.domainRecord(),
@@ -103,8 +107,7 @@ export class Lab {
       path: "/",
       tls_mode: "offload",
       ...(more.targets ? {} : { target_url: typeof target === "string" ? target : target.url }),
-      access_policy: limited ? policy("restricted", access.roles, access.groups) : policy(access === "public" ? "public" : "authenticated"),
-      ...(limited && access.people ? { allowed_users: access.people } : {}),
+      access_policy: typeof access === "object" ? policy("restricted", access) : policy(access === "public" ? "public" : "authenticated"),
       ...more
     });
     this.onEnd(() => this.api.delete(`/services/${service.id}`));
