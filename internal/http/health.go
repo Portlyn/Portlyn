@@ -339,7 +339,7 @@ func (s *Server) evaluateServiceStatus(ctx context.Context) []StatusCondition {
 		health := healthByID[item.ID]
 		level := HealthLevelOK
 		switch health.Status {
-		case "paused":
+		case "paused", "maintenance", "redirect":
 			continue
 		case "pending", "degraded":
 			level = HealthLevelWarn

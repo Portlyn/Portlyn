@@ -100,7 +100,7 @@ func (s *Server) certInfoForService(ctx context.Context, item domain.Service) ac
 
 func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service) serviceHealthInfo {
 	checkedAt := time.Now().UTC()
-	if status := restingStatus(item); status != "" {
+	if status := item.Resting(); status != "" {
 		return serviceHealthInfo{Status: status, Reason: status, CheckedAt: checkedAt}
 	}
 	if item.LastDeployedAt == nil {

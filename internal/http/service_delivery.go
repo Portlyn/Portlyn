@@ -59,19 +59,6 @@ func applyTarget(item *domain.Service, target *string, sent json.RawMessage) err
 	return nil
 }
 
-// restingStatus is set for services that have no target to check right now.
-func restingStatus(item domain.Service) string {
-	switch {
-	case !item.Enabled:
-		return "paused"
-	case item.Delivery.Maintenance.On:
-		return "maintenance"
-	case item.Delivery.Redirect != nil:
-		return "redirect"
-	}
-	return ""
-}
-
 func probeTransport(transport *stdhttp.Transport, item domain.Service) *stdhttp.Transport {
 	if item.Delivery.HTTP2 {
 		proxy.UseHTTP2(transport, upstreamScheme(item.TargetURL))

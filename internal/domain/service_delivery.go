@@ -60,6 +60,19 @@ type HeaderRule struct {
 	Hidden bool `json:"hidden,omitempty"`
 }
 
+// Resting is set for services whose app visitors do not reach right now.
+func (s Service) Resting() string {
+	switch {
+	case !s.Enabled:
+		return "paused"
+	case s.Delivery.Maintenance.On:
+		return "maintenance"
+	case s.Delivery.Redirect != nil:
+		return "redirect"
+	}
+	return ""
+}
+
 func (r HeaderRule) secret() bool {
 	if r.Value == "" || slices.Contains(HeaderPlaceholders, r.Value) {
 		return false

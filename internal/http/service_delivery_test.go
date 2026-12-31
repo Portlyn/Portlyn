@@ -47,6 +47,9 @@ func TestDeliverySettingsOfAService(t *testing.T) {
 	if status := server.send("PATCH", "/services/1", `{"delivery":{"maintenance":{"on":true,"text":" Back soon "}}}`, &item); status != http.StatusOK || item.Status != "maintenance" || item.Delivery.Maintenance.Text != "Back soon" || item.Delivery.UploadMB != 5 {
 		t.Fatalf("maintenance: %d %+v", status, item)
 	}
+	if problems := server.evaluateServiceStatus(t.Context()); len(problems) != 0 {
+		t.Errorf("maintenance counts as a problem: %+v", problems)
+	}
 	if rec := server.visit("http://app.example.com/"); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "Back soon") {
 		t.Fatalf("visitor: %d %s", rec.Code, rec.Body)
 	}

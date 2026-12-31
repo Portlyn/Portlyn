@@ -52,7 +52,6 @@ func (m *Manager) deliver(proxy *httputil.ReverseProxy, config RouteConfig, targ
 	}
 	director, modify := proxy.Director, proxy.ModifyResponse
 	proxy.Director = func(req *http.Request) {
-		keepListedHeaders(req.Header)
 		director(req)
 		d.changeRequest(req)
 	}

@@ -72,6 +72,14 @@ func TestVisitorsCannotDropHeadersOfTheProxy(t *testing.T) {
 	if got.Get("X-Tenant") != "guests" || got.Get("X-Real-Ip") != "203.0.113.5" {
 		t.Errorf("headers %v", got)
 	}
+	req := requestFrom("http://hub.example.com/api/v1/me", "203.0.113.5:1")
+	req.Header.Set("Connection", "X-Real-Ip, X-Forwarded-Proto")
+	record(func(w http.ResponseWriter) {
+		m.adminProxy(app.URL, http.DefaultTransport.(*http.Transport).Clone()).ServeHTTP(w, req)
+	})
+	if got.Get("X-Real-Ip") != "203.0.113.5" || got.Get("X-Forwarded-Proto") != "http" {
+		t.Errorf("the API does not learn where the request comes from: %v", got)
+	}
 	askWith(m, http.MethodGet, "http://app.example.com/", nil, map[string]string{"Connection": "Upgrade, HTTP2-Settings", "Upgrade": "h2c", "HTTP2-Settings": "AAMAAABkAARAAAAAAAIAAAAA"})
 	if got.Get("Upgrade") != "" || got.Get("Connection") != "" {
 		t.Errorf("an upgrade to h2c goes past the checks: %v", got)

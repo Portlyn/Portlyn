@@ -4,11 +4,29 @@ import (
 	"context"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"portlyn/internal/domain"
 )
 
 func TestServiceDeliveryIsAddedToExistingServices(t *testing.T) {
-	db := newMigrationTestDB(t)
+	checkDeliveryMigration(t, newMigrationTestDB(t))
+}
+
+func TestPostgresServiceDelivery(t *testing.T) {
+	db := newPostgresTestDB(t)
+	dropEverything(t, db)
+	checkDeliveryMigration(t, db)
+	dropEverything(t, db)
+	checkWWWRedirect(t, db)
+}
+
+func TestWWWRedirect(t *testing.T) {
+	checkWWWRedirect(t, newMigrationTestDB(t))
+}
+
+func checkDeliveryMigration(t *testing.T, db *gorm.DB) {
+	t.Helper()
 	ctx := context.Background()
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatal(err)
@@ -44,8 +62,8 @@ func TestServiceDeliveryIsAddedToExistingServices(t *testing.T) {
 	}
 }
 
-func TestWWWRedirect(t *testing.T) {
-	db := newMigrationTestDB(t)
+func checkWWWRedirect(t *testing.T, db *gorm.DB) {
+	t.Helper()
 	ctx := context.Background()
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatal(err)
