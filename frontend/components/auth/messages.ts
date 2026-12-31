@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api";
+import { sentence } from "@/lib/format";
 import { hasText, speaksEnglish, t, type TextKey } from "@/lib/language";
 
 /** Codes that mean the same to the person in front of the page. All others have a text of their own. */
@@ -38,11 +39,6 @@ export function ssoMessage(err: unknown) {
     return t(known, { page: t("account.title"), reason: (err as ApiError).message });
   }
   return authMessage(err, t("sso.notCompleted"));
-}
-
-function sentence(text: string) {
-  const start = text.charAt(0).toUpperCase() + text.slice(1);
-  return /[.!?]$/.test(start) ? start : `${start}.`;
 }
 
 /** Turns errors of the API and of the browser into a sentence for the person in front of it. */

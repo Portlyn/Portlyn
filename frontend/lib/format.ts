@@ -26,6 +26,12 @@ export function formatNumber(value: number, digits = 2) {
   }).format(value);
 }
 
+/** The API writes its messages in lower case and without a full stop. */
+export function sentence(text: string) {
+  const start = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?]$/.test(start) ? start : `${start}.`;
+}
+
 /** For example "in 12 days" or "2 hours ago". */
 export function formatRelative(value?: string | null, empty = "Never", now = Date.now()) {
   if (!hasDate(value)) {
