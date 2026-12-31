@@ -92,6 +92,8 @@ var DefaultWebhookEvents = map[string]struct{}{
 	"update_available":               {},
 	"backup_failed":                  {},
 	"backup_recovered":               {},
+	"lockdown_started":               {},
+	"lockdown_ended":                 {},
 }
 
 func (s *AuditWebhookStore) ActiveByEvent(ctx context.Context, action string) ([]domain.AuditWebhook, error) {

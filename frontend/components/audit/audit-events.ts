@@ -31,6 +31,8 @@ export const resources: Record<string, Resource> = {
   network_settings: { label: "network protection", list: "/settings?area=network" },
   tunnel_settings: { label: "tunnel settings", list: "/settings?area=tunnel" },
   security: { label: "encryption key" },
+  named_network: { label: "network", list: "/networks" },
+  lockdown: { label: "lockdown", list: "/overview" },
   proxy_request: { label: "request" }
 };
 
@@ -75,6 +77,8 @@ const events: Record<string, string> = {
   security_rotation_reencrypt_data_key: "Replaced encryption key",
   test_email: "Sent test email",
   backup_download: "Downloaded backup",
+  lockdown_started: "Started lockdown",
+  lockdown_ended: "Ended lockdown",
   enroll: "Node connected for the first time",
   node_heartbeat_accepted: "Node is online",
   node_heartbeat_rejected: "Node heartbeat rejected",
@@ -164,7 +168,7 @@ export function describeSubject(item: AuditLog, names: AuditNames) {
 export function describeActor(item: AuditLog, names: AuditNames) {
   if (item.user_id) return names.user?.get(item.user_id) ?? `Deleted user ${item.user_id}`;
   const visitor = item.resource_type === "service" || item.resource_type === "proxy_request";
-  return text(parseDetails(item.details), "email") || (visitor ? "Visitor" : "System");
+  return text(parseDetails(item.details), "email", "source") || (visitor ? "Visitor" : "System");
 }
 
 export function describeResult(item: AuditLog) {
