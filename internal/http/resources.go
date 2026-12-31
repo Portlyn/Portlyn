@@ -158,27 +158,6 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	return serviceHealthInfo{Status: "healthy", Reason: "target_reachable", CheckedAt: checkedAt, Latency: time.Since(started)}
 }
 
-func viewerCanAccessService(user *domain.User, groupIDs []uint, item domain.Service) bool {
-	if user == nil {
-		return false
-	}
-	policy, method, _, _ := proxy.EffectiveAccessForService(item)
-	switch method {
-	case domain.AccessMethodOIDCOnly:
-		if user.AuthProvider != domain.AuthProviderOIDC || !user.Active {
-			return false
-		}
-	}
-	switch policy.AccessMode {
-	case "", domain.AccessModePublic, domain.AccessModeAuthenticated:
-		return true
-	case domain.AccessModeRestricted:
-		return proxy.AllowedByRestrictedPolicy(user, groupIDs, policy)
-	default:
-		return false
-	}
-}
-
 func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert acme.CertInfo) map[string]any {
 	policy, method, effectiveConfig, inheritedFrom := proxy.EffectiveAccessForService(item)
 	riskScore, riskReasons := serviceRiskAssessment(item, policy.AccessMode, method, effectiveConfig, nil)
@@ -199,18 +178,20 @@ func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert a
 		"allowed_roles":          []string{},
 		"allowed_groups":         []uint{},
 		"allowed_service_groups": []uint{},
+		"allowed_users":          []uint{},
 		"access_policy": map[string]any{
 			"access_mode":            policy.AccessMode,
 			"allowed_roles":          []string{},
 			"allowed_groups":         []uint{},
 			"allowed_service_groups": []uint{},
+			"allowed_users":          []uint{},
 		},
 		"use_group_policy":               item.UseGroupPolicy,
 		"access_method":                  normalizeOptionalAccessMethod(item.AccessMethod),
-		"access_method_config":           sanitizeAccessMethodConfig(method, effectiveConfig),
+		"access_method_config":           publicAccessMethodConfig(method, effectiveConfig),
 		"effective_access_mode":          policy.AccessMode,
 		"effective_access_method":        method,
-		"effective_access_method_config": sanitizeAccessMethodConfig(method, effectiveConfig),
+		"effective_access_method_config": publicAccessMethodConfig(method, effectiveConfig),
 		"access_message":                 strings.TrimSpace(item.AccessMessage),
 		"service_groups":                 []map[string]any{},
 		"inherited_from_group":           serviceGroupBrief(inheritedFrom),
@@ -262,6 +243,7 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 
 	item := buildServiceFromCreateRequest(req, subdomain, nil)
+	item.AllowedUsers = s.knownUsers(r, req.AccessPolicy.AllowedUsers)
 	if item.NodeID == nil && strings.TrimSpace(req.Node) != "" {
 		nodeID, ok := s.resolveNodeName(w, r.Context(), req.Node)
 		if !ok {
@@ -422,6 +404,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		item.AllowedRoles = normalizeStringList(req.AccessPolicy.AllowedRoles)
 		item.AllowedGroups = domain.JSONUintSlice(req.AccessPolicy.AllowedGroups)
 		item.AllowedServiceGroups = domain.JSONUintSlice(req.AccessPolicy.AllowedServiceGroups)
+		item.AllowedUsers = s.knownUsers(r, req.AccessPolicy.AllowedUsers)
 	}
 	if req.UseGroupPolicy != nil {
 		item.UseGroupPolicy = *req.UseGroupPolicy

@@ -83,6 +83,8 @@ type Server struct {
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
 	monitoring       *store.MonitorStore
+	invitations      *store.InvitationStore
+	accessRequests   *store.AccessRequestStore
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -160,6 +162,8 @@ func NewServer(
 		apiTokens:        store.NewAPITokenStore(db),
 		portForwards:     store.NewPortForwardStore(db),
 		countryUploads:   store.NewCountryDatabaseStore(db),
+		invitations:      store.NewInvitationStore(db),
+		accessRequests:   store.NewAccessRequestStore(db),
 		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
 		nodes:            nodeStore,
@@ -254,6 +258,10 @@ func (s *Server) Router() stdhttp.Handler {
 		r.Get("/auth/oidc/start", s.handleOIDCStart)
 		r.Get("/auth/oidc/callback", s.handleOIDCCallback)
 		r.Get("/auth/config", s.handleAuthConfig)
+		r.Post("/auth/invitation/open", s.handleOpenInvitation)
+		r.Post("/auth/invitation/accept", s.handleAcceptInvitation)
+		r.Post("/auth/invitation/passkey/begin", s.handleBeginInvitationPasskey)
+		r.Post("/auth/invitation/passkey/finish", s.handleFinishInvitationPasskey)
 		r.Post("/nodes/enroll", s.handleEnrollNode)
 		r.Post("/nodes/{id}/heartbeat", s.handleHeartbeatNode)
 		r.Post("/nodes/{id}/wg-bootstrap", s.handleNodeSelfBootstrap)
@@ -287,6 +295,9 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/me/passkeys/begin-registration", s.handleBeginPasskeyRegistration)
 				r.Post("/me/passkeys/finish-registration", s.handleFinishPasskeyRegistration)
 				r.Delete("/me/passkeys/{id}", s.handleDeletePasskey)
+
+				r.Get("/me/access-requests", s.handleListOwnAccessRequests)
+				r.Post("/me/access-requests", s.handleAskForAccess)
 			})
 
 			r.Get("/services", s.handleListServices)
@@ -341,6 +352,16 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/users/{id}/sessions", s.handleListUserSessions)
 				r.Delete("/users/{id}/sessions/{sessionId}", s.handleRevokeUserSession)
 				r.Post("/users/{id}/sessions/revoke-all", s.handleRevokeAllUserSessions)
+				r.Get("/users/{id}/services", s.handleListUserServices)
+				r.Put("/services/{id}/people/{userId}", s.handleAddServicePerson)
+				r.Delete("/services/{id}/people/{userId}", s.handleRemoveServicePerson)
+				r.Get("/invitations", s.handleListInvitations)
+				r.Post("/invitations", s.handleCreateInvitation)
+				r.Post("/invitations/{id}/renew", s.handleRenewInvitation)
+				r.Delete("/invitations/{id}", s.handleDeleteInvitation)
+				r.Get("/access-requests", s.handleListAccessRequests)
+				r.Post("/access-requests/{id}/allow", s.handleAllowAccessRequest)
+				r.Post("/access-requests/{id}/refuse", s.handleRefuseAccessRequest)
 				r.Get("/groups", s.handleListGroups)
 				r.Get("/groups/{id}", s.handleGetGroup)
 				r.Post("/groups", s.handleCreateGroup)

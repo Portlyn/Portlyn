@@ -133,6 +133,12 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 	s.auth.InvalidateUser(user.ID)
+	if closed := originalActive && !user.Active; closed || (originalRole == domain.RoleAdmin && user.Role != originalRole) {
+		if err := s.endHandedOut(r, user.ID, !closed); err != nil {
+			s.internalError(w, err)
+			return
+		}
+	}
 	if (originalActive && !user.Active) || slices.Contains(fields, "password_hash") {
 		keep := uint(0)
 		if current, ok := auth.SessionFromContext(r.Context()); ok && current.UserID == user.ID {
@@ -142,6 +148,7 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 			s.internalError(w, err)
 			return
 		}
+		s.proxy.EndConnections(user.ID)
 	}
 
 	if originalRole != user.Role {
@@ -231,11 +238,16 @@ func (s *Server) handleDeleteUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 
+	if err := s.endHandedOut(r, user.ID, false); err != nil {
+		s.internalError(w, err)
+		return
+	}
 	if err := s.users.Delete(r.Context(), user.ID); err != nil {
 		s.handleStoreError(w, err)
 		return
 	}
 	s.auth.InvalidateUser(user.ID)
+	s.proxy.EndConnections(user.ID)
 
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "user", &user.ID, map[string]any{
 		"email": user.Email,

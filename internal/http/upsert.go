@@ -120,6 +120,7 @@ func (s *Server) handleUpsertService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		existingConfig = existing.AccessMethodConfig
 	}
 	item := buildServiceFromCreateRequest(req, subdomain, existingConfig)
+	item.AllowedUsers = s.knownUsers(r, req.AccessPolicy.AllowedUsers)
 	if item.NodeID == nil && strings.TrimSpace(req.Node) != "" {
 		nodeID, ok := s.resolveNodeName(w, r.Context(), req.Node)
 		if !ok {
