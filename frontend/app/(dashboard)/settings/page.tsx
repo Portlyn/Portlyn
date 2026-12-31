@@ -11,6 +11,7 @@ import { EmailCodesArea } from "@/components/settings/email-codes-area";
 import { EmailServerArea } from "@/components/settings/email-server-area";
 import { GeneralArea } from "@/components/settings/general-area";
 import { NetworkArea, toNetworkForm } from "@/components/settings/network-area";
+import { RequestLogArea, toRequestLogForm } from "@/components/settings/request-log-area";
 import { SecurityArea } from "@/components/settings/security-area";
 import styles from "@/components/settings/settings.module.css";
 import { SignInArea } from "@/components/settings/sign-in-area";
@@ -32,10 +33,11 @@ function Settings() {
   const area = areas.find((item) => item.value === wanted)?.value ?? "general";
   const auth = useSettingsForm("/api/v1/settings/auth", toAuthForm);
   const network = useSettingsForm("/api/v1/settings/network", toNetworkForm);
+  const requests = useSettingsForm("/api/v1/settings/request-log", toRequestLogForm);
   const tunnel = useSettingsForm("/api/v1/tunnel/settings", toTunnelForm);
   const overview = useResource(() => apiFetch<SystemOverview>("/api/v1/system/overview"), "The state of the system could not be loaded.");
 
-  const source = area === "network" ? network : area === "tunnel" ? tunnel : auth;
+  const source = area === "network" ? network : area === "requests" ? requests : area === "tunnel" ? tunnel : auth;
   const views: Record<Area, () => ReactNode> = {
     general: () => auth.loaded && <GeneralArea {...auth.loaded} overview={overview.data} />,
     "sign-in": () => auth.loaded && <SignInArea {...auth.loaded} />,
@@ -43,6 +45,7 @@ function Settings() {
     codes: () => auth.loaded && <EmailCodesArea {...auth.loaded} />,
     email: () => auth.loaded && <EmailServerArea {...auth.loaded} ownEmail={user?.email ?? ""} />,
     network: () => network.loaded && <NetworkArea {...network.loaded} />,
+    requests: () => requests.loaded && <RequestLogArea {...requests.loaded} />,
     tunnel: () => tunnel.loaded && <TunnelArea {...tunnel.loaded} />,
     security: () => auth.loaded && <SecurityArea {...auth.loaded} overview={overview.data} />
   };

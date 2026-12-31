@@ -5,6 +5,7 @@ export const areas = [
   { value: "codes", label: "Email codes" },
   { value: "email", label: "Email server" },
   { value: "network", label: "Network protection" },
+  { value: "requests", label: "Requests and traffic" },
   { value: "tunnel", label: "Tunnel for nodes" },
   { value: "security", label: "Security" }
 ] as const;
