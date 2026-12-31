@@ -50,14 +50,7 @@ func (s *GroupStore) Update(ctx context.Context, item *domain.Group) error {
 }
 
 func (s *GroupStore) Delete(ctx context.Context, id uint) error {
-	result := s.db.WithContext(ctx).Delete(&domain.Group{}, id)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return deleteRow(s.db.WithContext(ctx), &domain.Group{}, id, "group_id", &domain.GroupMembership{})
 }
 
 func (s *GroupStore) CountMembers(ctx context.Context, groupID uint) (int64, error) {

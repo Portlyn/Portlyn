@@ -3,8 +3,10 @@ package store
 import (
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/glebarez/sqlite"
@@ -28,6 +30,23 @@ func gormLogLevel(value string) gormlogger.LogLevel {
 	}
 }
 
+// SQLite forgets its pragmas with the connection, and the pool replaces its
+// connection regularly. As part of the address they apply to every new one.
+func sqliteDSN(path string) string {
+	pragmas := url.Values{"_pragma": {
+		"busy_timeout(5000)",
+		"journal_mode(WAL)",
+		"synchronous(NORMAL)",
+		"foreign_keys(1)",
+		"temp_store(MEMORY)",
+	}}.Encode()
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + pragmas
+}
+
 func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 	dbLogger := gormlogger.New(log.New(os.Stderr, "", log.LstdFlags), gormlogger.Config{
 		SlowThreshold:             time.Second,
@@ -48,7 +67,7 @@ func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 	case "postgres":
 		db, err = gorm.Open(postgres.Open(cfg.DatabaseURL), gormConfig)
 	case "sqlite":
-		db, err = gorm.Open(sqlite.Open(cfg.DatabasePath), gormConfig)
+		db, err = gorm.Open(sqlite.Open(sqliteDSN(cfg.DatabasePath)), gormConfig)
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", cfg.DatabaseDriver)
 	}
@@ -82,21 +101,6 @@ func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 	sqlDB.SetMaxIdleConns(maxIdleConns)
 	sqlDB.SetConnMaxIdleTime(5 * time.Minute)
 	sqlDB.SetConnMaxLifetime(30 * time.Minute)
-
-	if cfg.DatabaseDriver == "sqlite" {
-		pragmas := []string{
-			"PRAGMA journal_mode = WAL",
-			"PRAGMA synchronous = NORMAL",
-			"PRAGMA foreign_keys = ON",
-			"PRAGMA busy_timeout = 5000",
-			"PRAGMA temp_store = MEMORY",
-		}
-		for _, pragma := range pragmas {
-			if execErr := db.Exec(pragma).Error; execErr != nil {
-				return nil, fmt.Errorf("apply sqlite pragma %q: %w", pragma, execErr)
-			}
-		}
-	}
 
 	return db, nil
 }
