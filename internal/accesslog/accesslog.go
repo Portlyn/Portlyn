@@ -1,10 +1,11 @@
+// Package accesslog keeps the requests that visitors make, in daily files that
+// the dashboard can search, or in memory when there is no place for files.
 package accesslog
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ type Entry struct {
 	Status      int       `json:"status"`
 	LatencyMs   int64     `json:"latency_ms"`
 	Bytes       int       `json:"bytes"`
+	BytesIn     int64     `json:"bytes_in,omitempty"`
 	RemoteAddr  string    `json:"remote_addr"`
 	PeerAddr    string    `json:"peer_addr"`
 	UserAgent   string    `json:"user_agent"`
@@ -36,70 +38,156 @@ type Entry struct {
 	Operator    string    `json:"operator,omitempty"`
 }
 
-type Filter struct {
-	Host      string
-	ServiceID uint
-	Status    string
-	IP        string
-	Query     string
-	Outcome   string
-	Countries []string
-	ASNs      []uint32
-	Before    time.Time
+const (
+	OutcomeProxied = "proxied"
+	outcomeDenied  = "denied"
+
+	ResultRefused = "refused"
+	ResultSignIn  = "sign_in"
+)
+
+// Result tells visitors who were turned away from those who were only sent to
+// the sign-in page. Everything else is the outcome.
+func (e Entry) Result() string {
+	switch {
+	case e.Outcome != outcomeDenied:
+		return e.Outcome
+	case e.Reason == "login_required":
+		return ResultSignIn
+	default:
+		return ResultRefused
+	}
+}
+
+const (
+	AddressesFull  = "full"
+	AddressesShort = "short"
+	AddressesNone  = "none"
+
+	DefaultDays = 7
+)
+
+type Settings struct {
+	Off       bool
+	Days      int
+	Addresses string
 }
 
 type Options struct {
-	Capacity     int
+	// Dir is the folder for the daily files. Without it, or when it cannot be
+	// written, the last Capacity requests are kept in memory.
+	Dir      string
+	MaxBytes int64
+	Capacity int
+
+	// FilePath is one more plain file for other programs.
 	FilePath     string
 	MaxFileBytes int64
 	MaxFiles     int
-	Logger       *slog.Logger
+
+	// Settings is asked regularly, since another hub may have changed them.
+	Settings func(context.Context) (Settings, error)
+	// Observe sees every request before addresses are shortened, also while the
+	// log is off. It runs on the way of the request and has to be fast.
+	Observe func(Entry)
+	Logger  *slog.Logger
 }
 
-type Recorder struct {
-	mu      sync.RWMutex
-	entries []Entry
-	next    int
-	full    bool
+const (
+	queueSize         = 4096
+	housekeepingEvery = time.Minute
+	warnEvery         = time.Minute
+)
 
-	file    *rotatingFile
+type Recorder struct {
+	opts     Options
+	settings atomic.Pointer[Settings]
+	memory   *memory
+	files    *fileStore
+	plain    *rotatingFile
+	scans    chan struct{}
+
 	queue   chan Entry
-	done    chan struct{}
+	stop    chan struct{}
+	running sync.WaitGroup
 	dropped atomic.Uint64
-	logger  *slog.Logger
+	warned  time.Time
 }
 
 func New(opts Options) (*Recorder, error) {
-	capacity := opts.Capacity
-	if capacity <= 0 {
-		capacity = 2000
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.DiscardHandler)
 	}
-	r := &Recorder{entries: make([]Entry, capacity), logger: opts.Logger}
+	r := &Recorder{opts: opts, scans: make(chan struct{}, 2)}
+	// Until the settings are known, nothing is stored that may be unwanted.
+	r.settings.Store(&Settings{Off: opts.Settings != nil, Days: DefaultDays, Addresses: AddressesFull})
+	if err := r.Reload(context.Background()); err != nil {
+		opts.Logger.Warn("request log: reading the settings failed", "error", err)
+	}
+	if opts.Dir != "" {
+		files, err := openFileStore(opts.Dir, opts.MaxBytes, opts.Logger)
+		if err != nil {
+			opts.Logger.Warn("request log: the folder cannot be used, keeping only the latest requests in memory", "error", err)
+		}
+		r.files = files
+	}
+	if r.files == nil {
+		r.memory = newMemory(opts.Capacity)
+	}
 	if path := strings.TrimSpace(opts.FilePath); path != "" {
 		file, err := openRotatingFile(path, opts.MaxFileBytes, opts.MaxFiles)
 		if err != nil {
 			return nil, err
 		}
-		r.file = file
-		r.queue = make(chan Entry, 4096)
-		r.done = make(chan struct{})
-		go r.writeLoop()
+		r.plain = file
+	}
+	r.stop = make(chan struct{})
+	if r.files != nil || r.plain != nil {
+		r.queue = make(chan Entry, queueSize)
+		r.running.Go(r.writeLoop)
+	}
+	if r.files != nil || opts.Settings != nil {
+		r.running.Go(r.housekeeping)
 	}
 	return r, nil
 }
 
+// Reload applies the settings right away instead of within a minute.
+func (r *Recorder) Reload(ctx context.Context) error {
+	if r == nil || r.opts.Settings == nil {
+		return nil
+	}
+	settings, err := r.opts.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	if settings.Days <= 0 {
+		settings.Days = DefaultDays
+	}
+	r.settings.Store(&settings)
+	return nil
+}
+
+func (r *Recorder) Enabled() bool {
+	return r != nil && !r.settings.Load().Off
+}
+
+// Record never waits for the disk. When that is too slow, requests are missing
+// in the log.
 func (r *Recorder) Record(entry Entry) {
 	if r == nil {
 		return
 	}
-	r.mu.Lock()
-	r.entries[r.next] = entry
-	r.next = (r.next + 1) % len(r.entries)
-	if r.next == 0 {
-		r.full = true
+	if r.opts.Observe != nil {
+		r.opts.Observe(entry)
 	}
-	r.mu.Unlock()
-
+	settings := r.settings.Load()
+	if settings.Off {
+		return
+	}
+	if r.memory != nil {
+		r.memory.add(clean(entry, settings.Addresses))
+	}
 	if r.queue != nil {
 		select {
 		case r.queue <- entry:
@@ -109,99 +197,96 @@ func (r *Recorder) Record(entry Entry) {
 	}
 }
 
-func (r *Recorder) List(filter Filter, limit int) []Entry {
-	if r == nil {
-		return nil
-	}
-	if limit <= 0 || limit > 1000 {
-		limit = 200
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	size := r.next
-	if r.full {
-		size = len(r.entries)
-	}
-	var out []Entry
-	for i := 0; i < size && len(out) < limit; i++ {
-		index := (r.next - 1 - i + len(r.entries)) % len(r.entries)
-		entry := r.entries[index]
-		if filter.matches(entry) {
-			out = append(out, entry)
-		}
-	}
-	return out
-}
-
+// Close writes what is waiting. Requests that finish later are not recorded.
 func (r *Recorder) Close() {
-	if r == nil || r.queue == nil {
+	if r == nil {
 		return
 	}
-	close(r.queue)
-	<-r.done
+	close(r.stop)
+	r.running.Wait()
 }
 
 func (r *Recorder) writeLoop() {
-	defer close(r.done)
-	defer r.file.Close()
-	for entry := range r.queue {
-		line, err := json.Marshal(entry)
-		if err != nil {
-			continue
+	for {
+		select {
+		case entry := <-r.queue:
+			r.write(entry)
+		case <-r.stop:
+			for len(r.queue) > 0 {
+				r.write(<-r.queue)
+			}
+			if r.files != nil {
+				r.files.close()
+			}
+			if r.plain != nil {
+				_ = r.plain.Close()
+			}
+			return
 		}
-		if err := r.file.WriteLine(line); err != nil && r.logger != nil {
-			r.logger.Warn("access log write failed", "error", err)
-		}
-		if dropped := r.dropped.Swap(0); dropped > 0 && r.logger != nil {
-			r.logger.Warn("access log dropped entries because the disk was too slow", "count", dropped)
+		if len(r.queue) == 0 && r.files != nil {
+			r.warn(r.files.flush())
 		}
 	}
 }
 
-func (f Filter) matches(entry Entry) bool {
-	if entry.Time.IsZero() {
-		return false
+func (r *Recorder) write(entry Entry) {
+	entry = clean(entry, r.settings.Load().Addresses)
+	line, err := json.Marshal(entry)
+	if err != nil {
+		return
 	}
-	if !f.Before.IsZero() && !entry.Time.Before(f.Before) {
-		return false
+	if r.files != nil {
+		r.warn(r.files.append(entry, line))
 	}
-	if f.ServiceID != 0 && entry.ServiceID != f.ServiceID {
-		return false
+	if r.plain != nil {
+		r.warn(r.plain.WriteLine(line))
 	}
-	if f.Host != "" && !strings.Contains(entry.Host, strings.ToLower(f.Host)) {
-		return false
+	if r.dropped.Load() > 0 && time.Since(r.warned) > warnEvery {
+		r.warned = time.Now()
+		r.opts.Logger.Warn("request log: the disk was too slow, some requests are missing", "count", r.dropped.Swap(0))
 	}
-	if f.IP != "" && !strings.HasPrefix(entry.RemoteAddr, f.IP) {
-		return false
-	}
-	if f.Outcome != "" && entry.Outcome != f.Outcome {
-		return false
-	}
-	if len(f.Countries) > 0 && !slices.Contains(f.Countries, entry.Country) {
-		return false
-	}
-	if len(f.ASNs) > 0 && !slices.Contains(f.ASNs, entry.ASN) {
-		return false
-	}
-	if f.Status != "" && !statusMatches(f.Status, entry.Status) {
-		return false
-	}
-	if f.Query != "" {
-		query := strings.ToLower(f.Query)
-		if !strings.Contains(strings.ToLower(entry.Path), query) &&
-			!strings.Contains(strings.ToLower(entry.UserAgent), query) &&
-			!strings.Contains(strings.ToLower(entry.UserEmail), query) {
-			return false
-		}
-	}
-	return true
 }
 
-func statusMatches(filter string, status int) bool {
-	filter = strings.ToLower(strings.TrimSpace(filter))
-	if len(filter) == 3 && strings.HasSuffix(filter, "xx") && filter[0] >= '1' && filter[0] <= '5' {
-		return status/100 == int(filter[0]-'0')
+func (r *Recorder) warn(err error) {
+	if err != nil && time.Since(r.warned) > warnEvery {
+		r.warned = time.Now()
+		r.opts.Logger.Warn("request log: writing failed", "error", err)
 	}
-	value, err := strconv.Atoi(filter)
-	return err == nil && value == status
+}
+
+func (r *Recorder) housekeeping() {
+	ticker := time.NewTicker(housekeepingEvery)
+	defer ticker.Stop()
+	for {
+		if err := r.Reload(context.Background()); err != nil {
+			r.opts.Logger.Warn("request log: reading the settings failed", "error", err)
+		}
+		if r.files != nil {
+			if err := r.files.tidy(time.Now(), r.settings.Load().Days); err != nil {
+				r.opts.Logger.Warn("request log: tidying up failed", "error", err)
+			}
+		}
+		select {
+		case <-r.stop:
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// Tidy removes what is older than the settings allow without waiting for the
+// next round.
+func (r *Recorder) Tidy() error {
+	if r == nil || r.files == nil {
+		return nil
+	}
+	return r.files.tidy(time.Now(), r.settings.Load().Days)
+}
+
+// Usage is the space all files take, and when the oldest one begins.
+func (r *Recorder) Usage() (bytes int64, since time.Time) {
+	if r == nil || r.files == nil {
+		return 0, time.Time{}
+	}
+	return r.files.usage()
 }
