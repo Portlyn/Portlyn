@@ -5,7 +5,7 @@ description: Name your networks, decide by where a visitor comes from, and close
 
 ## Named networks
 
-**Access**, **Networks** gives addresses a name, such as Home or Office. A name can be chosen wherever a service, a port, a service group, a rule or a maintenance page takes addresses. There are three kinds:
+**Network**, **Networks** gives addresses a name, such as Home or Office. A name can be chosen wherever a service, a port, a service group, a rule or a maintenance page takes addresses. There are three kinds:
 
 - **Addresses**: a list of IP addresses and ranges.
 - **Public address of a node**: follows the node when its provider hands out a new address. The hub takes the address from the tunnel and from the heartbeat, for IPv6 it takes the whole `/64`. It forgets an address 15 minutes after the node was last seen with it.

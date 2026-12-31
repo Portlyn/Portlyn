@@ -100,13 +100,17 @@ function Domains() {
     drawer.show(domain);
   };
 
-  // Failed certificates link here with ?id=3.
+  // Failed certificates link here with ?id=3, the first steps with ?new.
   const followed = useRef(false);
   useEffect(() => {
     if (!items || followed.current) return;
     followed.current = true;
     const wanted = items.find((item) => String(item.id) === params.get("id"));
     if (wanted) drawer.show(wanted);
+    if (params.has("new")) {
+      drawer.show(null);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   }, [items, params, drawer.show]);
 
   const servicesOf = (domain: Domain) => services.filter((service) => service.domain_id === domain.id).length;

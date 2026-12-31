@@ -2,7 +2,7 @@
 
 import { IconExternalLink, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { FoundContainers } from "@/components/services/found-containers";
 import { LabelledName } from "@/components/services/labelled-name";
@@ -49,6 +49,18 @@ export default function ServicesPage() {
   const containers = useContainers();
   const remove = useLayer<Service>();
   const { busy, run } = useAction();
+
+  // The first steps link here with ?new.
+  const followed = useRef(false);
+  const ready = domains.length > 0;
+  useEffect(() => {
+    if (!ready || followed.current) return;
+    followed.current = true;
+    if (new URLSearchParams(window.location.search).has("new")) {
+      create.show(null);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  });
 
   const nodeNames = new Map(nodes.map((node) => [node.id, node.name]));
   const groupNames = new Map(groups.map((group) => [group.id, group.name]));
@@ -144,8 +156,8 @@ export default function ServicesPage() {
         ) : domains.length === 0 ? (
           <Empty title="Add a domain first">
             Services get an address under your own domain.
-            <LinkButton href="/domains" variant="primary">
-              Domains
+            <LinkButton href="/domains?new" variant="primary">
+              Add domain
             </LinkButton>
           </Empty>
         ) : (
