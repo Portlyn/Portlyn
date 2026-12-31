@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/limits"
 	"portlyn/internal/webterm"
 )
 
@@ -131,7 +132,8 @@ func (m *Manager) terminalStillAllowed(r *http.Request, opened Route, userID uin
 			return false
 		}
 		clientIP, err := m.realClientIP(r)
-		if err != nil || m.limits.Check(route.limits(), clientIP) != "" {
+		// An outage of CrowdSec must not cut sessions that are open already.
+		if err != nil || m.limits.CheckRules(route.limits(), clientIP) != "" || m.limits.CheckReputation(clientIP) == limits.CrowdSec {
 			return false
 		}
 		if rule := matchAccessRule(route.AccessRules, clientIP, terminalConnPath); rule != nil && rule.Action == domain.AccessRuleDeny {

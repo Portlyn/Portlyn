@@ -161,6 +161,30 @@ func TestTerminalAccessIsCheckedAgain(t *testing.T) {
 	}
 }
 
+type crowdSec struct{ down, listed bool }
+
+func (c crowdSec) IsBlocked(net.IP) (bool, string) { return c.listed, "" }
+func (c crowdSec) Healthy() bool                   { return !c.down }
+func (c crowdSec) Enabled() bool                   { return true }
+
+func TestCrowdSecAndOpenTerminals(t *testing.T) {
+	gate := terminalGate(t, nil)
+	login, handover := gate.signIn(t, "lena@example.com", boxHost, "/")
+	r := httptest.NewRequest(http.MethodGet, "https://"+boxHost+terminalConnPath, nil)
+	r.RemoteAddr = "203.0.113.5:12345"
+	r.AddCookie(hostCookie(t, handover))
+	opened, _ := gate.manager.matchRoute(context.Background(), boxHost, "/")
+	allowed := gate.manager.terminalStillAllowed(r, opened, login.User.ID)
+	gate.manager.limits.Reputation = crowdSec{down: true}
+	if !allowed(context.Background()) {
+		t.Fatal("an outage ended the session")
+	}
+	gate.manager.limits.Reputation = crowdSec{listed: true}
+	if allowed(context.Background()) {
+		t.Fatal("a listed address stays connected")
+	}
+}
+
 func TestTerminalTargetsRespectTheLimitsOfTheProxy(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
