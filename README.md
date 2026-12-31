@@ -49,6 +49,7 @@ The hub runs as a standalone binary on a Linux host or as a Docker Compose stack
 
 - Per service routes by domain and path
 - Raw TCP and UDP port forwards for game servers, SSH and the like, directly or through a node
+- Finds Docker and Podman containers on the hub and its nodes and publishes them with one click or by label
 - Access modes: `public`, `authenticated`, `restricted`
 - Access methods per route: session, OIDC SSO, PIN, email code, magic link
 - User groups and service groups for reusable policy
