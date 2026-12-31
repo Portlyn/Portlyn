@@ -1,7 +1,6 @@
 import type { Tone } from "@/components/ui/status";
 import { countryName } from "@/lib/countries";
 import { formatDateTime } from "@/lib/format";
-import type { Service } from "@/lib/types";
 
 export interface ExplainStep {
   name: string;
@@ -28,6 +27,8 @@ export interface Check {
 }
 
 const decisions: Record<string, string> = {
+  deny_paused: "The service is paused.",
+  deny_maintenance: "The service is under maintenance.",
   deny_not_deployed: "The service is not live yet.",
   deny_blocklist: "The address is in the blocked networks.",
   deny_allowlist: "The address is not in the allowed networks.",
@@ -46,6 +47,8 @@ const decisions: Record<string, string> = {
 
 const labels: Record<string, string> = {
   service_deployed: "Service",
+  service_enabled: "Paused",
+  maintenance: "Maintenance",
   ip_blocklist: "Blocked networks",
   ip_allowlist: "Allowed networks",
   reputation: "CrowdSec",
@@ -73,6 +76,8 @@ function stepText({ name, status, message }: ExplainStep, asked: Asked) {
       const deployed = /deployed at (\S+?)\.$/.exec(message)?.[1];
       return passed ? `Live since ${formatDateTime(deployed)}` : "Not live yet, no request is answered";
     }
+    case "service_enabled":
+      return "No request is answered";
     case "ip_blocklist":
       if (!asked.address) return "Not checked without an address";
       return passed ? "The address is not blocked" : "The address is blocked";
@@ -118,12 +123,8 @@ function checksFrom(response: ExplainResponse, asked: Asked): Check[] {
   }));
 }
 
-export function evaluate(service: Service, response: ExplainResponse, asked: Asked) {
+export function evaluate(response: ExplainResponse, asked: Asked) {
   const checks = checksFrom(response, asked);
-  if (!service.enabled) {
-    checks.unshift({ label: "Paused", tone: "bad", text: "No request is answered" });
-    return { allowed: false, tone: "bad" as Tone, text: "The service is paused.", checks };
-  }
   if (!response.allowed) {
     return { allowed: false, tone: "bad" as Tone, text: decisions[response.decision] ?? "The request is denied.", checks };
   }

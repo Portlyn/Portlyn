@@ -73,9 +73,6 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 	client, _ := netip.ParseAddr(strings.TrimSpace(req.ClientIP))
 
 	e := &explanation{}
-	if !item.Enabled {
-		e.check("service_enabled", "deny_paused", false, "", "Service is paused.")
-	}
 	deployed := "Service has never been deployed, no traffic will be served yet."
 	if item.LastDeployedAt != nil {
 		deployed = "Service deployed at " + item.LastDeployedAt.Format(time.RFC3339) + "."
@@ -83,6 +80,13 @@ func (s *Server) handleExplainServiceAccess(w stdhttp.ResponseWriter, r *stdhttp
 	e.check("service_deployed", "deny_not_deployed", item.LastDeployedAt != nil, deployed, deployed)
 
 	s.explainNetwork(e, item, client)
+	if !item.Enabled {
+		e.check("service_enabled", "deny_paused", false, "", "Service is paused.")
+	}
+	if maintenance := item.Delivery.Maintenance; maintenance.On {
+		e.check("maintenance", "deny_maintenance", limits.Contains(limits.ParsePrefixes(maintenance.Networks), client),
+			"Service is under maintenance, this network can still get in.", "Service is under maintenance.")
+	}
 	rule := explainRules(e, item, client, req.Path)
 	if rule != domain.AccessRuleAllow && rule != domain.AccessRuleDeny {
 		s.explainLogin(r.Context(), e, item, rule, strings.TrimSpace(req.UserEmail))

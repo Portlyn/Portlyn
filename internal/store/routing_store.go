@@ -31,7 +31,6 @@ func (s *SQLRoutingStore) GetRoutesForHost(ctx context.Context, host string) ([]
 	}
 	err := s.baseQuery(ctx).
 		Where(`LOWER("Domain"."name") IN ?`, candidates).
-		Where("services.enabled = ?", true).
 		Order("services.path asc").
 		Find(&services).Error
 	if err != nil {
@@ -40,7 +39,7 @@ func (s *SQLRoutingStore) GetRoutesForHost(ctx context.Context, host string) ([]
 	if err := loadTargets(s.db.WithContext(ctx), services); err != nil {
 		return nil, err
 	}
-	return filterRoutesByHost(s.toRouteConfigs(services), host), nil
+	return s.withHostRedirect(ctx, host, filterRoutesByHost(s.toRouteConfigs(services), host))
 }
 
 func (s *SQLRoutingStore) ListRoutes(ctx context.Context, filter routing.RouteFilter) ([]routing.RouteConfig, error) {
@@ -181,6 +180,8 @@ func (s *SQLRoutingStore) toRouteConfigs(services []domain.Service) []routing.Ro
 			AccessRules:           append([]domain.AccessRule{}, service.AccessRules...),
 			DeploymentRevision:    service.DeploymentRevision,
 			LastDeployedAt:        service.LastDeployedAt,
+			Paused:                !service.Enabled,
+			Delivery:              domain.StoredDelivery(service.Delivery),
 		})
 	}
 	return routes

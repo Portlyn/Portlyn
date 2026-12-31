@@ -42,6 +42,10 @@ func (m *Manager) EnsureDomain(ctx context.Context, base domain.Domain) ([]domai
 			wanted = append(wanted, wantedHost{domain.ServiceHost(service), base})
 		}
 	}
+	// Browsers only follow the redirect with a certificate for the name they came to.
+	if host := base.RedirectedHost(); host != "" {
+		wanted = append(wanted, wantedHost{host, base})
+	}
 	provider, err := m.ProviderFor(ctx, base)
 	if err != nil {
 		return nil, err
@@ -113,6 +117,15 @@ func (m *Manager) EnsureAll(ctx context.Context) error {
 	for _, service := range services {
 		if service.TLSMode == "offload" && service.Domain.ID != 0 {
 			wanted = append(wanted, wantedHost{domain.ServiceHost(service), service.Domain})
+		}
+	}
+	domains, err := m.domains.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, base := range domains {
+		if host := base.RedirectedHost(); host != "" {
+			wanted = append(wanted, wantedHost{host, base})
 		}
 	}
 	_, err = m.ensure(ctx, wanted)

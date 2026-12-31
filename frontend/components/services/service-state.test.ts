@@ -17,6 +17,11 @@ describe("service state", () => {
     expect(serviceState(service({ enabled: false }), now).label).toBe("Paused");
   });
 
+  it("tells services without a check apart from failed ones", () => {
+    expect(serviceState(service({ service_status: "maintenance" }), now)).toEqual({ tone: "warn", label: "Maintenance" });
+    expect(serviceState(service({ service_status: "redirect" }), now)).toEqual({ tone: "ok", label: "Redirect" });
+  });
+
   it("explains failed checks", () => {
     expect(answerProblem('Get "http://10.42.0.2:18103": context deadline exceeded')).toContain("1.5 seconds");
     expect(answerProblem("dial tcp 127.0.0.1:1: connect: connection refused")).toContain("Nothing runs");

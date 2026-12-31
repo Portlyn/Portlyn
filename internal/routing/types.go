@@ -39,6 +39,8 @@ type RouteConfig struct {
 	AccessRules           []domain.AccessRule   `json:"access_rules"`
 	DeploymentRevision    uint64                `json:"deployment_revision"`
 	LastDeployedAt        *time.Time            `json:"last_deployed_at,omitempty"`
+	Paused                bool                  `json:"paused"`
+	Delivery              domain.StoredDelivery `json:"delivery"`
 }
 
 type Store interface {

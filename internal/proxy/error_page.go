@@ -3,6 +3,7 @@ package proxy
 import (
 	"html/template"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -10,19 +11,24 @@ import (
 type visitorPage struct {
 	Title string
 	Text  string
+	Note  string
+	// Reload loads the page again after so many seconds.
+	Reload int
 	// Retry offers to load the same address again.
 	Retry bool
 	// Submit is the label of a button that posts to the same address.
 	Submit string
-	// Refresh loads the page again after so many seconds.
-	Refresh int
+	// Waiting shows that something is going on.
+	Waiting bool
 }
 
 const visitorPageStyle = `:root{color-scheme:dark}
 body{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;min-height:100vh;margin:0;padding:24px 20px;background:#18181b;color:#f4f4f5;font:14px/20px system-ui,sans-serif}
 main{width:100%;max-width:320px;margin:auto}
 h1{margin:0;font-size:20px;font-weight:600;line-height:26px;overflow-wrap:anywhere}
-p{margin:4px 0 0;color:#a9a9b2;overflow-wrap:anywhere}
+p{margin:4px 0 0;color:#a9a9b2;overflow-wrap:anywhere;white-space:pre-line}
+.brand{display:block;margin:0 0 20px;color:inherit;font-weight:600}
+img.brand{max-width:180px;max-height:48px}
 a,button{display:block;box-sizing:border-box;width:100%;margin-top:20px;padding:10px;border:0;border-radius:6px;background:#2b2b2f;box-shadow:inset 0 0 0 1px rgb(255 255 255/8%);color:inherit;font:500 14px/20px system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
 button{background:#7a55b3;color:#fff}
 .wait{height:4px;margin-top:20px;border-radius:2px;background:linear-gradient(90deg,#2b2b2f 40%,#a88bdc 50%,#2b2b2f 60%) 0 0/300% 100%;animation:wait 1.6s linear infinite}
@@ -35,27 +41,36 @@ var visitorPageTemplate = template.Must(template.New("visitor").Parse(`<!doctype
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-{{with .Refresh}}<meta http-equiv="refresh" content="{{.}}">{{end}}
-<title>{{.Title}}</title>
-<style>` + visitorPageStyle + `</style>
+{{if .Reload}}<meta http-equiv="refresh" content="{{.Reload}}">
+{{end}}<title>{{.Title}}</title>
+<style>` + visitorPageStyle + `{{.Look.Styles}}</style>
 <main>
+{{if .Look.Logo}}<img class="brand" src="{{.Look.Logo}}" alt="{{.Look.Name}}">{{else}}{{with .Look.Name}}<p class="brand">{{.}}</p>{{end}}{{end}}
 <h1>{{.Title}}</h1>
 {{with .Text}}<p>{{.}}</p>{{end}}
-{{if .Refresh}}<div class="wait"></div>{{end}}
+{{with .Note}}<p>{{.}}</p>{{end}}
+{{if .Waiting}}<div class="wait"></div>{{end}}
 {{if .Retry}}<a href="">Try again</a>{{end}}
 {{with .Submit}}<form method="post"><button>{{.}}</button></form>{{end}}
 </main>
 </html>
 `))
 
-func writeVisitorPage(w http.ResponseWriter, status int, page visitorPage) {
+func writeVisitorPage(w http.ResponseWriter, r *http.Request, status int, page visitorPage) {
+	look := lookFor(r)
+	if r.Method != http.MethodGet {
+		page.Reload = 0
+	}
 	header := w.Header()
 	header.Set("Content-Type", "text/html; charset=utf-8")
 	header.Set("Cache-Control", "no-store")
 	header.Set("Referrer-Policy", "no-referrer")
-	header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	header.Set("Content-Security-Policy", strings.TrimSuffix("default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; img-src "+look.images, "; img-src "))
 	w.WriteHeader(status)
-	_ = visitorPageTemplate.Execute(w, page)
+	_ = visitorPageTemplate.Execute(w, struct {
+		visitorPage
+		Look pageLook
+	}{page, look})
 }
 
 // refuse answers browsers with a page and everything else with JSON.
@@ -64,7 +79,7 @@ func refuse(w http.ResponseWriter, r *http.Request, status int, code, message st
 		writeProxyError(w, status, code, message)
 		return
 	}
-	writeVisitorPage(w, status, page)
+	writeVisitorPage(w, r, status, page)
 }
 
 func notFromHere(route Route, clientIP string) visitorPage {

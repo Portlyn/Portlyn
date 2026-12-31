@@ -59,6 +59,7 @@ type Manager struct {
 	forwarderHook             func(context.Context, domain.ForwarderReport)
 	targets                   *targetBook
 	wakes                     wakeBook
+	look                      lookSource
 }
 
 type RuntimeRoute struct {
@@ -99,6 +100,7 @@ type Route struct {
 	CompiledWindows       []compiledAccessWindow
 	AccessRules           []compiledAccessRule
 	DeploymentRevision    uint64
+	Standby               standby
 	ReverseProxyHandler   http.Handler
 	// Targets replaces the handler for services with several targets.
 	Targets []RouteTarget
@@ -225,6 +227,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		clientCertHeaderSecret:    options.ClientCertHeaderSecret,
 		accessLog:                 options.AccessLog,
 		deniedAudit:               newDenialThrottle(time.Minute, 60),
+		look:                      lookSource{auth: authService},
 	}
 	if options.EmbeddedAdminUI != nil {
 		manager.adminUI = withStaticSecurityHeaders(options.EmbeddedAdminUI, options.EmbeddedAdminUIScriptHashes)
@@ -383,6 +386,7 @@ func (m *Manager) RuntimeRoutes() []RuntimeRoute {
 func (m *Manager) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		startedAt := time.Now()
+		r = m.look.attach(r)
 		writer := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 		var matchedRoute *Route
 		var matchedRule *compiledAccessRule
@@ -473,6 +477,12 @@ func (m *Manager) Handler() http.Handler {
 			reason = string(refused)
 			return
 		}
+		if closed := m.closedFor(r, route); closed != "" {
+			refuseClosed(writer, r, route, closed)
+			outcome = "closed"
+			reason = closed
+			return
+		}
 
 		if len(route.AccessRules) > 0 {
 			if clientIP, err := m.realClientIP(r); err == nil {
@@ -548,6 +558,10 @@ func (m *Manager) Handler() http.Handler {
 		if degraded, degradedReason := m.isTargetDegraded(route.TargetURL); degraded && route.Targets == nil {
 			outcome = "degraded"
 			reason = degradedReason
+			if route.Standby.WhenDown {
+				refuseForMaintenance(writer, r, route)
+				return
+			}
 			refuse(writer, r, http.StatusServiceUnavailable, "target_degraded", "target temporarily degraded after repeated upstream failures", notAnswering(route))
 			return
 		}

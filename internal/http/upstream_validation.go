@@ -34,7 +34,7 @@ func upstreamTLSClientConfig(item domain.Service) *tls.Config {
 		}
 	}
 	if item.UpstreamSkipVerify {
-		return &tls.Config{InsecureSkipVerify: true}
+		return &tls.Config{InsecureSkipVerify: true, ServerName: serverName}
 	}
 	if serverName != "" {
 		return &tls.Config{ServerName: serverName}

@@ -176,6 +176,9 @@ func (s *Scanner) RunOnce(ctx context.Context) {
 		return
 	}
 	for _, service := range services {
+		if service.Resting() != "" {
+			continue
+		}
 		report := s.ScanService(ctx, service)
 		if report == nil {
 			continue

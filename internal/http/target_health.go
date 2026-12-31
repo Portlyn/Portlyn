@@ -133,7 +133,7 @@ func (s *Server) knownStates(ctx context.Context) map[stateKey]domain.MonitorSta
 // to it. One that may just be asleep has time, unless somebody woke it.
 func checkIsDue(item domain.Service, known map[stateKey]domain.MonitorState, now time.Time) bool {
 	state, seen := known[stateKey{domain.MonitorKindService, item.ID}]
-	if item.HealthInterval <= minHealthInterval || !seen || !item.Enabled || item.LastDeployedAt == nil {
+	if item.HealthInterval <= minHealthInterval || !seen || item.Resting() != "" || item.LastDeployedAt == nil {
 		return true
 	}
 	if state.CheckedAt.Before(*item.LastDeployedAt) || (!state.OK && state.Reason != healthAsleep) {

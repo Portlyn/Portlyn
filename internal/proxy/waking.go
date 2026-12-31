@@ -92,13 +92,16 @@ func (m *Manager) waitForWake(w http.ResponseWriter, r *http.Request, route Rout
 	}
 	header := w.Header()
 	if !waiting {
+		if route.Standby.WhenDown {
+			return false
+		}
 		header.Set("Retry-After", strconv.Itoa(int(wakePause.Seconds())))
 		refuse(w, r, http.StatusServiceUnavailable, "target_asleep", "the machine did not wake up", visitorPage{Title: route.ServiceName + " did not wake up", Text: "Try again in a few minutes.", Retry: true})
 		return true
 	}
 	page := visitorPage{Title: "Waking up " + route.ServiceName, Text: "It opens here as soon as it answers.", Retry: true}
 	if r.Method == http.MethodGet {
-		page.Retry, page.Refresh = false, int(wakeRefresh.Seconds())
+		page.Retry, page.Reload, page.Waiting = false, int(wakeRefresh.Seconds()), true
 	}
 	header.Set("Retry-After", strconv.Itoa(int(wakeRefresh.Seconds())))
 	refuse(w, r, http.StatusServiceUnavailable, "target_waking", "the machine is waking up, try again shortly", page)

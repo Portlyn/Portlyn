@@ -17,6 +17,8 @@ export function isWaking(target: Pick<ServiceTarget, "status" | "woken_at">, now
 
 export function serviceState(service: Service, now = Date.now()): { tone: Tone; label: string } {
   if (!service.enabled) return { tone: "off", label: "Paused" };
+  if (service.service_status === "maintenance") return { tone: "warn", label: "Maintenance" };
+  if (service.service_status === "redirect") return { tone: "ok", label: "Redirect" };
   if (service.service_status === "healthy") return { tone: "ok", label: "Online" };
   if (service.targets?.some((target) => isWaking(target, now))) return { tone: "wait", label: "Waking up" };
   if (service.service_status === "asleep") return { tone: "off", label: "Asleep" };

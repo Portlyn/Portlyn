@@ -3,12 +3,14 @@
 import { useState } from "react";
 
 import { WhoFields } from "@/components/access/who-fields";
-import { Form } from "@/components/ui/field";
+import { Form, Segments } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { type AccessDraft, accessPayload, accessProblem, authPolicyOf } from "@/lib/service-access";
+import { buildServiceHostname } from "@/lib/service-host";
 import { serviceTemplates } from "@/lib/service-templates";
 import type { Domain, Group, Node } from "@/lib/types";
 import { type AddressDraft, AddressFields, addressProblem } from "./address-fields";
+import { newRedirect, RedirectFields, redirectPayload } from "./redirect-fields";
 import { joinTarget, targetProblem } from "./service-state";
 import { type TargetDraft, TargetFields } from "./target-fields";
 
@@ -37,7 +39,11 @@ export function NewServiceForm({
   });
   const [target, setTarget] = useState<TargetDraft>({ scheme: "http", host: "", port: "", path: "", nodeID: null, mac: "", passHost: false, skipVerify: false });
   const [access, setAccess] = useState<AccessDraft>({ who: "account", sso: false, members: [], pin: "", hint: "", emails: [] });
+  const [kind, setKind] = useState<"app" | "redirect">("app");
+  const [redirect, setRedirect] = useState(newRedirect);
   const [checked, setChecked] = useState(false);
+  const ownHost = buildServiceHostname(domains.find((item) => String(item.id) === address.domainID)?.name, address.subdomain);
+  const ownPath = address.path.trim() || "/";
 
   const accessProblems = accessProblem(access, false);
 
@@ -52,6 +58,25 @@ export function NewServiceForm({
       who: chosen.adminOnly ? "members" : chosen.public ? "public" : "account",
       members: chosen.adminOnly ? ["role:admin"] : []
     }));
+  };
+
+  const submitRedirect = () => {
+    const payload = redirectPayload(redirect, ownHost, ownPath);
+    if (!payload || Object.values(addressProblem(address)).some(Boolean)) {
+      setChecked(true);
+      return;
+    }
+    onSubmit({
+      name: address.name.trim(),
+      domain_id: Number(address.domainID),
+      subdomain: address.subdomain.trim(),
+      path: address.path.trim() || "/",
+      login_hosts: address.loginHosts,
+      tls_mode: "offload",
+      access_policy: { access_mode: "public", allowed_roles: [], allowed_groups: [], allowed_service_groups: [] },
+      auth_policy: "public",
+      ...payload
+    });
   };
 
   const submit = () => {
@@ -79,17 +104,34 @@ export function NewServiceForm({
   };
 
   return (
-    <Form id={id} onSubmit={submit}>
-      <Select
-        label="App"
-        value={template}
-        clearLabel="Something else"
-        options={serviceTemplates.map((item) => ({ value: item.name, label: item.name }))}
-        onChange={choose}
+    <Form id={id} onSubmit={kind === "app" ? submit : submitRedirect}>
+      <Segments
+        label="Kind"
+        value={kind}
+        onChange={setKind}
+        options={[
+          { value: "app", label: "App" },
+          { value: "redirect", label: "Redirect" }
+        ]}
       />
+      {kind === "app" ? (
+        <Select
+          label="App"
+          value={template}
+          clearLabel="Something else"
+          options={serviceTemplates.map((item) => ({ value: item.name, label: item.name }))}
+          onChange={choose}
+        />
+      ) : null}
       <AddressFields draft={address} onChange={(next) => setAddress({ ...address, ...next })} domains={domains} checked={checked} />
-      <TargetFields draft={target} onChange={(next) => setTarget({ ...target, ...next })} nodes={nodes} checked={checked} short />
-      <WhoFields draft={access} onChange={(next) => setAccess({ ...access, ...next })} groups={groups} errors={checked ? accessProblems : {}} />
+      {kind === "app" ? (
+        <>
+          <TargetFields draft={target} onChange={(next) => setTarget({ ...target, ...next })} nodes={nodes} checked={checked} short />
+          <WhoFields draft={access} onChange={(next) => setAccess({ ...access, ...next })} groups={groups} errors={checked ? accessProblems : {}} />
+        </>
+      ) : (
+        <RedirectFields draft={redirect} onChange={(next) => setRedirect({ ...redirect, ...next })} ownHost={ownHost} ownPath={ownPath} checked={checked} />
+      )}
     </Form>
   );
 }

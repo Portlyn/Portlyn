@@ -9,6 +9,10 @@ import { CertificatePanel } from "@/components/services/certificate-panel";
 import { AddressForm, TargetForm } from "@/components/services/edit-forms";
 import { ExposurePanel } from "@/components/services/exposure-panel";
 import { HealthForm } from "@/components/services/health-form";
+import { MaintenanceForm, MaintenanceNotice } from "@/components/services/maintenance-form";
+import { MoreForm } from "@/components/services/more-form";
+import { MorePanel } from "@/components/services/more-panel";
+import { RedirectForm, RedirectPanel } from "@/components/services/redirect-fields";
 import { RecentRequests } from "@/components/services/recent-requests";
 import { RulesForm } from "@/components/services/rules-form";
 import { RulesPanel } from "@/components/services/rules-panel";
@@ -24,6 +28,7 @@ import { LoadError } from "@/components/ui/notice";
 import { Columns } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
 import { apiFetch } from "@/lib/api";
+import { deliveryOf } from "@/lib/service-delivery";
 import { isWildcardHost, serviceHostname } from "@/lib/service-host";
 import type { Domain, ExposureReport, Group, Node, Service, ServiceTarget, WakeAnswer } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
@@ -32,14 +37,16 @@ import { useResource } from "@/lib/use-resource";
 
 const FORM = "service-form";
 
-type Layer = "address" | "access" | "rules" | "target" | "health" | "share" | "delete";
+type Layer = "address" | "access" | "rules" | "target" | "health" | "maintenance" | "more" | "share" | "delete";
 
 const titles: Partial<Record<Layer, string>> = {
   address: "Name and address",
   access: "Access",
   rules: "Rules",
   target: "Target",
-  health: "Health check"
+  health: "Health check",
+  maintenance: "Maintenance",
+  more: "More"
 };
 
 function ServiceDetail({ id }: { id: number }) {
@@ -79,6 +86,7 @@ function ServiceDetail({ id }: { id: number }) {
 
   const item = service.data;
   const [domains, nodes, groups, reports] = around.data;
+  const redirect = Boolean(deliveryOf(item).redirect);
   const shows = (name: Layer) => layer.open && layer.item === name;
 
   const save = async (payload: Record<string, unknown>) => {
@@ -117,8 +125,14 @@ function ServiceDetail({ id }: { id: number }) {
     address: <AddressForm id={FORM} service={item} domains={domains} onSubmit={(payload) => void save(payload)} />,
     access: <AccessForm id={FORM} service={item} groups={groups} onSubmit={(payload) => void save(payload)} />,
     rules: <RulesForm id={FORM} rules={item.access_rules ?? []} onSubmit={(rules) => void save({ access_rules: rules })} />,
-    target: <TargetForm id={FORM} service={item} target={target} nodes={nodes} onSubmit={(payload) => void save(payload)} />,
-    health: <HealthForm id={FORM} service={item} onSubmit={(payload) => void save(payload)} />
+    target: redirect ? (
+      <RedirectForm id={FORM} service={item} onSubmit={(payload) => void save(payload)} />
+    ) : (
+      <TargetForm id={FORM} service={item} target={target} nodes={nodes} onSubmit={(payload) => void save(payload)} />
+    ),
+    health: <HealthForm id={FORM} service={item} onSubmit={(payload) => void save(payload)} />,
+    maintenance: <MaintenanceForm id={FORM} service={item} onSubmit={(maintenance) => void save({ delivery: { maintenance } })} />,
+    more: <MoreForm id={FORM} service={item} onSubmit={(payload) => void save(payload)} />
   };
   const form = layer.item ? forms[layer.item] : undefined;
 
@@ -130,43 +144,54 @@ function ServiceDetail({ id }: { id: number }) {
       <Columns
         aside={
           <>
-            <TargetPanel
-              service={item}
-              nodes={nodes}
-              onEdit={(next) => {
-                setTarget(next);
-                layer.show("target");
-              }}
-              onCheck={() => layer.show("health")}
-              onSave={(payload) => void save(payload)}
-              onWake={(next) => void wake(next)}
-            />
+            {redirect ? (
+              <RedirectPanel service={item} onEdit={() => layer.show("target")} />
+            ) : (
+              <TargetPanel
+                service={item}
+                nodes={nodes}
+                onEdit={(next) => {
+                  setTarget(next);
+                  layer.show("target");
+                }}
+                onCheck={() => layer.show("health")}
+                onSave={(payload) => void save(payload)}
+                onWake={(next) => void wake(next)}
+              />
+            )}
             <CertificatePanel service={item} />
-            {isWildcardHost(serviceHostname(item)) ? null : (
+            {redirect || isWildcardHost(serviceHostname(item)) ? null : (
               <ExposurePanel service={item} report={reports.find((report) => report.service_id === item.id)} onChecked={around.reload} />
             )}
           </>
         }
       >
         {service.error ? <LoadError message={service.error} onRetry={service.reload} /> : null}
+        <MaintenanceNotice service={item} busy={busy} onEnd={() => void save({ delivery: { maintenance: { on: false } } })} />
         <ServiceTitle
           service={item}
           onEdit={() => layer.show("address")}
           onShare={() => layer.show("share")}
           onToggle={() => void save({ enabled: !item.enabled })}
+          onMaintenance={() => layer.show("maintenance")}
           onApply={() => void apply()}
           onDelete={() => layer.show("delete")}
         />
         <AccessPanel service={item} groupNames={new Map(groups.map((group) => [group.id, group.name]))} onEdit={() => layer.show("access")} />
         <RulesPanel rules={item.access_rules ?? []} onEdit={() => layer.show("rules")} />
-        <UptimePanel serviceID={item.id} />
+        {redirect ? null : (
+          <>
+            <MorePanel service={item} onEdit={() => layer.show("more")} />
+            <UptimePanel serviceID={item.id} />
+          </>
+        )}
         <RecentRequests serviceID={item.id} />
       </Columns>
 
       <Drawer
         open={layer.open && form !== undefined}
         onClose={layer.close}
-        title={layer.item ? titles[layer.item] : ""}
+        title={layer.item === "target" && redirect ? "Redirect" : layer.item ? titles[layer.item] : ""}
         footer={<DrawerButtons form={FORM} busy={busy} onCancel={layer.close} />}
       >
         {form}

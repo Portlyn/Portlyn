@@ -72,7 +72,7 @@ export function TargetFields({
       {draft.scheme === "https" ? (
         <Switch
           label="Accept any certificate"
-          hint="For targets with a self-signed certificate"
+          hint={draft.skipVerify ? "Others in the network of the target could read along" : "For targets with a self-signed certificate"}
           checked={draft.skipVerify}
           onChange={(skipVerify) => onChange({ skipVerify })}
         />

@@ -51,7 +51,7 @@ func routeTo(targets ...domain.ServiceTarget) routing.RouteConfig {
 	return route
 }
 
-func askWith(m *Manager, method, body string, change func(*http.Request)) *httptest.ResponseRecorder {
+func request(m *Manager, method, body string, change func(*http.Request)) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "http://app.example.com/", strings.NewReader(body))
 	req.RemoteAddr = "203.0.113.5:12345"
 	if change != nil {
@@ -67,7 +67,7 @@ func TestTheNextTargetTakesOverAndHandsBack(t *testing.T) {
 	m := newRuntimeManager(routeTo(domain.ServiceTarget{URL: first.URL}, domain.ServiceTarget{URL: second.URL}))
 	expect := func(method, body, want string) {
 		t.Helper()
-		if rec := askWith(m, method, body, nil); rec.Code != http.StatusOK || rec.Body.String() != want {
+		if rec := request(m, method, body, nil); rec.Code != http.StatusOK || rec.Body.String() != want {
 			t.Fatalf("%s answered %d %q, want %q", method, rec.Code, rec.Body.String(), want)
 		}
 	}
@@ -110,10 +110,10 @@ func TestAPostIsNotSentTwice(t *testing.T) {
 		tunnel := fakeNodeTunnel{"10.42.0.3:20001": broken.Listener.Addr().String()}
 		return NewManager(newFakeRoutingStore(route), NewInMemoryConfigCache(), NewInMemoryConfigBus(), nil, nil, nil, nil, ManagerOptions{TunnelDialer: tunnel})
 	}
-	if rec := askWith(manager(), http.MethodPost, "pay", nil); rec.Code != http.StatusBadGateway || received.Load() != 1 {
+	if rec := request(manager(), http.MethodPost, "pay", nil); rec.Code != http.StatusBadGateway || received.Load() != 1 {
 		t.Fatalf("got %d after %d deliveries", rec.Code, received.Load())
 	}
-	if rec := askWith(manager(), http.MethodGet, "", nil); rec.Body.String() != "other " {
+	if rec := request(manager(), http.MethodGet, "", nil); rec.Body.String() != "other " {
 		t.Fatalf("a safe request must move on: %d %q", rec.Code, rec.Body.String())
 	}
 }
@@ -123,12 +123,12 @@ func TestATargetWithoutItsNodeIsNeverAskedDirectly(t *testing.T) {
 	local := app(t, "something on the hub")
 	lost := domain.ServiceTarget{URL: local.URL, NodeID: &node}
 	m := newRuntimeManager(routeTo(lost))
-	if rec := askWith(m, http.MethodGet, "", nil); rec.Code != http.StatusServiceUnavailable {
+	if rec := request(m, http.MethodGet, "", nil); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
 	}
 	other := app(t, "other ")
 	m = newRuntimeManager(routeTo(lost, domain.ServiceTarget{URL: other.URL}))
-	if rec := askWith(m, http.MethodGet, "", nil); rec.Body.String() != "other " {
+	if rec := request(m, http.MethodGet, "", nil); rec.Body.String() != "other " {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
 	}
 }
@@ -142,7 +142,7 @@ func TestAHangingConnectionMovesOn(t *testing.T) {
 	m := newRuntimeManager(routeTo(domain.ServiceTarget{URL: silent.URL}, domain.ServiceTarget{URL: other.URL}))
 	time.AfterFunc(quickDialTimeout/2, func() { _ = silent.Listener.Close() })
 	started := time.Now()
-	if rec := askWith(m, http.MethodGet, "", nil); rec.Body.String() != "other " || time.Since(started) > 3*quickDialTimeout {
+	if rec := request(m, http.MethodGet, "", nil); rec.Body.String() != "other " || time.Since(started) > 3*quickDialTimeout {
 		t.Fatalf("got %d %q after %s", rec.Code, rec.Body.String(), time.Since(started))
 	}
 }
@@ -154,7 +154,7 @@ func TestSpreadVisitorsStayOnTheirTarget(t *testing.T) {
 	m := newRuntimeManager(route)
 	seen := map[string]*http.Cookie{}
 	for range 4 {
-		rec := askWith(m, http.MethodGet, "", nil)
+		rec := request(m, http.MethodGet, "", nil)
 		cookies := rec.Result().Cookies()
 		if len(cookies) != 1 || !cookies[0].HttpOnly {
 			t.Fatalf("cookies %v", cookies)
@@ -169,13 +169,13 @@ func TestSpreadVisitorsStayOnTheirTarget(t *testing.T) {
 	}
 	for answer, cookie := range seen {
 		for range 3 {
-			if rec := askWith(m, http.MethodGet, "", with(cookie)); rec.Body.String() != answer || len(rec.Result().Cookies()) != 0 {
+			if rec := request(m, http.MethodGet, "", with(cookie)); rec.Body.String() != answer || len(rec.Result().Cookies()) != 0 {
 				t.Fatalf("moved from %q to %q", answer, rec.Body.String())
 			}
 		}
 	}
 	second.Close()
-	rec := askWith(m, http.MethodGet, "", with(seen["second "]))
+	rec := request(m, http.MethodGet, "", with(seen["second "]))
 	if rec.Body.String() != "first " || rec.Result().Cookies()[0].Value != seen["first "].Value {
 		t.Fatalf("%q %v", rec.Body.String(), rec.Result().Cookies())
 	}
@@ -216,7 +216,7 @@ func browser(r *http.Request) { r.Header.Set("Accept", "text/html") }
 
 func TestVisitorsWaitForASleepingMachine(t *testing.T) {
 	m, packets := sleepingManager(t, domain.AccessModePublic)
-	rec := askWith(m, http.MethodGet, "", browser)
+	rec := request(m, http.MethodGet, "", browser)
 	if body := rec.Body.String(); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "5" ||
 		!strings.Contains(body, `http-equiv="refresh" content="5"`) || !strings.Contains(body, "Waking up svc") {
 		t.Fatalf("%d %v %s", rec.Code, rec.Header(), body)
@@ -229,7 +229,7 @@ func TestVisitorsWaitForASleepingMachine(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no packet")
 	}
-	rec = askWith(m, http.MethodGet, "", nil)
+	rec = request(m, http.MethodGet, "", nil)
 	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "5" || !strings.Contains(rec.Body.String(), "target_waking") {
 		t.Fatalf("%d %v %s", rec.Code, rec.Header(), rec.Body.String())
 	}
@@ -238,29 +238,29 @@ func TestVisitorsWaitForASleepingMachine(t *testing.T) {
 		t.Fatal("two packets within a minute")
 	case <-time.After(100 * time.Millisecond):
 	}
-	if rec = askWith(m, http.MethodPost, "x", browser); strings.Contains(rec.Body.String(), "refresh") {
+	if rec = request(m, http.MethodPost, "x", browser); strings.Contains(rec.Body.String(), "refresh") {
 		t.Fatal("a form must not be repeated as a different request")
 	}
 }
 
 func TestWaitingEnds(t *testing.T) {
 	m, _ := sleepingManager(t, domain.AccessModePublic)
-	askWith(m, http.MethodGet, "", browser)
+	request(m, http.MethodGet, "", browser)
 	wait := m.wakes.waits[1]
 	wait.started = wait.started.Add(-wakeLimit)
-	rec := askWith(m, http.MethodGet, "", browser)
+	rec := request(m, http.MethodGet, "", browser)
 	if body := rec.Body.String(); strings.Contains(body, "refresh") || !strings.Contains(body, "did not wake up") {
 		t.Fatal(body)
 	}
 	wait.visited = wait.visited.Add(-wakeForgotten)
-	if rec = askWith(m, http.MethodGet, "", browser); !strings.Contains(rec.Body.String(), "Waking up") {
+	if rec = request(m, http.MethodGet, "", browser); !strings.Contains(rec.Body.String(), "Waking up") {
 		t.Fatal("trying again later must start over")
 	}
 }
 
 func TestNobodyWakesAMachineWithoutBeingLetIn(t *testing.T) {
 	m, packets := sleepingManager(t, domain.AccessModeAuthenticated)
-	rec := askWith(m, http.MethodOptions, "", func(r *http.Request) {
+	rec := request(m, http.MethodOptions, "", func(r *http.Request) {
 		r.Body, r.ContentLength = http.NoBody, 0
 		r.Header.Set("Origin", "https://elsewhere.example")
 		r.Header.Set("Access-Control-Request-Method", "GET")
@@ -272,7 +272,7 @@ func TestNobodyWakesAMachineWithoutBeingLetIn(t *testing.T) {
 	blocked.BlockCIDRs = []string{"203.0.113.0/24"}
 	refusing := newRuntimeManager(blocked)
 	refusing.SetWaker(m.wakes.waker)
-	if rec := askWith(refusing, http.MethodGet, "", nil); rec.Code != http.StatusForbidden {
+	if rec := request(refusing, http.MethodGet, "", nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("got %d", rec.Code)
 	}
 	select {

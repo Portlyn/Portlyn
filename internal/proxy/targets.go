@@ -33,7 +33,9 @@ type RouteTarget struct {
 type attempt struct {
 	err      error
 	state    atomic.Int32
-	answered func(*http.Response)
+	answered func()
+	// stick sets the cookie of the visitor for this target.
+	stick func(http.Header)
 }
 
 const (
@@ -47,11 +49,11 @@ func (a *attempt) lost() bool {
 	return a.state.Load() == attemptLost
 }
 
-func (a *attempt) respond(resp *http.Response) error {
+func (a *attempt) respond() error {
 	if !a.state.CompareAndSwap(0, attemptAnswered) {
 		return errTargetLost
 	}
-	a.answered(resp)
+	a.answered()
 	return nil
 }
 
@@ -123,6 +125,7 @@ func (m *Manager) serveTargets(w http.ResponseWriter, r *http.Request, route *Ro
 	if r.Body != nil && r.Body != http.NoBody {
 		r.Body = io.NopCloser(r.Body)
 	}
+	var last error
 	unreachable, sent := false, false
 	for _, target := range order {
 		known := m.targets.rank(target.ID, route.Service.LastDeployedAt, time.Now()) > 0
@@ -132,9 +135,9 @@ func (m *Manager) serveTargets(w http.ResponseWriter, r *http.Request, route *Ro
 		if try.err == nil {
 			return "proxied", "upstream"
 		}
+		last = try.err
 		if r.Context().Err() != nil {
-			refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", notAnswering(*route))
-			return "proxied", "upstream"
+			break
 		}
 		dialFailed := notConnected(try.err)
 		// A node takes the connection first and hangs up when the target refuses.
@@ -153,10 +156,10 @@ func (m *Manager) serveTargets(w http.ResponseWriter, r *http.Request, route *Ro
 			break
 		}
 	}
-	if unreachable && mayWake && m.waitForWake(w, r, *route, sent) {
+	if unreachable && mayWake && r.Context().Err() == nil && m.waitForWake(w, r, *route, sent) {
 		return "waking", "target_asleep"
 	}
-	refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", notAnswering(*route))
+	m.unanswered(w, r, *route, last)
 	return "proxied", "upstream"
 }
 
@@ -173,11 +176,13 @@ func (m *Manager) tryTarget(w http.ResponseWriter, r *http.Request, route Route,
 			}
 		}).Stop
 	}
-	try.answered = func(resp *http.Response) {
+	try.answered = func() {
 		stop()
 		m.targets.answered(target.ID)
+	}
+	try.stick = func(header http.Header) {
 		if route.Service.SpreadTargets && target.ID != sticky {
-			m.stickToTarget(resp, r, route, target.ID)
+			m.stickToTarget(header, r, route, target.ID)
 		}
 	}
 	target.handler.ServeHTTP(w, r.WithContext(context.WithValue(ctx, attemptKey{}, try)))
@@ -254,8 +259,8 @@ func stickyTarget(r *http.Request, route Route) uint {
 }
 
 // stickToTarget keeps a visitor on one target, where the app has the session.
-func (m *Manager) stickToTarget(resp *http.Response, r *http.Request, route Route, targetID uint) {
-	resp.Header.Add("Set-Cookie", (&http.Cookie{
+func (m *Manager) stickToTarget(header http.Header, r *http.Request, route Route, targetID uint) {
+	header.Add("Set-Cookie", (&http.Cookie{
 		Name:     targetCookieName(route),
 		Value:    strconv.FormatUint(uint64(targetID), 10),
 		Path:     route.Path,

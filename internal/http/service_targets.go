@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	stdhttp "net/http"
@@ -35,6 +36,7 @@ type serviceTargetFields struct {
 	HealthPath     *string                 `json:"health_path" validate:"omitempty,max=255"`
 	HealthStatus   *int                    `json:"health_status"`
 	HealthInterval *int                    `json:"health_interval"`
+	Delivery       json.RawMessage         `json:"delivery"`
 }
 
 // applyTargetFields answers the request itself when something is wrong. The
@@ -53,6 +55,13 @@ func (s *Server) applyTargetFields(w stdhttp.ResponseWriter, ctx context.Context
 		item.HealthInterval = *req.HealthInterval
 	}
 	err := validateHealthCheck(*item)
+	if err == nil {
+		err = applyDelivery(item, req.Delivery)
+	}
+	redirect := item.Delivery.Redirect != nil
+	if err == nil && redirect && req.Targets != nil {
+		err = errors.New("a redirect has no targets, send its address as target_url")
+	}
 	if err == nil && req.Targets != nil {
 		item.Targets, err = s.targetsFromRequest(ctx, current, *req.Targets)
 	}
@@ -64,6 +73,10 @@ func (s *Server) applyTargetFields(w stdhttp.ResponseWriter, ctx context.Context
 	if err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return false
+	}
+	if redirect {
+		item.Targets, item.NodeID, item.Node, item.SpreadTargets = nil, nil, nil, false
+		return true
 	}
 	if req.Targets == nil {
 		if len(item.Targets) > 0 {
@@ -159,6 +172,9 @@ type serviceTargetResponse struct {
 }
 
 func targetsResponse(item domain.Service, health serviceHealthInfo) []serviceTargetResponse {
+	if item.Delivery.Redirect != nil {
+		return []serviceTargetResponse{}
+	}
 	targets := item.AllTargets()
 	out := make([]serviceTargetResponse, 0, len(targets))
 	for _, target := range targets {

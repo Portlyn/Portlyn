@@ -125,6 +125,7 @@ func reverseProxyForTarget(target *url.URL, transport *http.Transport, routePath
 	normalizedRoutePath := normalizePath(routePath)
 
 	proxy.Director = func(req *http.Request) {
+		keepListedHeaders(req.Header)
 		incomingHost := req.Host
 		incomingProto := directProto(req)
 		if protoForRequest != nil {

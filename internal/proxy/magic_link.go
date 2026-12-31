@@ -35,9 +35,11 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 	if ip, err := m.realClientIP(r); err == nil {
 		remoteAddr = ip.String()
 	}
-	// Messengers load links for a preview, so only the button uses the link up.
+	// Messengers load links for a preview, so only the button uses the link up,
+	// and not while the service is closed anyway.
 	open := m.auth.CheckMagicLink
-	if r.Method == http.MethodPost {
+	closed := m.closedFor(r, route)
+	if r.Method == http.MethodPost && closed == "" {
 		open = m.auth.ConsumeMagicLink
 	}
 	if err := open(r.Context(), route.ServiceID, token, remoteAddr); err != nil {
@@ -45,8 +47,12 @@ func (m *Manager) handleMagicLink(w http.ResponseWriter, r *http.Request) bool {
 			visitorPage{Title: "This link no longer works", Text: "Ask the person who sent it for a new one."})
 		return true
 	}
+	if closed != "" {
+		refuseClosed(w, r, route, closed)
+		return true
+	}
 	if r.Method != http.MethodPost {
-		writeVisitorPage(w, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
+		writeVisitorPage(w, r, http.StatusOK, visitorPage{Title: route.ServiceName + " was shared with you", Text: host, Submit: "Open"})
 		return true
 	}
 	if err := m.auth.SetRouteAccessCookie(w, auth.RouteGrant{ServiceID: route.ServiceID, Method: sharedLinkMethod}); err != nil {

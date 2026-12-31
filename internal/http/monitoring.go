@@ -40,7 +40,7 @@ func (s *Server) lastServicesHealth(ctx context.Context, items []domain.Service)
 	for _, item := range items {
 		state, ok := known[stateKey{domain.MonitorKindService, item.ID}]
 		ok = ok && time.Since(state.CheckedAt) < stateFreshFor+time.Duration(item.HealthInterval)*time.Second
-		if !ok || !item.Enabled || item.LastDeployedAt == nil || state.CheckedAt.Before(*item.LastDeployedAt) || state.CheckedAt.Before(item.UpdatedAt) {
+		if !ok || item.Resting() != "" || item.LastDeployedAt == nil || state.CheckedAt.Before(*item.LastDeployedAt) || state.CheckedAt.Before(item.UpdatedAt) {
 			unknown = append(unknown, item)
 			continue
 		}
@@ -234,7 +234,7 @@ func (s *Server) tellAlerts(ctx context.Context, events []monitor.Event) {
 	behind := make(map[uint]int)
 	if services, err := s.services.List(ctx); err == nil {
 		for _, item := range services {
-			if node := item.OnlyNode(); node != nil && item.Enabled {
+			if node := item.OnlyNode(); node != nil && item.Resting() == "" {
 				behind[*node]++
 			}
 		}

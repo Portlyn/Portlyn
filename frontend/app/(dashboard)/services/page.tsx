@@ -65,6 +65,7 @@ export default function ServicesPage() {
       show: "desktop",
       render: (service) => {
         const target = splitTarget(service.target_url);
+        if (service.delivery?.redirect) return <span className="muted">Redirect to {target.host}</span>;
         return (
           <>
             {place(service)}

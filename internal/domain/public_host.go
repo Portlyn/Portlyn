@@ -45,3 +45,18 @@ func DomainOf(host string, domains []Domain) *Domain {
 	}
 	return best
 }
+
+// RedirectedHost is the name that visitors are sent away from, to the name with
+// or without www.
+func (d Domain) RedirectedHost() string {
+	name := strings.ToLower(strings.TrimSpace(d.Name))
+	switch {
+	case name == "":
+		return ""
+	case d.WWWRedirect == WWWToBare:
+		return "www." + name
+	case d.WWWRedirect == WWWToWWW:
+		return name
+	}
+	return ""
+}

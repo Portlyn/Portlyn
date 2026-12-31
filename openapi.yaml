@@ -64,6 +64,42 @@ components:
         allowed_service_groups:
           type: array
           items: { type: integer }
+    HeaderRule:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: "Not X-Portlyn-*, Content-Length or headers of the connection itself. Host only for requests." }
+        value: { type: string, description: "May contain {host}, {client_ip} and {user_email}. The header is left out while one of them is unknown." }
+        remove: { type: boolean }
+        hidden: { type: boolean, description: "The value is a secret and not shown. Sent back like this, it stays as it is." }
+    ServiceDelivery:
+      type: object
+      description: How a service is handed to visitors. On update only the sent fields change, lists are replaced.
+      properties:
+        maintenance:
+          type: object
+          properties:
+            on: { type: boolean, description: "Answers with a page, or 503 and Retry-After for programs" }
+            when_down: { type: boolean, description: Shows the same page while the target does not answer }
+            text: { type: string, maxLength: 2000 }
+            until: { type: string, format: date-time, nullable: true, description: "Expected end, shown to visitors. Maintenance stays on after it." }
+            timezone: { type: string, description: "Time zone the end is shown in, such as Europe/Berlin" }
+            networks: { type: array, items: { type: string }, description: Networks that still get in }
+        redirect:
+          type: object
+          nullable: true
+          description: Sends visitors to target_url instead of proxying it. Not together with a node.
+          properties:
+            keep_path: { type: boolean }
+            permanent: { type: boolean, description: "308 instead of 307" }
+        request_headers: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/HeaderRule" } }
+        response_headers: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/HeaderRule" } }
+        security_headers: { type: boolean, description: "Adds HSTS, X-Content-Type-Options, X-Frame-Options and Referrer-Policy unless the app sends them" }
+        keep_path: { type: boolean, description: "Passes the path of the service on to the app instead of removing it" }
+        answer_seconds: { type: integer, minimum: 0, maximum: 86400, description: "Longest wait for the start of an answer, 0 for 5 minutes" }
+        upload_mb: { type: integer, minimum: 0, maximum: 1048576, description: "Largest request body, 0 for no limit" }
+        compress: { type: boolean, description: "Packs text with zstd or gzip" }
+        http2: { type: boolean, description: "HTTP/2 to the target, also without TLS, as gRPC needs it" }
     ServiceCreate:
       type: object
       description: Request body for creating/updating/upserting a service.
@@ -95,6 +131,7 @@ components:
         access_method:
           type: string
           enum: ["", session, oidc_only, pin, email_code]
+        delivery: { $ref: "#/components/schemas/ServiceDelivery" }
         node_id: { type: integer, nullable: true }
         node:
           type: string
@@ -168,6 +205,8 @@ components:
         pass_host_header: { type: boolean }
         upstream_skip_verify: { type: boolean }
         upstream_ca_configured: { type: boolean }
+        upstream_server_name: { type: string }
+        delivery: { $ref: "#/components/schemas/ServiceDelivery" }
         access_policy: { $ref: "#/components/schemas/AccessPolicy" }
         access_mode: { type: string, enum: [public, authenticated, restricted] }
         access_method:
@@ -185,7 +224,7 @@ components:
         active_cert_expires: { type: string, format: date-time, nullable: true }
         active_cert_is_bootstrap: { type: boolean }
         active_cert_days_remaining: { type: integer }
-        service_status: { type: string, enum: [pending, healthy, unhealthy] }
+        service_status: { type: string, enum: [pending, healthy, unhealthy, paused, maintenance, redirect] }
         node_id:
           type: integer
           nullable: true
@@ -214,6 +253,7 @@ components:
         ip_allowlist: { type: array, items: { type: string } }
         ip_blocklist: { type: array, items: { type: string } }
         dns_provider_id: { type: integer, nullable: true, description: DNS provider chosen for this domain. Null while the hub picks it by the domains each provider manages. }
+        www_redirect: { type: string, enum: ["", to_bare, to_www], description: "Sends www.example.com to example.com, or the other way round. Refused while the sending name has its own service." }
     DomainCreate:
       type: object
       required: [name, type]
@@ -224,6 +264,7 @@ components:
         notes: { type: string }
         ip_allowlist: { type: array, items: { type: string } }
         ip_blocklist: { type: array, items: { type: string } }
+        www_redirect: { type: string, enum: ["", to_bare, to_www], description: "Sends www.example.com to example.com, or the other way round. Refused while the sending name has its own service." }
         auto_certificate:
           type: boolean
           default: true

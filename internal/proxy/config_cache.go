@@ -109,7 +109,7 @@ func (c *RedisConfigCache) SetRoutesForHost(ctx context.Context, host string, ro
 }
 
 func (c *RedisConfigCache) InvalidateHost(ctx context.Context, host string) error {
-	return c.client.Del(ctx, c.key(host)).Err()
+	return c.client.Del(ctx, c.key(host), c.prefix+":"+normalizeHost(host)).Err()
 }
 
 func (c *RedisConfigCache) InvalidateAll(ctx context.Context) error {
@@ -133,8 +133,10 @@ func (c *RedisConfigCache) InvalidateAll(ctx context.Context) error {
 	return c.client.Del(ctx, keys...).Err()
 }
 
+// The number changes when older hubs must not use the entries. They would serve
+// a paused service.
 func (c *RedisConfigCache) key(host string) string {
-	return c.prefix + ":" + normalizeHost(host)
+	return c.prefix + ":2:" + normalizeHost(host)
 }
 
 func cloneRouteConfigs(in []RouteConfig) []RouteConfig {
