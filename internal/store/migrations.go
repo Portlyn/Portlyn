@@ -315,13 +315,55 @@ func rollbackList(ctx context.Context, db *gorm.DB, list []Migration, id string)
 		if target.Down == nil {
 			return fmt.Errorf("%s: %w", id, ErrNoRollback)
 		}
-		return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := target.Down(tx); err != nil {
-				return err
-			}
-			return tx.Where("id = ?", id).Delete(&SchemaMigration{}).Error
+		return withoutSQLiteForeignKeys(ctx, db, func() error {
+			return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				if err := keepSQLiteIndexes(tx, target.Down); err != nil {
+					return err
+				}
+				return tx.Where("id = ?", id).Delete(&SchemaMigration{}).Error
+			})
 		})
 	})
+}
+
+// keepSQLiteIndexes puts back what gorm loses. To drop a column on SQLite it
+// builds the whole table again, without any of its indexes.
+func keepSQLiteIndexes(tx *gorm.DB, down func(*gorm.DB) error) error {
+	if tx.Dialector == nil || tx.Dialector.Name() != "sqlite" {
+		return down(tx)
+	}
+	const all = "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
+	var before []struct{ Name, TblName, SQL string }
+	if err := tx.Raw(all).Scan(&before).Error; err != nil {
+		return fmt.Errorf("read indexes: %w", err)
+	}
+	columns := make(map[string][]string, len(before))
+	for _, index := range before {
+		var names []string
+		if err := tx.Raw("SELECT name FROM pragma_index_info(?)", index.Name).Scan(&names).Error; err != nil {
+			return fmt.Errorf("read index %s: %w", index.Name, err)
+		}
+		columns[index.Name] = names
+	}
+	if err := down(tx); err != nil {
+		return err
+	}
+	for _, index := range before {
+		var there, left int64
+		if err := tx.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?", index.Name).Scan(&there).Error; err != nil {
+			return err
+		}
+		if err := tx.Raw("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name IN ?", index.TblName, columns[index.Name]).Scan(&left).Error; err != nil {
+			return err
+		}
+		if there > 0 || left == 0 || int(left) < len(columns[index.Name]) {
+			continue
+		}
+		if err := tx.Exec(index.SQL).Error; err != nil {
+			return fmt.Errorf("restore index %s: %w", index.Name, err)
+		}
+	}
+	return nil
 }
 
 func Status(ctx context.Context, db *gorm.DB) ([]MigrationState, error) {
