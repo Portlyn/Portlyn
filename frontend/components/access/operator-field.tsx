@@ -33,22 +33,9 @@ export function useOperatorNames(numbers: number[]) {
   return names;
 }
 
-export function OperatorField({
-  label,
-  placeholder,
-  values,
-  onChange
-}: {
-  label: string;
-  placeholder: string;
-  values: number[];
-  onChange: (values: number[]) => void;
-}) {
-  const [text, setText] = useState("");
+/** Operators that the hub finds for a part of the name or a number. */
+export function useFoundOperators(query: string) {
   const [found, setFound] = useState<Operator[]>([]);
-  const query = useSettled(text.trim(), 200);
-  const names = useOperatorNames(values);
-
   useEffect(() => {
     let current = true;
     if (!query) {
@@ -64,6 +51,24 @@ export function OperatorField({
       current = false;
     };
   }, [query]);
+  return found;
+}
+
+export function OperatorField({
+  label,
+  placeholder,
+  values,
+  onChange
+}: {
+  label: string;
+  placeholder: string;
+  values: number[];
+  onChange: (values: number[]) => void;
+}) {
+  const [text, setText] = useState("");
+  const query = useSettled(text.trim(), 200);
+  const found = useFoundOperators(query);
+  const names = useOperatorNames(values);
 
   const nameOf = (asn: number) => operatorName(asn, found.find((item) => item.asn === asn)?.name ?? names.get(asn));
   const shown = query ? found.map((item) => item.asn) : values;

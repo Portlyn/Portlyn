@@ -1,6 +1,6 @@
 import type { Tone } from "@/components/ui/status";
 import { parseSource, type TagParseResult } from "@/lib/access-rules";
-import { formatRelative, hasDate } from "@/lib/format";
+import { formatRelative, hasDate, LOCALE } from "@/lib/format";
 import type { Node, NodeEnrollmentToken, PortForward, Service } from "@/lib/types";
 
 export function splitList(value?: string) {
@@ -131,7 +131,7 @@ export function rejectedAttempt(token?: NodeEnrollmentToken) {
   if (!token?.last_attempt_error || !hasDate(token.last_attempt_at)) {
     return null;
   }
-  const time = new Intl.DateTimeFormat("de-DE", { timeStyle: "short" }).format(new Date(token.last_attempt_at));
+  const time = new Intl.DateTimeFormat(LOCALE, { timeStyle: "short" }).format(new Date(token.last_attempt_at));
   return `${token.last_attempt_name || "A machine"} tried at ${time}, but ${attemptReasons[token.last_attempt_error]}`;
 }
 

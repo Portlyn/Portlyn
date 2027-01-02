@@ -26,13 +26,14 @@ SERVICE_NAME="portlyn-nodeagent"
 LABEL="dev.portlyn.nodeagent"
 REQUIRE_SIGNATURE="1"
 ALLOW_UNSIGNED="${ALLOW_UNSIGNED:-0}"
+DOCKER="0"
 SAN_REGEXP='^https://github\.com/Portlyn/Portlyn/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 SIGNER_REPO="Portlyn/Portlyn"
 OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
 # The digests below are pinned here, so a bootstrapped cosign is checked against
 # a value that does not come from the release channel it is about to verify.
-COSIGN_VERSION="v2.6.5"
+COSIGN_VERSION="v2.6.6"
 COSIGN_BASE="https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}"
 
 while [ $# -gt 0 ]; do
@@ -50,6 +51,7 @@ while [ $# -gt 0 ]; do
     --require-signature) REQUIRE_SIGNATURE="1"; shift ;;
     --allow-unsigned) ALLOW_UNSIGNED="1"; shift ;;
     --uninstall) UNINSTALL="1"; shift ;;
+    --docker) DOCKER="1"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -147,10 +149,10 @@ fi
 
 pinned_cosign_sha() {
   case "$1" in
-    linux-amd64)  echo "c3b4f5410e608af03a5eb0aaac84a4313d8da131248e08ff1759ac70c79d1644" ;;
-    linux-arm64)  echo "426193b4c5da4d4d643e822f48fe0cc8a476ca1782a272704831f5a0cef716d7" ;;
-    darwin-amd64) echo "0f8a1a70c81de9740a2b62e91307ff396ce54e7dd80568d42411bb2d9d44269c" ;;
-    darwin-arm64) echo "4d41cc18f0563907c0c785b51db76e1d1af10db4422b605ba876b1758e1771ab" ;;
+    linux-amd64)  echo "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905" ;;
+    linux-arm64)  echo "542d347f063b024a68bdf6f84927f5093b9684c843021a04b0ecdf2fef9e39d7" ;;
+    darwin-amd64) echo "0e7ec41153e375c4c3a6f56d79553463ac5ddf4ba62fc43a577875e096686208" ;;
+    darwin-arm64) echo "0f2d189dcedbd5da8025072ab7ba27d76687164bf5f60ea3601050cc173363e4" ;;
     *) echo "" ;;
   esac
 }
@@ -220,6 +222,10 @@ xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 # Quotes a value for ExecStart, where % and $ have a meaning of their own.
 unit() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g; s/\$/$$/g')"; }
 
+if [ "$DOCKER" = "1" ] && [ "$os" = "darwin" ]; then
+  echo "WARNING: containers are only found on Linux." >&2
+fi
+
 if [ "$os" = "darwin" ]; then
   $SUDO mkdir -p "$STATE_DIR"
   $SUDO chmod 0700 "$STATE_DIR"
@@ -263,6 +269,14 @@ elif command -v systemctl >/dev/null 2>&1; then
   $SUDO mkdir -p "$CONFIG_DIR"
   $SUDO chmod 0700 "$CONFIG_DIR"
   write_token "${CONFIG_DIR}/enrollment-token"
+  docker_group=""
+  if [ "$DOCKER" = "1" ]; then
+    if grep -q '^docker:' /etc/group; then
+      docker_group="SupplementaryGroups=docker"
+    else
+      echo "WARNING: there is no group docker, containers will not be found." >&2
+    fi
+  fi
   $SUDO tee "${UNIT_DIR}/${SERVICE_NAME}.service" >/dev/null <<EOF
 [Unit]
 Description=Portlyn node agent
@@ -275,6 +289,7 @@ LoadCredential=enrollment-token:${CONFIG_DIR}/enrollment-token
 Restart=always
 RestartSec=5
 DynamicUser=yes
+${docker_group}
 StateDirectory=portlyn-nodeagent
 NoNewPrivileges=true
 ProtectSystem=strict

@@ -17,7 +17,13 @@ func TestLoginUnknownEmailRunsDummyBcrypt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dummy hash was not prepared: %v", err)
 	}
-	if cost != PasswordHashCost {
-		t.Fatalf("expected dummy hash cost %d, got %d", PasswordHashCost, cost)
+	if cost != passwordHashCost() {
+		t.Fatalf("expected dummy hash cost %d, got %d", passwordHashCost(), cost)
+	}
+}
+
+func TestPasswordsAreHashedSlowlyOutsideOfTests(t *testing.T) {
+	if PasswordHashCost < 12 {
+		t.Fatalf("cost %d", PasswordHashCost)
 	}
 }

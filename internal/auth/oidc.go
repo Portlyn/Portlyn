@@ -7,33 +7,48 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/oauth2"
 
-	"portlyn/internal/config"
+	"portlyn/internal/domain"
 	"portlyn/internal/netguard"
 )
 
-const oidcStateTTL = 10 * time.Minute
-
-type OIDCAuthenticator struct {
-	cfg         config.OIDCConfig
-	oauthConfig oauth2.Config
+// providerClient speaks the protocol of one provider. Who may sign in and with
+// which rights is decided elsewhere, from the settings of that moment.
+type providerClient struct {
+	kind        string
+	clientID    string
+	groupsClaim string
+	oauth       oauth2.Config
 	verifier    *oidc.IDTokenVerifier
 	jwtVerifier *oidc.IDTokenVerifier
+	provider    *oidc.Provider
+	endSession  string
 	stateSecret []byte
-	httpClient  *http.Client
+	http        *http.Client
+	githubAPI   string
 }
 
-func oidcHTTPClient(allowPrivate bool) *http.Client {
+// Identity is what a provider says about somebody.
+type Identity struct {
+	Subject       string
+	Email         string
+	EmailVerified bool
+	Name          string
+	Username      string
+	Claims        map[string]any
+	AccessClaims  map[string]any
+}
+
+func providerHTTPClient(allowPrivate bool) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{
 		Timeout: 10 * time.Second,
@@ -42,66 +57,77 @@ func oidcHTTPClient(allowPrivate bool) *http.Client {
 	return &http.Client{Transport: transport, Timeout: 15 * time.Second}
 }
 
-type oidcStateClaims struct {
-	Nonce   string `json:"nonce"`
-	Next    string `json:"next"`
-	Browser string `json:"browser"`
-	jwt.RegisteredClaims
-}
-
-type OIDCIdentity struct {
-	Subject           string
-	Email             string
-	EmailVerified     bool
-	Name              string
-	PreferredUsername string
-	Claims            map[string]any
-	AccessClaims      map[string]any
-}
-
-func NewOIDCAuthenticator(cfg config.OIDCConfig, stateSecret []byte) (*OIDCAuthenticator, error) {
-	client := oidcHTTPClient(cfg.AllowPrivateIssuer)
-	ctx := oidc.ClientContext(context.Background(), client)
-	provider, err := oidc.NewProvider(ctx, cfg.IssuerURL)
-	if err != nil {
-		return nil, fmt.Errorf("initialize oidc provider: %w", err)
-	}
-
-	return &OIDCAuthenticator{
-		cfg: cfg,
-		oauthConfig: oauth2.Config{
-			ClientID:     cfg.ClientID,
-			ClientSecret: cfg.ClientSecret,
-			Endpoint:     provider.Endpoint(),
-			RedirectURL:  cfg.RedirectURL,
-			Scopes:       []string{oidc.ScopeOpenID, "profile", "email"},
-		},
-		verifier:    provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
-		jwtVerifier: provider.Verifier(&oidc.Config{SkipClientIDCheck: true}),
+func newProviderClient(p *domain.SignInProvider, redirectURL string, client *http.Client, stateSecret []byte) (*providerClient, error) {
+	c := &providerClient{
+		kind:        p.Kind,
+		clientID:    p.ClientID,
+		groupsClaim: p.GroupsClaim,
+		oauth:       oauth2.Config{ClientID: p.ClientID, ClientSecret: p.ClientSecret, RedirectURL: redirectURL},
 		stateSecret: stateSecret,
-		httpClient:  client,
-	}, nil
+		http:        client,
+	}
+	if p.Kind == domain.ProviderKindGitHub {
+		c.setGitHubEndpoints(p.IssuerURL)
+		return c, nil
+	}
+	provider, err := oidc.NewProvider(oidc.ClientContext(context.Background(), client), p.IssuerURL)
+	if err != nil {
+		return nil, fmt.Errorf("read discovery document: %w", err)
+	}
+	var document struct {
+		EndSession string   `json:"end_session_endpoint"`
+		Scopes     []string `json:"scopes_supported"`
+	}
+	if err := provider.Claims(&document); err != nil {
+		return nil, fmt.Errorf("read discovery document: %w", err)
+	}
+	c.provider = provider
+	c.endSession = document.EndSession
+	c.oauth.Endpoint = provider.Endpoint()
+	c.oauth.Scopes = []string{oidc.ScopeOpenID, "profile", "email"}
+	if asksForGroups(p, document.Scopes) {
+		c.oauth.Scopes = append(c.oauth.Scopes, "groups")
+	}
+	c.verifier = provider.Verifier(&oidc.Config{ClientID: p.ClientID})
+	c.jwtVerifier = provider.Verifier(&oidc.Config{SkipClientIDCheck: true})
+	return c, nil
 }
 
-func (a *OIDCAuthenticator) StartURL(next, browser string) (string, error) {
+// asksForGroups leaves out providers that announce the scope but refuse clients
+// it was not assigned to.
+func asksForGroups(p *domain.SignInProvider, supported []string) bool {
+	switch p.Kind {
+	case domain.ProviderKindKeycloak, domain.ProviderKindAuthentik:
+		return false
+	}
+	return p.GroupsClaim == "groups" && slices.Contains(supported, "groups")
+}
+
+func (c *providerClient) startURL(claims stateClaims, browser string) (string, error) {
 	nonce, err := randomCode(8)
 	if err != nil {
 		return "", err
 	}
-	state, err := a.signState(next, nonce, browser)
+	claims.Nonce = nonce
+	state, err := signState(claims, browser, c.stateSecret)
 	if err != nil {
 		return "", err
 	}
-	verifier := a.pkceVerifier(nonce)
-	return a.oauthConfig.AuthCodeURL(state,
-		oidc.Nonce(nonce),
-		oauth2.SetAuthURLParam("code_challenge", pkceChallenge(verifier)),
+	oauth := c.oauth
+	options := []oauth2.AuthCodeOption{
+		oauth2.SetAuthURLParam("code_challenge", pkceChallenge(c.pkceVerifier(nonce))),
 		oauth2.SetAuthURLParam("code_challenge_method", "S256"),
-	), nil
+	}
+	if c.kind == domain.ProviderKindGitHub {
+		oauth.Scopes = c.githubScopes(claims.Purpose == purposeTest)
+	} else {
+		options = append(options, oidc.Nonce(nonce))
+	}
+	return oauth.AuthCodeURL(state, options...), nil
 }
 
-func (a *OIDCAuthenticator) pkceVerifier(nonce string) string {
-	mac := hmac.New(sha256.New, a.stateSecret)
+func (c *providerClient) pkceVerifier(nonce string) string {
+	mac := hmac.New(sha256.New, c.stateSecret)
 	_, _ = mac.Write([]byte("pkce:" + nonce))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
@@ -111,54 +137,94 @@ func pkceChallenge(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func (a *OIDCAuthenticator) Exchange(ctx context.Context, code, state, browser string) (*OIDCIdentity, string, error) {
-	if a.httpClient != nil {
-		ctx = oidc.ClientContext(ctx, a.httpClient)
-	}
-	stateClaims, err := a.parseState(state)
-	if err != nil || browser == "" || !hmac.Equal([]byte(stateClaims.Browser), []byte(hashToken(browser))) {
-		return nil, "", ErrOIDCStateRejected
-	}
-
-	token, err := a.oauthConfig.Exchange(ctx, code, oauth2.SetAuthURLParam("code_verifier", a.pkceVerifier(stateClaims.Nonce)))
+func (c *providerClient) exchange(ctx context.Context, code, nonce string) (*Identity, error) {
+	ctx = oidc.ClientContext(ctx, c.http)
+	token, err := c.oauth.Exchange(ctx, code, oauth2.SetAuthURLParam("code_verifier", c.pkceVerifier(nonce)))
 	if err != nil {
-		return nil, "", fmt.Errorf("exchange oidc code: %w", err)
+		return nil, fmt.Errorf("exchange code: %w", err)
+	}
+	if c.kind == domain.ProviderKindGitHub {
+		return c.githubIdentity(ctx, token.AccessToken)
 	}
 
-	rawIDToken, ok := token.Extra("id_token").(string)
-	if !ok || strings.TrimSpace(rawIDToken) == "" {
-		return nil, "", errors.New("oidc provider did not return id_token")
+	rawIDToken, _ := token.Extra("id_token").(string)
+	if strings.TrimSpace(rawIDToken) == "" {
+		return nil, errNoIDToken
 	}
-
-	idToken, err := a.verifier.Verify(ctx, rawIDToken)
+	idToken, err := c.verifier.Verify(ctx, rawIDToken)
 	if err != nil {
-		return nil, "", fmt.Errorf("verify oidc id token: %w", err)
+		return nil, fmt.Errorf("verify id token: %w", err)
 	}
-	if idToken.Nonce != stateClaims.Nonce {
-		return nil, "", ErrInvalidToken
+	if idToken.Nonce != nonce {
+		return nil, ErrInvalidToken
 	}
-
 	var claims map[string]any
 	if err := idToken.Claims(&claims); err != nil {
-		return nil, "", fmt.Errorf("decode oidc claims: %w", err)
+		return nil, fmt.Errorf("decode claims: %w", err)
 	}
-
-	return &OIDCIdentity{
-		AccessClaims:      a.accessTokenClaims(ctx, token.AccessToken, stringValue(claims["sub"])),
-		Subject:           stringValue(claims["sub"]),
-		Email:             stringValue(claims["email"]),
-		EmailVerified:     boolValue(claims["email_verified"]),
-		Name:              firstNonEmpty(stringValue(claims["name"]), stringValue(claims["given_name"])),
-		PreferredUsername: firstNonEmpty(stringValue(claims["preferred_username"]), stringValue(claims["nickname"])),
-		Claims:            claims,
-	}, stateClaims.Next, nil
+	if err := c.addUserInfo(ctx, token, claims); err != nil {
+		return nil, err
+	}
+	identity := &Identity{
+		Subject:       idToken.Subject,
+		Email:         strings.ToLower(strings.TrimSpace(stringValue(claims["email"]))),
+		EmailVerified: boolValue(claims["email_verified"]),
+		Name:          firstNonEmpty(stringValue(claims["name"]), stringValue(claims["given_name"])),
+		Username:      firstNonEmpty(stringValue(claims["preferred_username"]), stringValue(claims["nickname"])),
+		Claims:        claims,
+		AccessClaims:  c.accessTokenClaims(ctx, token.AccessToken, idToken.Subject),
+	}
+	if c.kind == domain.ProviderKindMicrosoft {
+		identity.EmailVerified = identity.EmailVerified || boolValue(claims["xms_edov"])
+	}
+	return identity, nil
 }
 
-func (a *OIDCAuthenticator) accessTokenClaims(ctx context.Context, raw, subject string) map[string]any {
-	if a.jwtVerifier == nil || strings.Count(raw, ".") != 2 || subject == "" {
+// addUserInfo asks for what the ID token leaves out. Some providers keep the
+// address and the groups there.
+func (c *providerClient) addUserInfo(ctx context.Context, token *oauth2.Token, claims map[string]any) error {
+	if c.kind == domain.ProviderKindMicrosoft {
 		return nil
 	}
-	parsed, err := a.jwtVerifier.Verify(ctx, raw)
+	groupsMissing := c.groupsClaim != "" && len(claimValues(claims, c.groupsClaim)) == 0
+	if c.provider == nil || c.provider.UserInfoEndpoint() == "" || (stringValue(claims["email"]) != "" && claims["email_verified"] != nil && !groupsMissing) {
+		return nil
+	}
+	info, err := c.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
+	if err != nil {
+		slog.Warn("user info of the sign-in provider could not be read", "error", err)
+		return nil
+	}
+	if info.Subject != stringValue(claims["sub"]) {
+		return errors.New("user info belongs to somebody else")
+	}
+	var extra map[string]any
+	if err := info.Claims(&extra); err != nil {
+		return fmt.Errorf("decode user info: %w", err)
+	}
+	mergeUserInfo(claims, extra)
+	return nil
+}
+
+func mergeUserInfo(claims, extra map[string]any) {
+	// Verified belongs to the address it came with.
+	if email := stringValue(claims["email"]); email != "" && !strings.EqualFold(email, stringValue(extra["email"])) {
+		delete(extra, "email_verified")
+	} else if email == "" {
+		delete(claims, "email_verified")
+	}
+	for name, value := range extra {
+		if _, known := claims[name]; !known {
+			claims[name] = value
+		}
+	}
+}
+
+func (c *providerClient) accessTokenClaims(ctx context.Context, raw, subject string) map[string]any {
+	if c.jwtVerifier == nil || strings.Count(raw, ".") != 2 || subject == "" {
+		return nil
+	}
+	parsed, err := c.jwtVerifier.Verify(ctx, raw)
 	if err != nil || parsed.Subject != subject {
 		return nil
 	}
@@ -166,164 +232,8 @@ func (a *OIDCAuthenticator) accessTokenClaims(ctx context.Context, raw, subject 
 	if err := parsed.Claims(&claims); err != nil {
 		return nil
 	}
-	if stringValue(claims["azp"]) != a.cfg.ClientID && !slices.Contains(parsed.Audience, a.cfg.ClientID) {
+	if stringValue(claims["azp"]) != c.clientID && !slices.Contains(parsed.Audience, c.clientID) {
 		return nil
 	}
 	return claims
-}
-
-func (a *OIDCAuthenticator) ValidateAllowedEmailDomain(email string) error {
-	if len(a.cfg.AllowedEmailDomains) == 0 || email == "" {
-		return nil
-	}
-	at := strings.LastIndex(email, "@")
-	if at < 0 {
-		return ErrOIDCEmailBlocked
-	}
-	domain := strings.ToLower(strings.TrimSpace(email[at+1:]))
-	for _, allowed := range a.cfg.AllowedEmailDomains {
-		if strings.EqualFold(domain, strings.TrimSpace(allowed)) {
-			return nil
-		}
-	}
-	return ErrOIDCEmailBlocked
-}
-
-func (a *OIDCAuthenticator) IsAdmin(claimSets ...map[string]any) bool {
-	if strings.TrimSpace(a.cfg.AdminRoleValue) == "" {
-		return false
-	}
-	for _, claims := range claimSets {
-		if slices.Contains(extractClaimPathValues(claims, a.cfg.AdminRoleClaimPath), a.cfg.AdminRoleValue) {
-			return true
-		}
-	}
-	return false
-}
-
-// mapsRoles tells whether the provider decides about admins. Without a value to
-// look for, nobody would ever be one.
-func (a *OIDCAuthenticator) mapsRoles() bool {
-	return a.cfg.ManageRoles && strings.TrimSpace(a.cfg.AdminRoleValue) != "" && strings.TrimSpace(a.cfg.AdminRoleClaimPath) != ""
-}
-
-func (a *OIDCAuthenticator) ProviderLabel() string {
-	return a.cfg.DefaultProviderLabel
-}
-
-func (a *OIDCAuthenticator) Issuer() string {
-	return a.cfg.IssuerURL
-}
-
-func (a *OIDCAuthenticator) signState(next, nonce, browser string) (string, error) {
-	if next == "" {
-		next = "/services"
-	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, oidcStateClaims{
-		Nonce:   nonce,
-		Next:    sanitizeNext(next),
-		Browser: hashToken(browser),
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().UTC().Add(oidcStateTTL)),
-		},
-	})
-	return token.SignedString(a.stateSecret)
-}
-
-func (a *OIDCAuthenticator) parseState(state string) (*oidcStateClaims, error) {
-	parsed, err := jwt.ParseWithClaims(state, &oidcStateClaims{}, func(token *jwt.Token) (any, error) {
-		if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
-			return nil, fmt.Errorf("unexpected signing method: %s", token.Method.Alg())
-		}
-		return a.stateSecret, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	claims, ok := parsed.Claims.(*oidcStateClaims)
-	if !ok || !parsed.Valid {
-		return nil, ErrInvalidToken
-	}
-	return claims, nil
-}
-
-func extractClaimPathValues(claims map[string]any, path string) []string {
-	if path == "" {
-		return nil
-	}
-	current := any(claims)
-	for _, part := range strings.Split(path, ".") {
-		object, ok := current.(map[string]any)
-		if !ok {
-			return nil
-		}
-		current, ok = object[part]
-		if !ok {
-			return nil
-		}
-	}
-	switch typed := current.(type) {
-	case []any:
-		values := make([]string, 0, len(typed))
-		for _, item := range typed {
-			if value := stringValue(item); value != "" {
-				values = append(values, value)
-			}
-		}
-		return values
-	case []string:
-		return typed
-	default:
-		if value := stringValue(typed); value != "" {
-			return []string{value}
-		}
-		return nil
-	}
-}
-
-func sanitizeNext(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return "/services"
-	}
-	if !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") {
-		return "/services"
-	}
-	for _, r := range value {
-		if r <= ' ' || r == 0x7f || r == '\\' {
-			return "/services"
-		}
-	}
-	parsed, err := url.Parse(value)
-	if err != nil || parsed.IsAbs() || parsed.Scheme != "" || parsed.Host != "" || parsed.User != nil {
-		return "/services"
-	}
-	return value
-}
-
-func stringValue(value any) string {
-	switch typed := value.(type) {
-	case string:
-		return typed
-	default:
-		return ""
-	}
-}
-
-func boolValue(value any) bool {
-	switch typed := value.(type) {
-	case bool:
-		return typed
-	default:
-		return false
-	}
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
-		}
-	}
-	return ""
 }

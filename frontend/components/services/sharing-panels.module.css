@@ -1,0 +1,9 @@
+.onPhones {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .onPhones {
+    display: block;
+  }
+}

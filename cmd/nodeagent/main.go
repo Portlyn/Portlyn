@@ -81,10 +81,8 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	api := strings.TrimRight(strings.TrimSpace(*apiBase), "/")
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: *insecureSkipVerify}
 	a := &agent{
-		hub:         &hubClient{http: &http.Client{Timeout: 15 * time.Second, Transport: transport}, api: api},
+		hub:         &hubClient{http: &http.Client{Timeout: 15 * time.Second, Transport: hubTransport(&tls.Config{InsecureSkipVerify: *insecureSkipVerify})}, api: api},
 		hubLog:      hubLog{api: api},
 		name:        *name,
 		description: *description,

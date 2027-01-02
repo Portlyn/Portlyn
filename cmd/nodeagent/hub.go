@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,12 +11,25 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"portlyn/internal/domain"
 )
 
 // hubClient talks to the API of the hub.
 type hubClient struct {
 	http *http.Client
 	api  string
+}
+
+// hubTransport stays with HTTP/1.1. A request that times out closes its
+// connection there, HTTP/2 would keep a dead one for up to 15 minutes after the
+// hub or this machine got another address.
+func hubTransport(config *tls.Config) *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = config
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
+	return transport
 }
 
 type statusError struct {
@@ -30,10 +44,11 @@ func (e *statusError) Error() string {
 }
 
 const (
-	stepEnroll    = "enroll"
-	stepBootstrap = "bootstrap"
-	stepTargets   = "targets"
-	stepHeartbeat = "heartbeat"
+	stepEnroll     = "enroll"
+	stepBootstrap  = "bootstrap"
+	stepTargets    = "targets"
+	stepHeartbeat  = "heartbeat"
+	stepContainers = "containers"
 )
 
 type enrollRequest struct {
@@ -117,8 +132,17 @@ func (c *hubClient) targets(ctx context.Context, state *agentState) (targetsResp
 	return result, err
 }
 
-func (c *hubClient) heartbeat(ctx context.Context, state *agentState, payload heartbeatPayload) error {
-	return c.call(ctx, stepHeartbeat, http.MethodPost, fmt.Sprintf("/nodes/%d/heartbeat", state.NodeID), state.HeartbeatToken, payload, nil)
+func (c *hubClient) heartbeat(ctx context.Context, state *agentState, payload heartbeatPayload, sharedAddress bool) error {
+	path := fmt.Sprintf("/nodes/%d/heartbeat", state.NodeID)
+	if sharedAddress {
+		// Older hubs ignore the query, but refuse unknown fields in the body.
+		path += "?shared_address=1"
+	}
+	return c.call(ctx, stepHeartbeat, http.MethodPost, path, state.HeartbeatToken, payload, nil)
+}
+
+func (c *hubClient) containers(ctx context.Context, state *agentState, report domain.ContainerReport) error {
+	return c.call(ctx, stepContainers, http.MethodPost, fmt.Sprintf("/nodes/%d/containers", state.NodeID), state.HeartbeatToken, report, nil)
 }
 
 func (c *hubClient) call(ctx context.Context, step, method, path, credential string, payload, result any) error {

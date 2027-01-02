@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 
-import { browserOrigin, hubAddress, type InstallMethod, installCommand, installMethods } from "@/components/nodes/machine-command";
+import { browserOrigin, findsContainers, hubAddress, type InstallMethod, installCommand, installMethods } from "@/components/nodes/machine-command";
 import { installState, nodeRemedy, splitEndpoint } from "@/components/nodes/nodes";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Form, Segments } from "@/components/ui/field";
+import { Form, Segments, Switch } from "@/components/ui/field";
 import { CopyLine } from "@/components/ui/notice";
 import { Status } from "@/components/ui/status";
 import { formatDateTime } from "@/lib/format";
@@ -43,6 +43,7 @@ export function InstallDialog({
     return () => window.clearInterval(timer);
   }, [reload, waiting]);
 
+  const [containers, setContainers] = useState(false);
   return (
     <Dialog
       sticky
@@ -60,13 +61,22 @@ export function InstallDialog({
           <div>
             <Segments label="System" value={method} onChange={setMethod} options={installMethods} />
           </div>
+          {findsContainers(method) ? (
+            <Switch
+              label="Find Docker containers"
+              hint={containers ? "The node gets full access to Docker" : undefined}
+              checked={containers}
+              onChange={setContainers}
+            />
+          ) : null}
           <CopyLine
             label="Copy command"
             value={installCommand(
               method,
               hubAddress(browserOrigin(), created.setup_command, tunnel?.server_endpoint),
               created.token,
-              created.single_use ? created.name : undefined
+              created.single_use ? created.name : undefined,
+              containers && findsContainers(method)
             )}
           />
           {method === "compose" ? <p>Compose file for Synology, Unraid and TrueNAS.</p> : null}

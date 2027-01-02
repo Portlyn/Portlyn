@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -17,7 +19,16 @@ const appSettingsSingletonID uint = 1
 type AppSettingsStore struct {
 	db                  *gorm.DB
 	dataEncryptionBytes [][]byte
+	adminMFA            atomic.Pointer[adminMFA]
 }
+
+// adminMFA is asked for with every request of an admin.
+type adminMFA struct {
+	required bool
+	read     time.Time
+}
+
+const adminMFALifetime = time.Second
 
 func NewAppSettingsStore(db *gorm.DB) *AppSettingsStore {
 	return &AppSettingsStore{db: db}
@@ -50,12 +61,34 @@ func (s *AppSettingsStore) Get(ctx context.Context) (*domain.AppSettings, error)
 	return nil, err
 }
 
+// RequiresMFAForAdmins may be a second behind another hub.
+func (s *AppSettingsStore) RequiresMFAForAdmins(ctx context.Context) (bool, error) {
+	if known := s.adminMFA.Load(); known != nil && time.Since(known.read) < adminMFALifetime {
+		return known.required, nil
+	}
+	now := time.Now()
+	settings, err := s.Get(ctx)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	s.adminMFA.Store(&adminMFA{required: settings.RequireMFAForAdmins, read: now})
+	return settings.RequireMFAForAdmins, nil
+}
+
+// Forget reads the settings again at the next question, after another hub
+// changed something.
+func (s *AppSettingsStore) Forget() { s.adminMFA.Store(nil) }
+
 func (s *AppSettingsStore) Upsert(ctx context.Context, item *domain.AppSettings) error {
 	item.ID = appSettingsSingletonID
 	encrypted := *item
 	if err := s.encryptSecretFields(&encrypted); err != nil {
 		return err
 	}
+	defer s.adminMFA.Store(nil)
 	return s.db.WithContext(ctx).Save(&encrypted).Error
 }
 
@@ -71,14 +104,14 @@ func (s *AppSettingsStore) DetectEnvDrift(ctx context.Context, cfg config.Config
 		return nil, err
 	}
 	var drifts []EnvDrift
-	if current.RequireMFAForAdmins != cfg.RequireMFAForAdmins {
+	if !cfg.RequireMFAForAdminsDefault && current.RequireMFAForAdmins != cfg.RequireMFAForAdmins {
 		drifts = append(drifts, EnvDrift{
 			Field:    "REQUIRE_MFA_FOR_ADMINS",
 			EnvValue: boolToString(cfg.RequireMFAForAdmins),
 			DBValue:  boolToString(current.RequireMFAForAdmins),
 		})
 	}
-	if strings.TrimSpace(cfg.FrontendBaseURL) != "" && current.FrontendBaseURL != cfg.FrontendBaseURL {
+	if !cfg.FrontendBaseURLDefault && strings.TrimSpace(cfg.FrontendBaseURL) != "" && current.FrontendBaseURL != cfg.FrontendBaseURL {
 		drifts = append(drifts, EnvDrift{
 			Field:    "FRONTEND_BASE_URL",
 			EnvValue: cfg.FrontendBaseURL,
@@ -100,8 +133,10 @@ func (s *AppSettingsStore) SyncFromEnv(ctx context.Context, cfg config.Config) (
 	if err != nil {
 		return nil, err
 	}
-	current.RequireMFAForAdmins = cfg.RequireMFAForAdmins
-	if strings.TrimSpace(cfg.FrontendBaseURL) != "" {
+	if !cfg.RequireMFAForAdminsDefault {
+		current.RequireMFAForAdmins = cfg.RequireMFAForAdmins
+	}
+	if !cfg.FrontendBaseURLDefault && strings.TrimSpace(cfg.FrontendBaseURL) != "" {
 		current.FrontendBaseURL = cfg.FrontendBaseURL
 	}
 	if err := s.Upsert(ctx, current); err != nil {
@@ -127,7 +162,31 @@ func (s *AppSettingsStore) SeedDefaults(ctx context.Context, cfg config.Config) 
 		return err
 	}
 
-	item := &domain.AppSettings{
+	item := DefaultAppSettings(cfg)
+	if err := s.Upsert(ctx, item); err != nil {
+		return err
+	}
+	return s.seedSignInProvider(ctx, item, cfg)
+}
+
+func (s *AppSettingsStore) seedSignInProvider(ctx context.Context, item *domain.AppSettings, cfg config.Config) error {
+	if !cfg.OIDC.Enabled || strings.TrimSpace(cfg.OIDC.IssuerURL) == "" {
+		return nil
+	}
+	providers := NewSignInProviderStore(s.db, cfg.DataEncryptionSecrets())
+	provider := providerFromSettings(item)
+	err := providers.Save(ctx, provider)
+	if err != nil {
+		// Another hub that starts at the same time was faster.
+		if taken, takenErr := providers.NameTaken(ctx, provider.Name, 0); takenErr == nil && taken {
+			return nil
+		}
+	}
+	return err
+}
+
+func DefaultAppSettings(cfg config.Config) *domain.AppSettings {
+	return &domain.AppSettings{
 		ID:                        appSettingsSingletonID,
 		FrontendBaseURL:           cfg.FrontendBaseURL,
 		AuthBrandName:             "Portlyn",
@@ -171,7 +230,6 @@ func (s *AppSettingsStore) SeedDefaults(ctx context.Context, cfg config.Config) 
 		RedirectHTTPToHTTPS:       strings.HasPrefix(strings.ToLower(cfg.FrontendBaseURL), "https://"),
 		PublicAddresses:           domain.JSONStringSlice{},
 	}
-	return s.Upsert(ctx, item)
 }
 
 func (s *AppSettingsStore) MigrateStoredSecrets(ctx context.Context) (int, error) {

@@ -15,7 +15,7 @@ async function startSetupAndReadSecret(page: Page): Promise<string> {
   return (await secret.innerText()).trim();
 }
 
-async function disableMfa(page: Page, secret: string, used: Set<string>) {
+async function disableMfa(page: Page, secret: string, used: Set<number>) {
   await page.goto("/security");
   await expect(turnOffButton(page).or(setupButton(page))).toBeVisible({ timeout: 10_000 });
   if (!(await turnOffButton(page).isVisible())) {
@@ -33,7 +33,7 @@ test.describe("totp second factor", () => {
   test.setTimeout(120_000);
 
   test("can be enabled, used to log in, and turned off again", async ({ page }) => {
-    const used = new Set<string>();
+    const used = new Set<number>();
 
     await signInExpectingSuccess(page);
     await page.goto("/security");
@@ -62,7 +62,7 @@ test.describe("totp second factor", () => {
   });
 
   test("does not enable mfa for a wrong code", async ({ page }) => {
-    const used = new Set<string>();
+    const used = new Set<number>();
 
     await signInExpectingSuccess(page);
     await page.goto("/security");

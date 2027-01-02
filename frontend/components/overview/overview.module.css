@@ -36,3 +36,17 @@
   flex: none;
   color: var(--text-2);
 }
+
+@media (max-width: 640px) {
+  .asked {
+    flex-wrap: wrap;
+  }
+
+  .asked > div {
+    flex-basis: calc(100% - 48px);
+  }
+
+  .asked > button {
+    flex: 1;
+  }
+}

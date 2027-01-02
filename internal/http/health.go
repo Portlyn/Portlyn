@@ -8,9 +8,10 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"portlyn/internal/domain"
 )
+
+// targetTimeout is how long a target may take to answer a check.
+var targetTimeout = 1500 * time.Millisecond
 
 const (
 	HealthLevelOK    = "ok"
@@ -77,20 +78,13 @@ type HTTPHealthTarget struct {
 	Name string
 	URL  string
 	Host string
-}
-
-type httpTargetsHealthCheck struct {
-	name   string
-	list   func(context.Context) ([]HTTPHealthTarget, error)
-	client *http.Client
+	// Path and Status are only set for services with a check of their own.
+	Path   string
+	Status int
 }
 
 func NewNamedHealthCheck(name string, fn func(context.Context) error) HealthCheck {
 	return namedCheck{name: name, fn: fn}
-}
-
-func NewHTTPTargetsHealthCheck(name string, list func(context.Context) ([]HTTPHealthTarget, error), client *http.Client) HealthCheck {
-	return httpTargetsHealthCheck{name: name, list: list, client: client}
 }
 
 func (c namedCheck) Name() string { return c.name }
@@ -100,32 +94,6 @@ func (c namedCheck) Check(ctx context.Context) error {
 		return errors.New("health check is not configured")
 	}
 	return c.fn(ctx)
-}
-
-func (c httpTargetsHealthCheck) Name() string { return c.name }
-
-func (c httpTargetsHealthCheck) Check(ctx context.Context) error {
-	if c.list == nil {
-		return errors.New("health check target list is not configured")
-	}
-	client := c.client
-	if client == nil {
-		client = &http.Client{Timeout: 1500 * time.Millisecond}
-	}
-	targets, err := c.list(ctx)
-	if err != nil {
-		return err
-	}
-	failures := make([]string, 0)
-	for _, target := range targets {
-		if err := probeHTTPHealthTarget(ctx, client, target); err != nil {
-			failures = append(failures, fmt.Sprintf("%s: %v", target.Name, err))
-		}
-	}
-	if len(failures) > 0 {
-		return errors.New(strings.Join(failures, "; "))
-	}
-	return nil
 }
 
 func applyProbeHeaders(req *http.Request, target HTTPHealthTarget) {
@@ -141,6 +109,9 @@ func probeHTTPHealthTarget(ctx context.Context, client *http.Client, target HTTP
 	}
 	if err := validateServiceTargetURL(target.URL); err != nil {
 		return err
+	}
+	if target.hasOwnCheck() {
+		return probeOwnCheck(ctx, client, target)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, target.URL, nil)
 	if err != nil {
@@ -173,18 +144,6 @@ func probeHTTPHealthTarget(ctx context.Context, client *http.Client, target HTTP
 		return fmt.Errorf("returned status %d", resp.StatusCode)
 	}
 	return nil
-}
-
-func ServiceTargetsFromDomain(services []domain.Service) []HTTPHealthTarget {
-	targets := make([]HTTPHealthTarget, 0, len(services))
-	for _, service := range services {
-		name := strings.TrimSpace(service.Name)
-		if domainName := strings.TrimSpace(domain.ServiceHost(service)); domainName != "" {
-			name = fmt.Sprintf("%s (%s%s)", name, domainName, strings.TrimSpace(service.Path))
-		}
-		targets = append(targets, HTTPHealthTarget{Name: name, URL: strings.TrimSpace(service.TargetURL)})
-	}
-	return targets
 }
 
 func (s *Server) healthVersion() string {
@@ -337,9 +296,12 @@ func (s *Server) evaluateServiceStatus(ctx context.Context) []StatusCondition {
 	out := make([]StatusCondition, 0, len(items))
 	for _, item := range items {
 		health := healthByID[item.ID]
+		if health.Reason == healthNotChecked {
+			continue
+		}
 		level := HealthLevelOK
 		switch health.Status {
-		case "paused":
+		case "paused", "maintenance", "redirect":
 			continue
 		case "pending", "degraded":
 			level = HealthLevelWarn

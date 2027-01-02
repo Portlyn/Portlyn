@@ -106,8 +106,63 @@ func remoteAddrOf(conn net.Conn) netip.Addr {
 }
 
 type activeListener struct {
-	listener  net.Listener
+	listener net.Listener
+
+	mu sync.Mutex
+	// localAddr changes in place, the tunnel keeps a closed port busy for a while.
 	localAddr string
+	conns     map[net.Conn]struct{}
+	closed    bool
+}
+
+func (a *activeListener) target() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.localAddr
+}
+
+// moveTo ends the connections to the old address. The hub keeps them open for
+// its next requests, and by then the address may belong to another container.
+func (a *activeListener) moveTo(localAddr string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.localAddr = localAddr
+	a.closeConns()
+}
+
+func (a *activeListener) close() {
+	_ = a.listener.Close()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.closed = true
+	a.closeConns()
+}
+
+func (a *activeListener) closeConns() {
+	for conn := range a.conns {
+		_ = conn.Close()
+	}
+}
+
+func (a *activeListener) relay(conn net.Conn) {
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		_ = conn.Close()
+		return
+	}
+	if a.conns == nil {
+		a.conns = make(map[net.Conn]struct{})
+	}
+	a.conns[conn] = struct{}{}
+	localAddr := a.localAddr
+	a.mu.Unlock()
+
+	handleConn(conn, localAddr, relay.TCPIdleTimeout)
+
+	a.mu.Lock()
+	delete(a.conns, conn)
+	a.mu.Unlock()
 }
 
 func newForwarder(client tunnelClient, peers *peerPolicy) *forwarder {
@@ -128,9 +183,12 @@ func (f *forwarder) reconcile(targets []targetSpec) {
 
 	for port, active := range f.listeners {
 		local, ok := desired[port]
-		if !ok || local != active.localAddr {
-			_ = active.listener.Close()
+		if !ok {
+			active.close()
 			delete(f.listeners, port)
+		} else if local != active.target() {
+			active.moveTo(local)
+			log.Printf("forwarder: tunnel port %d -> %s", port, local)
 		}
 	}
 
@@ -161,7 +219,7 @@ func (f *forwarder) accept(active *activeListener) {
 			_ = conn.Close()
 			continue
 		}
-		go handleConn(conn, active.localAddr, relay.TCPIdleTimeout)
+		go active.relay(conn)
 	}
 }
 
@@ -169,7 +227,7 @@ func (f *forwarder) stop() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for port, active := range f.listeners {
-		_ = active.listener.Close()
+		active.close()
 		delete(f.listeners, port)
 	}
 }

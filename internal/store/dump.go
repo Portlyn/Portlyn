@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 
@@ -27,6 +28,8 @@ func models() []any {
 		&domain.APIToken{},
 		&domain.Group{},
 		&domain.GroupMembership{},
+		&domain.SignInProvider{},
+		&domain.UserIdentity{},
 		&domain.Node{},
 		&domain.NodeEnrollmentToken{},
 		&domain.Client{},
@@ -36,8 +39,12 @@ func models() []any {
 		&domain.CertificateSAN{},
 		&domain.ServiceGroup{},
 		&domain.Service{},
+		&domain.ServiceTarget{},
 		&domain.ServiceGroupMembership{},
 		&domain.PortForward{},
+		&domain.JoinLink{},
+		&domain.JoinLinkPort{},
+		&domain.JoinGuest{},
 		&domain.LoginToken{},
 		&domain.Session{},
 		&domain.AuditLog{},
@@ -50,11 +57,28 @@ func models() []any {
 		&domain.MonitorState{},
 		&domain.UptimeHour{},
 		&domain.AppShortcut{},
+		&domain.SharedLink{},
+		&domain.Visit{},
+		&domain.ServiceKey{},
+		&domain.ClientAuthority{},
+		&domain.ClientCertificate{},
+		&domain.NamedNetwork{},
+		&domain.NodeAddress{},
+		&domain.Lockdown{},
+		&domain.ContainerHost{},
+		&domain.ServiceContainer{},
+		&domain.TerminalSession{},
+		&domain.ServiceHostKey{},
+		&domain.Invitation{},
+		&domain.AccessRequest{},
+		&domain.TrafficHour{},
+		&domain.TrafficVisitors{},
+		&domain.SetupFileEntry{},
 	}
 }
 
 // notDumped is state of the running hub that means nothing elsewhere.
-var notDumped = []string{"schema_migrations", "distributed_locks", "sqlite_sequence"}
+var notDumped = []string{"schema_migrations", "distributed_locks", "sqlite_sequence", "changes"}
 
 // Row is one record as the database driver returns it.
 type Row map[string]any
@@ -91,9 +115,16 @@ func Dump(ctx context.Context, db *gorm.DB, emit func(table string, row Row) err
 	if err != nil {
 		return err
 	}
-	options := &sql.TxOptions{}
+	options := &sql.TxOptions{ReadOnly: true}
 	if db.Dialector.Name() == "postgres" {
 		options = &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+	} else {
+		reader, done, err := besideSQLite(ctx, db)
+		if err != nil {
+			return err
+		}
+		defer done()
+		db = reader
 	}
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, table := range tables {
@@ -103,6 +134,34 @@ func Dump(ctx context.Context, db *gorm.DB, emit func(table string, row Row) err
 		}
 		return nil
 	}, options)
+}
+
+// besideSQLite opens the same database once more for reading. The hub has one
+// connection only, and everybody would wait until a slow download is over.
+// Without a write-ahead log a long reader would keep the hub from writing, then
+// the connection of the hub has to do.
+func besideSQLite(ctx context.Context, db *gorm.DB) (*gorm.DB, func(), error) {
+	same := func() {}
+	var mode, path string
+	if err := db.WithContext(ctx).Raw("PRAGMA journal_mode").Scan(&mode).Error; err != nil {
+		return nil, nil, err
+	}
+	if err := db.WithContext(ctx).Raw("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&path).Error; err != nil {
+		return nil, nil, err
+	}
+	if !strings.EqualFold(mode, "wal") || path == "" || strings.ContainsAny(path, "?#") {
+		return db, same, nil
+	}
+	reader, err := gorm.Open(sqlite.Open(path+"?_pragma=busy_timeout(5000)&_pragma=query_only(1)"), &gorm.Config{Logger: db.Logger})
+	if err != nil {
+		return nil, nil, err
+	}
+	pool, err := reader.DB()
+	if err != nil {
+		return nil, nil, err
+	}
+	pool.SetMaxOpenConns(1)
+	return reader, func() { _ = pool.Close() }, nil
 }
 
 func dumpTable(tx *gorm.DB, table string, emit func(string, Row) error) error {
@@ -250,6 +309,9 @@ func insertRow(ctx context.Context, tx *gorm.DB, table loadTable, row Row) error
 			continue
 		}
 		stored, _ := field.ValueOf(ctx, record)
+		if text, ok := stored.(string); ok && tx.Dialector.Name() == "postgres" {
+			stored = storableText(text)
+		}
 		columns = append(columns, tx.Statement.Quote(name))
 		values = append(values, stored)
 	}

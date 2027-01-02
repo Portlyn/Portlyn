@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"portlyn/internal/auth"
+	"portlyn/internal/forwarded"
+	"portlyn/internal/limits"
 )
 
 type breakGlassState struct {
@@ -86,11 +88,17 @@ func (s *Server) breakGlassAllowedSource(r *http.Request) bool {
 		if strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" || strings.TrimSpace(r.Header.Get("X-Real-Ip")) != "" {
 			return false
 		}
-		if addr, known = remoteAddrFromRequest(r); !known {
+		if addr, known = forwarded.Peer(r); !known {
 			return false
 		}
 	}
 	for _, raw := range s.cfg.BreakGlassAllowCIDRs {
+		if name, named := strings.CutPrefix(strings.TrimSpace(raw), limits.NetworkPrefix); named {
+			if item, err := s.networkByName(r.Context(), name); err == nil && s.networks.Contains(item.ID, addr) {
+				return true
+			}
+			continue
+		}
 		prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))
 		if err == nil && prefix.Contains(addr) {
 			return true

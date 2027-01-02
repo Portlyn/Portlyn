@@ -20,11 +20,19 @@ func NewServiceStore(db *gorm.DB) *ServiceStore {
 func (s *ServiceStore) List(ctx context.Context) ([]domain.Service, error) {
 	var items []domain.Service
 	err := s.db.WithContext(ctx).Preload("Domain").Preload("ServiceGroups").Preload("Node").Order("id asc").Find(&items).Error
-	return items, err
+	if err != nil {
+		return nil, err
+	}
+	return items, loadTargets(s.db.WithContext(ctx), items)
 }
 
 func (s *ServiceStore) Create(ctx context.Context, item *domain.Service) error {
-	return s.db.WithContext(ctx).Create(item).Error
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(item).Error; err != nil {
+			return err
+		}
+		return saveTargets(tx, item)
+	})
 }
 
 func (s *ServiceStore) Count(ctx context.Context) (int64, error) {
@@ -42,24 +50,30 @@ func (s *ServiceStore) GetByID(ctx context.Context, id uint) (*domain.Service, e
 	if err != nil {
 		return nil, err
 	}
-	return &item, nil
+	return &item, loadTargetsOf(s.db.WithContext(ctx), &item)
 }
 
+// Update leaves out who is let in directly. That list also changes on its own,
+// and saving an older copy would let somebody in again.
 func (s *ServiceStore) Update(ctx context.Context, item *domain.Service) error {
-	return s.db.WithContext(ctx).Omit("Domain", "ServiceGroups.*", "Node").Save(item).Error
+	return s.db.WithContext(ctx).Omit("Domain", "ServiceGroups.*", "Node", "AllowedUsers").Save(item).Error
 }
 
 func (s *ServiceStore) Delete(ctx context.Context, id uint) error {
-	return deleteRow(s.db.WithContext(ctx), &domain.Service{}, id, "service_id", &domain.ServiceGroupMembership{}, &domain.ServiceExposureReport{})
+	return deleteRow(s.db.WithContext(ctx), &domain.Service{}, id, "service_id",
+		&domain.ServiceGroupMembership{}, &domain.ServiceExposureReport{}, &domain.ServiceTarget{}, &domain.ServiceContainer{},
+		&domain.ServiceHostKey{}, &domain.SharedLink{}, &domain.Visit{}, &domain.ServiceKey{}, &domain.AccessRequest{})
 }
 
+// ReplaceServiceGroups fails for a group that does not exist. Without Omit gorm
+// creates it, with nothing but its number.
 func (s *ServiceStore) ReplaceServiceGroups(ctx context.Context, serviceID uint, groupIDs []uint) error {
 	service := &domain.Service{ID: serviceID}
 	groups := make([]domain.ServiceGroup, 0, len(groupIDs))
 	for _, id := range groupIDs {
 		groups = append(groups, domain.ServiceGroup{ID: id})
 	}
-	return s.db.WithContext(ctx).Model(service).Association("ServiceGroups").Replace(groups)
+	return s.db.WithContext(ctx).Model(service).Omit("ServiceGroups.*").Association("ServiceGroups").Replace(groups)
 }
 
 func (s *ServiceStore) FindByRoute(ctx context.Context, domainID uint, subdomain, path string) (*domain.Service, error) {
@@ -76,7 +90,7 @@ func (s *ServiceStore) FindByRoute(ctx context.Context, domainID uint, subdomain
 	if err != nil {
 		return nil, err
 	}
-	return &item, nil
+	return &item, loadTargetsOf(s.db.WithContext(ctx), &item)
 }
 
 func (s *ServiceStore) ListByDomainID(ctx context.Context, domainID uint) ([]domain.Service, error) {
@@ -88,5 +102,8 @@ func (s *ServiceStore) ListByDomainID(ctx context.Context, domainID uint) ([]dom
 		Where("domain_id = ?", domainID).
 		Order("id asc").
 		Find(&items).Error
-	return items, err
+	if err != nil {
+		return nil, err
+	}
+	return items, loadTargets(s.db.WithContext(ctx), items)
 }

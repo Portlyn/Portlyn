@@ -4,22 +4,26 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { AuthFrame, Spinner } from "@/components/auth/frame";
-import { authMessage } from "@/components/auth/messages";
+import { ssoMessage } from "@/components/auth/messages";
 import { landingPath } from "@/components/auth/next-path";
 import { SecondFactor } from "@/components/auth/second-factor";
 import { useAuthConfig } from "@/components/auth/use-auth-config";
 import { LinkButton } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { Notice } from "@/components/ui/notice";
-import { finishOIDCLogin } from "@/lib/auth";
+import { ApiError } from "@/lib/api";
+import { finishProviderLogin } from "@/lib/auth";
+import { useT } from "@/lib/language";
+import { endTrip } from "@/lib/sign-in-providers";
 import type { User } from "@/lib/types";
 
 function CallbackContent() {
+  const t = useT();
   const params = useSearchParams();
   const config = useAuthConfig();
   const started = useRef(false);
   const [factor, setFactor] = useState<{ token: string; next?: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ApiError | null>(null);
 
   const enter = useCallback((user: User, next?: string) => window.location.replace(landingPath(next, user.role)), []);
 
@@ -28,19 +32,30 @@ function CallbackContent() {
     started.current = true;
     const code = params.get("code");
     const state = params.get("state");
+    const fail = (code: string | undefined, message: string) => {
+      const back = endTrip({ error: { code, message } });
+      if (back) {
+        window.location.replace(back);
+      } else {
+        setFailure(new ApiError(message, 0, code));
+      }
+    };
     if (!code || !state) {
-      setError("The answer of the sign-in provider is incomplete.");
+      const reason = params.get("error_description") || params.get("error");
+      fail(reason ? "provider_refused" : "incomplete_answer", reason ?? "");
       return;
     }
-    finishOIDCLogin(code, state)
-      .then((response) => {
-        if (response.requires_mfa && response.mfa_token) {
-          setFactor({ token: response.mfa_token, next: response.next });
+    finishProviderLogin(code, state)
+      .then((answer) => {
+        if (!("user" in answer)) {
+          window.location.replace(endTrip("test" in answer ? { test: answer.test } : { connected: true }) ?? "/");
+        } else if (answer.requires_mfa && answer.mfa_token) {
+          setFactor({ token: answer.mfa_token, next: answer.next });
         } else {
-          enter(response.user, response.next);
+          enter(answer.user, answer.next);
         }
       })
-      .catch((err) => setError(authMessage(err, "Single sign-on could not be completed.")));
+      .catch((err) => (err instanceof ApiError ? fail(err.code, err.message) : fail("sign_in_failed", "")));
   }, [enter, params]);
 
   if (!config) {
@@ -50,18 +65,18 @@ function CallbackContent() {
   if (factor) {
     return <SecondFactor look={look} token={factor.token} onSignedIn={(user) => enter(user, factor.next)} />;
   }
-  if (error) {
+  if (failure) {
     return (
-      <AuthFrame {...look} title="Sign-in failed">
-        <Notice>{error}</Notice>
+      <AuthFrame {...look} title={t(failure.code === "awaiting_approval" ? "sso.awaitingTitle" : "sso.failed")}>
+        <Notice>{ssoMessage(failure)}</Notice>
         <LinkButton href="/login" variant="primary" wide>
-          Back to sign in
+          {t("sso.back")}
         </LinkButton>
       </AuthFrame>
     );
   }
   return (
-    <AuthFrame {...look} title="Signing you in">
+    <AuthFrame {...look} title={t("sso.oneMoment")}>
       <Spinner />
     </AuthFrame>
   );

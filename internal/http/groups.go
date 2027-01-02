@@ -205,9 +205,14 @@ func (s *Server) handleCreateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 			AllowedRoles:         normalizeStringList(req.DefaultAccessPolicy.AllowedRoles),
 			AllowedGroups:        domain.JSONUintSlice(req.DefaultAccessPolicy.AllowedGroups),
 			AllowedServiceGroups: domain.JSONUintSlice(req.DefaultAccessPolicy.AllowedServiceGroups),
+			AllowedUsers:         s.knownUsers(r, req.DefaultAccessPolicy.AllowedUsers),
 		},
 		AccessMethod:       normalizeOptionalAccessMethod(req.AccessMethod),
 		AccessMethodConfig: buildAccessMethodConfig(req.AccessMethod, req.AccessMethodConfig, nil),
+		AccessRules:        toAccessRules(req.AccessRules),
+	}
+	if !s.checkGroupRules(w, r, nil, item.AccessRules) || !s.referencesExist(w, r, nil, nil, req.ServiceIDs) {
+		return
 	}
 	if err := s.serviceGroups.Create(r.Context(), item); err != nil {
 		s.handleWriteError(w, err, "A service group with this name already exists")
@@ -226,7 +231,7 @@ func (s *Server) handleCreateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "service_group", &created.ID, created)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "service_group", &created.ID, auditedServiceGroup(*created))
 	writeJSON(w, stdhttp.StatusCreated, serviceGroupResponse(*created))
 }
 
@@ -257,6 +262,7 @@ func (s *Server) handleUpdateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 			AllowedRoles:         normalizeStringList(req.DefaultAccessPolicy.AllowedRoles),
 			AllowedGroups:        domain.JSONUintSlice(req.DefaultAccessPolicy.AllowedGroups),
 			AllowedServiceGroups: domain.JSONUintSlice(req.DefaultAccessPolicy.AllowedServiceGroups),
+			AllowedUsers:         s.knownUsers(r, req.DefaultAccessPolicy.AllowedUsers),
 		}
 	}
 	if req.AccessMethod != nil {
@@ -268,6 +274,16 @@ func (s *Server) handleUpdateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 			method = *req.AccessMethod
 		}
 		item.AccessMethodConfig = buildAccessMethodConfig(method, derefAccessMethodConfig(req.AccessMethodConfig), item.AccessMethodConfig)
+	}
+	if req.AccessRules != nil {
+		before := item.AccessRules
+		item.AccessRules = toAccessRules(*req.AccessRules)
+		if !s.checkGroupRules(w, r, before, item.AccessRules) {
+			return
+		}
+	}
+	if req.ServiceIDs != nil && !s.referencesExist(w, r, nil, nil, *req.ServiceIDs) {
+		return
 	}
 	if err := s.serviceGroups.Update(r.Context(), item); err != nil {
 		s.handleWriteError(w, err, "A service group with this name already exists")
@@ -289,8 +305,19 @@ func (s *Server) handleUpdateServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.R
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "service_group", &updated.ID, updated)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "service_group", &updated.ID, auditedServiceGroup(*updated))
 	writeJSON(w, stdhttp.StatusOK, serviceGroupResponse(*updated))
+}
+
+func (s *Server) checkGroupRules(w stdhttp.ResponseWriter, r *stdhttp.Request, before, after domain.AccessRuleList) bool {
+	if !s.resolveNetworks(w, r, ruleSourceLists(after)...) {
+		return false
+	}
+	if err := validateAccessRules(after); err != nil {
+		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return false
+	}
+	return s.checkPlaceRules(w, rulePlaces(before), rulePlaces(after))
 }
 
 func (s *Server) handleDeleteServiceGroup(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -329,6 +356,10 @@ func (s *Server) handleAddServiceGroupService(w stdhttp.ResponseWriter, r *stdht
 		s.handleStoreError(w, err)
 		return
 	}
+	if _, err := s.serviceGroups.GetByID(r.Context(), id); err != nil {
+		s.handleStoreError(w, err)
+		return
+	}
 	if err := s.serviceGroups.AddService(r.Context(), id, req.ServiceID); err != nil {
 		s.internalError(w, err)
 		return
@@ -355,6 +386,10 @@ func (s *Server) handleDeleteServiceGroupService(w stdhttp.ResponseWriter, r *st
 	if !ok {
 		return
 	}
+	if _, err := s.services.GetByID(r.Context(), serviceID); err != nil {
+		s.handleStoreError(w, err)
+		return
+	}
 	if err := s.serviceGroups.RemoveService(r.Context(), id, serviceID); err != nil {
 		s.internalError(w, err)
 		return
@@ -368,6 +403,8 @@ func (s *Server) handleDeleteServiceGroupService(w stdhttp.ResponseWriter, r *st
 }
 
 func (s *Server) refreshServices(ctx context.Context, serviceIDs []uint) error {
+	s.routes.Lock()
+	defer s.routes.Unlock()
 	seen := make(map[uint]struct{}, len(serviceIDs))
 	for _, serviceID := range serviceIDs {
 		if serviceID == 0 {

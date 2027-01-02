@@ -17,14 +17,25 @@ describe("service state", () => {
     expect(serviceState(service({ enabled: false }), now).label).toBe("Paused");
   });
 
+  it("tells services without a check apart from failed ones", () => {
+    expect(serviceState(service({ service_status: "maintenance" }), now)).toEqual({ tone: "warn", label: "Maintenance" });
+    expect(serviceState(service({ service_status: "redirect" }), now)).toEqual({ tone: "ok", label: "Redirect" });
+  });
+
   it("explains failed checks", () => {
     expect(answerProblem('Get "http://10.42.0.2:18103": context deadline exceeded')).toContain("1.5 seconds");
     expect(answerProblem("dial tcp 127.0.0.1:1: connect: connection refused")).toContain("Nothing runs");
     expect(answerProblem("returned status 502")).toContain("502");
+    expect(answerProblem("the node has not connected yet")).toContain("node");
   });
 });
 
 describe("target", () => {
+  it("keeps the kind and port of a terminal", () => {
+    expect(splitTarget("ssh://192.168.1.5:2222")).toMatchObject({ scheme: "ssh", host: "192.168.1.5", port: "2222" });
+    expect(joinTarget({ scheme: "vnc", host: "desk.lan", port: "", path: "/ignored" })).toBe("vnc://desk.lan:5900");
+  });
+
   it("splits and joins addresses", () => {
     for (const url of ["http://192.168.1.5:8096", "https://nas.lan"]) {
       expect(joinTarget(splitTarget(url))).toBe(url);

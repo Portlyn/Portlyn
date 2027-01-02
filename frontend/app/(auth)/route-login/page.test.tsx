@@ -17,13 +17,13 @@ vi.mock("@/components/providers", () => ({ useAuth: () => auth.value }));
 
 vi.mock("@/lib/auth", () => ({
   createSessionBridgeToken: vi.fn(),
-  getAuthConfig: vi.fn().mockResolvedValue({ oidc_enabled: false, otp_enabled: false, ui: {} }),
+  getAuthConfig: vi.fn().mockResolvedValue({ providers: [], otp_enabled: false, ui: {} }),
   getRouteAuthService: vi.fn(),
   login: vi.fn(),
   logoutRequest: vi.fn(),
   requestOTP: vi.fn(),
   requestRouteEmailCode: vi.fn(),
-  startOIDCLogin: vi.fn(),
+  startProviderLogin: vi.fn(),
   verifyMFA: vi.fn(),
   verifyOTP: vi.fn(),
   verifyRouteEmailCode: vi.fn(),
@@ -50,7 +50,7 @@ describe("RouteLoginPage", () => {
 
     render(<RouteLoginPage />);
 
-    expect(await screen.findByText(/complete account setup/i)).toBeInTheDocument();
+    expect(await screen.findByText("Finish setting up your account first.")).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(createSessionBridgeToken).toHaveBeenCalledTimes(1);
 
@@ -78,6 +78,21 @@ describe("RouteLoginPage", () => {
 
     expect(await screen.findByText(/single sign-on is turned off/i)).toBeInTheDocument();
     expect(createSessionBridgeToken).not.toHaveBeenCalled();
+  });
+
+  it("offers the accepted providers unless the session came from one of them", async () => {
+    vi.mocked(createSessionBridgeToken).mockReturnValue(new Promise(() => undefined));
+    const providers = [{ id: 3, name: "Home", kind: "other" }];
+    vi.mocked(getRouteAuthService).mockResolvedValue({ ...service, access_method: "oidc_only", providers } as never);
+    auth.value = { ...signedIn, user: { ...viewer, sign_in_provider_id: 2 } };
+    render(<RouteLoginPage />);
+    expect(await screen.findByRole("button", { name: "Continue with Home" })).toBeInTheDocument();
+    expect(createSessionBridgeToken).not.toHaveBeenCalled();
+
+    cleanup();
+    auth.value = { ...signedIn, user: { ...viewer, sign_in_provider_id: 3 } };
+    render(<RouteLoginPage />);
+    await waitFor(() => expect(createSessionBridgeToken).toHaveBeenCalledTimes(1));
   });
 
   it("answers the same whether an address has access or not", async () => {

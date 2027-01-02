@@ -27,6 +27,9 @@ type WebhookDispatcher struct {
 	client  *http.Client
 	timeout time.Duration
 	pauses  []time.Duration
+	// waiting holds the deliveries that will be tried again. During a flood of
+	// events for an address that does not answer they would pile up.
+	waiting chan struct{}
 }
 
 func NewWebhookDispatcher(store WebhookStore, allowPrivateTargets bool) *WebhookDispatcher {
@@ -35,6 +38,7 @@ func NewWebhookDispatcher(store WebhookStore, allowPrivateTargets bool) *Webhook
 		client:  &http.Client{Timeout: 5 * time.Second, Transport: ssrfGuardedTransport(allowPrivateTargets)},
 		timeout: 5 * time.Second,
 		pauses:  []time.Duration{10 * time.Second, time.Minute},
+		waiting: make(chan struct{}, 100),
 	}
 }
 
@@ -98,6 +102,12 @@ func (d *WebhookDispatcher) fire(hook domain.AuditWebhook, payload webhookPayloa
 		d.recordResult(hook, 0, err.Error())
 		return
 	}
+	waits := false
+	defer func() {
+		if waits {
+			<-d.waiting
+		}
+	}()
 	// A chat that is down for a minute must not swallow the message that
 	// something else is down.
 	for attempt := 0; ; attempt++ {
@@ -110,6 +120,14 @@ func (d *WebhookDispatcher) fire(hook domain.AuditWebhook, payload webhookPayloa
 		final := status >= 400 && status < 500 && status != http.StatusTooManyRequests
 		if final || attempt >= len(d.pauses) {
 			return
+		}
+		if !waits {
+			select {
+			case d.waiting <- struct{}{}:
+				waits = true
+			default:
+				return
+			}
 		}
 		time.Sleep(d.pauses[attempt])
 	}

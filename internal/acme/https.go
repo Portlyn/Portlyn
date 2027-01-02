@@ -36,7 +36,9 @@ type HTTPSSettings struct {
 	Redirect      bool
 	RedirectFixed bool
 	Email         string
-	EmailFixed    bool
+	// PlainHost is where the dashboard can be reached before its address works.
+	PlainHost  string
+	EmailFixed bool
 }
 
 func (m *Manager) HTTPSSettings(ctx context.Context) (HTTPSSettings, error) {
@@ -44,7 +46,7 @@ func (m *Manager) HTTPSSettings(ctx context.Context) (HTTPSSettings, error) {
 	if err != nil {
 		return HTTPSSettings{}, err
 	}
-	out := HTTPSSettings{Redirect: settings.RedirectHTTPToHTTPS, Email: settings.ACMEEmail}
+	out := HTTPSSettings{Redirect: settings.RedirectHTTPToHTTPS, Email: settings.ACMEEmail, PlainHost: settings.DashboardTemporaryHost}
 	if fixed := m.cfg.RedirectHTTPToHTTPS; fixed != nil {
 		out.Redirect, out.RedirectFixed = *fixed, true
 	}
@@ -68,9 +70,10 @@ const (
 )
 
 type redirectState struct {
-	mu    sync.Mutex
-	on    bool
-	until time.Time
+	mu        sync.Mutex
+	on        bool
+	plainHost string
+	until     time.Time
 }
 
 // ReloadSettings makes changed settings count for the next request. Other hubs
@@ -81,12 +84,15 @@ func (m *Manager) ReloadSettings() {
 	m.redirect.until = time.Time{}
 }
 
-func (m *Manager) redirects(ctx context.Context) bool {
-	if !m.https.serving.Load() {
+// redirects leaves out hosts that have no certificate anyway: the temporary one
+// of the dashboard and a tunnel over SSH.
+func (m *Manager) redirects(ctx context.Context, host string) bool {
+	host = normalizeDomain(strings.Trim(host, "[]"))
+	if !m.https.serving.Load() || host == "localhost" {
 		return false
 	}
 	m.redirect.mu.Lock()
-	on, stale := m.redirect.on, time.Now().After(m.redirect.until)
+	on, stale := m.redirect.on && (host == "" || host != m.redirect.plainHost), time.Now().After(m.redirect.until)
 	if stale {
 		m.redirect.until = time.Now().Add(redirectMaxAge)
 	}
@@ -104,8 +110,8 @@ func (m *Manager) redirects(ctx context.Context) bool {
 	on = settings.Redirect && m.worthRedirecting(ctx)
 	m.redirect.mu.Lock()
 	defer m.redirect.mu.Unlock()
-	m.redirect.on = on
-	return on
+	m.redirect.on, m.redirect.plainHost = on, settings.PlainHost
+	return on && (host == "" || host != settings.PlainHost)
 }
 
 // Without any certificate the redirect would only lead to a browser warning.
@@ -116,16 +122,16 @@ func (m *Manager) worthRedirecting(ctx context.Context) bool {
 // RedirectHandler sends visitors to HTTPS while the redirect is turned on.
 func (m *Manager) RedirectHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !m.redirects(r.Context()) || m.arrivedOverHTTPS(r) {
-			next.ServeHTTP(w, r)
-			return
-		}
 		host := r.Host
 		if name, _, err := net.SplitHostPort(host); err == nil {
 			host = name
 			if strings.Contains(name, ":") {
 				host = "[" + name + "]"
 			}
+		}
+		if !m.redirects(r.Context(), host) || m.arrivedOverHTTPS(r) {
+			next.ServeHTTP(w, r)
+			return
 		}
 		if _, port, err := net.SplitHostPort(m.cfg.ProxyHTTPSAddr); err == nil && port != "" && port != "443" {
 			host += ":" + port

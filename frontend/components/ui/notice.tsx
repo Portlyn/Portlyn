@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
+import { useT } from "@/lib/language";
 import styles from "./notice.module.css";
 
 /** Only for something that is wrong or needs a decision, not for explanations. */
@@ -18,11 +19,12 @@ export function Notice({ tone = "bad", children, action }: { tone?: "bad" | "war
 }
 
 export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return <Notice action={<Button onClick={onRetry}>Try again</Button>}>{message}</Notice>;
+  const t = useT();
+  return <Notice action={<Button onClick={onRetry}>{t("action.retry")}</Button>}>{message}</Notice>;
 }
 
 /** Browsers only offer the clipboard on HTTPS, a dashboard in the local network may not have it. */
-async function copyText(value: string) {
+export async function copyText(value: string) {
   if (navigator.clipboard) {
     await navigator.clipboard.writeText(value);
     return;
@@ -37,7 +39,8 @@ async function copyText(value: string) {
   area.remove();
 }
 
-function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
+export function CopyButton({ value, label }: { value: string; label?: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -47,7 +50,7 @@ function CopyButton({ value, label = "Copy" }: { value: string; label?: string }
   return (
     <Button
       iconOnly
-      aria-label={copied ? "Copied" : label}
+      aria-label={copied ? t("action.copied") : (label ?? t("action.copy"))}
       onClick={() => {
         void copyText(value).then(() => setCopied(true));
       }}

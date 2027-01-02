@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -41,9 +43,9 @@ type Service struct {
 	fallbackOIDC            config.OIDCConfig
 	fallbackOTP             config.OTPConfig
 	allowInsecureDevMode    bool
-	oidcMu                  sync.RWMutex
-	oidcCacheKey            string
-	oidcCache               *OIDCAuthenticator
+	signInProviders         *store.SignInProviderStore
+	providerClients         sync.Map
+	providerHTTP            func(allowPrivate bool) *http.Client
 	cacheTTL                time.Duration
 	cacheMu                 sync.RWMutex
 	authCache               map[string]cachedAuthResult
@@ -54,6 +56,10 @@ type Service struct {
 	metrics                 *observability.Metrics
 	passkeyChecker          func(ctx context.Context, userID uint) bool
 	apiTokens               APITokenStore
+	visits                  *store.VisitStore
+	serviceKeys             ServiceKeyStore
+	wrongServiceKeys        lockouts
+	touchedServiceKeys      lockouts
 }
 
 func (s *Service) SetPasskeyChecker(fn func(ctx context.Context, userID uint) bool) {
@@ -65,10 +71,6 @@ func (s *Service) userHasPasskey(ctx context.Context, userID uint) bool {
 		return false
 	}
 	return s.passkeyChecker(ctx, userID)
-}
-
-func (s *Service) UserHasPasskey(ctx context.Context, userID uint) bool {
-	return s.userHasPasskey(ctx, userID)
 }
 
 func (s *Service) UserByEmail(ctx context.Context, email string) (*domain.User, error) {
@@ -108,6 +110,10 @@ type Claims struct {
 type RequestMetadata struct {
 	RemoteAddr string
 	UserAgent  string
+	// ProviderID is the sign-in provider that a session starts with.
+	ProviderID *uint
+	// Language of the page, for people without a language in their account.
+	Language string
 }
 
 type LoginResult struct {
@@ -163,6 +169,7 @@ func NewService(
 		rateLimit:               rateLimit,
 		fallbackFrontendBaseURL: strings.TrimRight(frontendBaseURL, "/"),
 		fallbackOIDC:            oidcCfg,
+		providerHTTP:            providerHTTPClient,
 		fallbackOTP:             otpCfg,
 		allowInsecureDevMode:    allowInsecureDevMode,
 		distributedRateLimiter:  rate.NewLocalLimiter(),
@@ -294,8 +301,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 
 func (s *Service) LoginBreakGlass(ctx context.Context, email, password string, meta RequestMetadata) (*LoginResult, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	now := time.Now().UTC()
-	if s.isRateLimited(ctx, "breakglass:"+email, now) || s.isRateLimited(ctx, "breakglass-ip:"+rateLimitRemoteAddr(meta.RemoteAddr), now) {
+	if s.isRateLimited(ctx, "breakglass:"+email) || s.isRateLimited(ctx, "breakglass-ip:"+rateLimitRemoteAddr(meta.RemoteAddr)) {
 		s.observeAuth("break_glass", "rate_limited")
 		return nil, ErrRateLimited
 	}
@@ -342,7 +348,7 @@ func (s *Service) RequestOTP(ctx context.Context, email string, meta RequestMeta
 	email = strings.ToLower(strings.TrimSpace(email))
 	now := time.Now().UTC()
 	result := &OTPRequestResult{ExpiresAt: now.Add(otpCfg.TokenTTL)}
-	if s.isRateLimited(ctx, "otp:"+email, now) {
+	if s.isRateLimited(ctx, "otp:"+email) {
 		s.observeAuth("otp_request", "rate_limited")
 		return result, nil, nil
 	}
@@ -364,10 +370,7 @@ func (s *Service) RequestOTP(ctx context.Context, email string, meta RequestMeta
 		return result, nil, nil
 	}
 
-	token, err := randomCode(8)
-	if err != nil {
-		return nil, nil, err
-	}
+	token := emailCode()
 	item := &domain.LoginToken{
 		UserID:     &user.ID,
 		Email:      email,
@@ -384,7 +387,7 @@ func (s *Service) RequestOTP(ctx context.Context, email string, meta RequestMeta
 		result.Token = token
 	}
 	return result, func(ctx context.Context) error {
-		if err := s.sendOTPEmail(ctx, email, token, item.ExpiresAt, false); err != nil {
+		if err := s.sendOTPEmail(ctx, firstNonEmpty(user.Language, meta.Language), email, token, item.ExpiresAt, false); err != nil {
 			s.observeAuth("otp_request", "delivery_failed")
 			return err
 		}
@@ -399,7 +402,7 @@ func (s *Service) VerifyOTP(ctx context.Context, email, token string, meta Reque
 	}
 	email = strings.ToLower(strings.TrimSpace(email))
 	now := time.Now().UTC()
-	if s.isRateLimited(ctx, "otp-verify:"+email, now) || s.isRateLimited(ctx, "otp-verify-ip:"+rateLimitRemoteAddr(meta.RemoteAddr), now) {
+	if s.isRateLimited(ctx, "otp-verify:"+email) || s.isRateLimited(ctx, "otp-verify-ip:"+rateLimitRemoteAddr(meta.RemoteAddr)) {
 		s.observeAuth("otp_verify", "rate_limited")
 		return nil, ErrRateLimited
 	}
@@ -460,6 +463,9 @@ func (s *Service) completeSuccessfulLogin(ctx context.Context, user *domain.User
 	if err != nil {
 		return nil, err
 	}
+	if err := s.stillTheSame(ctx, user, session); err != nil {
+		return nil, err
+	}
 	token, err := s.issueToken(user, session)
 	if err != nil {
 		return nil, err
@@ -471,6 +477,32 @@ func (s *Service) completeSuccessfulLogin(ctx context.Context, user *domain.User
 		Session:           session,
 		BootstrapRequired: s.BootstrapRequired(ctx, user),
 	}, nil
+}
+
+// stillTheSame ends a session at once whose account was closed or got another
+// password since the old one was checked. That change has already ended all the
+// sessions it could see.
+func (s *Service) stillTheSame(ctx context.Context, user *domain.User, session *domain.Session) error {
+	if session == nil {
+		return nil
+	}
+	current, err := s.users.GetByID(ctx, user.ID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		err = ErrInvalidCredentials
+	case err != nil:
+	case !current.Active:
+		err = ErrInactiveUser
+	case current.PasswordHash != user.PasswordHash:
+		err = ErrInvalidCredentials
+	}
+	if err == nil {
+		return nil
+	}
+	if revoked := s.sessions.Revoke(ctx, session.ID, time.Now().UTC()); revoked != nil && !errors.Is(revoked, store.ErrNotFound) {
+		return errors.Join(err, revoked)
+	}
+	return err
 }
 
 func (s *Service) completePrimaryLogin(ctx context.Context, user *domain.User, meta RequestMetadata) (*LoginResult, error) {
@@ -501,10 +533,14 @@ func (s *Service) CompleteAccountSetup(ctx context.Context, userID uint, email, 
 	if err != nil {
 		return nil, err
 	}
+	// An admin could give any account another address anyway.
+	if user.Email != email && user.Role != domain.RoleAdmin {
+		user.EmailSelfChosen = true
+	}
 	user.Email = email
 	user.PasswordHash = hash
 	user.MustChangePassword = false
-	if err := s.users.UpdateFieldsIf(ctx, user, map[string]any{"must_change_password": true}, "email", "password_hash", "must_change_password"); err != nil {
+	if err := s.users.UpdateFieldsIf(ctx, user, map[string]any{"must_change_password": true}, "email", "email_self_chosen", "password_hash", "must_change_password"); err != nil {
 		if errors.Is(err, store.ErrStale) {
 			return nil, ErrAccountSetupDone
 		}
@@ -554,8 +590,16 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, userID uint, currentPas
 
 const PasswordHashCost = 12
 
+// passwordHashCost is low in test binaries, where thousands of passwords are hashed.
+func passwordHashCost() int {
+	if testing.Testing() {
+		return bcrypt.MinCost
+	}
+	return PasswordHashCost
+}
+
 func HashPassword(password string) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), PasswordHashCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordHashCost())
 	return string(hash), err
 }
 
@@ -566,7 +610,7 @@ var (
 
 func burnPasswordCheck(password string) {
 	dummyPasswordHashOnce.Do(func() {
-		dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("portlyn-dummy-password"), PasswordHashCost)
+		dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("portlyn-dummy-password"), passwordHashCost())
 	})
 	_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(password))
 }
@@ -589,6 +633,11 @@ func randomCode(byteLen int) (string, error) {
 	return strings.ToUpper(hex.EncodeToString(buf)), nil
 }
 
+// emailCode has as many characters as the forms of the dashboard have boxes.
+func emailCode() string {
+	return rand.Text()[:8]
+}
+
 func hashToken(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])
@@ -608,6 +657,9 @@ func (s *Service) InvalidateUser(userID uint) {
 }
 
 func (s *Service) InvalidateAll() {
+	if s.settings != nil {
+		s.settings.Forget()
+	}
 	if s.distributedAuthCache != nil {
 		_ = s.distributedAuthCache.Flush(context.Background())
 	}
@@ -781,8 +833,7 @@ func rateLimitRemoteAddr(remoteAddr string) string {
 	return strings.TrimSpace(remoteAddr)
 }
 
-func (s *Service) isRateLimited(ctx context.Context, key string, now time.Time) bool {
-	_ = now
+func (s *Service) isRateLimited(ctx context.Context, key string) bool {
 	return s.exceedsLimit(ctx, key, s.rateLimit.LoginAttempts)
 }
 

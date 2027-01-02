@@ -1,13 +1,11 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -44,6 +42,9 @@ func NewAuditStore(db *gorm.DB, hmacKey []byte) *AuditStore {
 
 func (s *AuditStore) Create(ctx context.Context, item *domain.AuditLog) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockAuditChain(tx); err != nil {
+			return err
+		}
 		prevHash, err := latestAuditHash(tx.WithContext(ctx))
 		if err != nil {
 			return err
@@ -60,6 +61,9 @@ func (s *AuditStore) CreateBatch(ctx context.Context, items []domain.AuditLog) e
 		return nil
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockAuditChain(tx); err != nil {
+			return err
+		}
 		prevHash, err := latestAuditHash(tx.WithContext(ctx))
 		if err != nil {
 			return err
@@ -132,6 +136,17 @@ func (s *AuditStore) CountByActionLikeSince(ctx context.Context, actionLike stri
 	return count, err
 }
 
+// Arbitrary but fixed. Two hubs that read the same latest entry would fork the chain.
+const auditChainLockKey int64 = 6013274119059
+
+// lockAuditChain lasts until the transaction ends. SQLite has one writer anyway.
+func lockAuditChain(tx *gorm.DB) error {
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return tx.Exec("SELECT pg_advisory_xact_lock(?)", auditChainLockKey).Error
+}
+
 func latestAuditHash(db *gorm.DB) (string, error) {
 	var latest domain.AuditLog
 	if err := db.Order("id desc").Limit(1).Find(&latest).Error; err != nil {
@@ -140,19 +155,8 @@ func latestAuditHash(db *gorm.DB) (string, error) {
 	return latest.Hash, nil
 }
 
-const (
-	legacyInvalidUTF8Marker = string(rune(0xFDD0))
-	legacyInvalidUTF8Escape = `\` + "ufffd"
-)
-
 func computeAuditHash(key []byte, prevHash string, item *domain.AuditLog) string {
 	encoded, _ := json.Marshal(auditHashPayload(prevHash, item, string(utf8.RuneError)))
-	return signAuditPayload(key, encoded)
-}
-
-func computeLegacyAuditHash(key []byte, prevHash string, item *domain.AuditLog) string {
-	encoded, _ := json.Marshal(auditHashPayload(prevHash, item, legacyInvalidUTF8Marker))
-	encoded = bytes.ReplaceAll(encoded, []byte(legacyInvalidUTF8Marker), []byte(legacyInvalidUTF8Escape))
 	return signAuditPayload(key, encoded)
 }
 
@@ -201,53 +205,9 @@ func replaceInvalidUTF8(value, replacement string) string {
 	return b.String()
 }
 
-func auditLogHasInvalidUTF8(item *domain.AuditLog) bool {
-	for _, value := range []string{item.RequestID, item.Action, item.ResourceType, item.Method, item.Host, item.Path, item.RemoteAddr, item.UserAgent, item.Details} {
-		if !utf8.ValidString(value) {
-			return true
-		}
-	}
-	return false
-}
-
-func sanitizeAuditLog(item *domain.AuditLog) {
-	valid := func(value string) string { return replaceInvalidUTF8(value, string(utf8.RuneError)) }
-	item.RequestID = valid(item.RequestID)
-	item.Action = valid(item.Action)
-	item.ResourceType = valid(item.ResourceType)
-	item.Method = valid(item.Method)
-	item.Host = valid(item.Host)
-	item.Path = valid(item.Path)
-	item.RemoteAddr = valid(item.RemoteAddr)
-	item.UserAgent = valid(item.UserAgent)
-	item.Details = valid(item.Details)
-}
-
 func VerifyAuditHashChain(key []byte, items []domain.AuditLog) error {
-	prevHash := ""
-	for i := range items {
-		next, err := verifyAuditChainSegment(key, prevHash, items[i:i+1])
-		if err != nil {
-			return err
-		}
-		prevHash = next
-	}
-	return nil
-}
-
-func verifyAuditChainSegment(key []byte, prevHash string, items []domain.AuditLog) (string, error) {
-	for i := range items {
-		item := &items[i]
-		if item.PrevHash != prevHash {
-			return "", fmt.Errorf("audit chain mismatch at id %d", item.ID)
-		}
-		if item.Hash != computeAuditHash(key, prevHash, item) &&
-			(!auditLogHasInvalidUTF8(item) || item.Hash != computeLegacyAuditHash(key, prevHash, item)) {
-			return "", fmt.Errorf("audit hash mismatch at id %d", item.ID)
-		}
-		prevHash = item.Hash
-	}
-	return prevHash, nil
+	_, err := verifyAuditChainSegment(key, "", items)
+	return err
 }
 
 type AuditChainResult struct {
@@ -297,6 +257,9 @@ func (s *AuditStore) Compact(ctx context.Context) (AuditCompactionResult, error)
 	const batchSize = 500
 	result := AuditCompactionResult{}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockAuditChain(tx); err != nil {
+			return err
+		}
 		if err := deleteAuditCheckpoint(tx); err != nil {
 			return err
 		}
@@ -336,7 +299,7 @@ func (s *AuditStore) Compact(ctx context.Context) (AuditCompactionResult, error)
 			}
 		}
 		result.LatestHash = prevHash
-		return nil
+		return saveAuditKeyMark(tx, s.ownKeyMark())
 	})
 	if err != nil {
 		return AuditCompactionResult{}, err
@@ -348,7 +311,7 @@ func (s *AuditStore) Vacuum(ctx context.Context) error {
 	return s.db.WithContext(ctx).Exec("VACUUM").Error
 }
 
-func (s *AuditStore) VerifyChain(ctx context.Context) (AuditChainResult, error) {
+func (s *AuditStore) verifyChain(ctx context.Context) (AuditChainResult, error) {
 	const batchSize = 500
 	result := AuditChainResult{}
 	prevHash := ""

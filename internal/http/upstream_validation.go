@@ -1,11 +1,9 @@
 package http
 
 import (
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
-	"net"
 	"net/netip"
 	"net/url"
 	"portlyn/internal/domain"
@@ -34,7 +32,7 @@ func upstreamTLSClientConfig(item domain.Service) *tls.Config {
 		}
 	}
 	if item.UpstreamSkipVerify {
-		return &tls.Config{InsecureSkipVerify: true}
+		return &tls.Config{InsecureSkipVerify: true, ServerName: serverName}
 	}
 	if serverName != "" {
 		return &tls.Config{ServerName: serverName}
@@ -56,7 +54,7 @@ func resolveTargetHost(host string) ([]netip.Addr, error) {
 	if targetHostResolver != nil {
 		return targetHostResolver(host)
 	}
-	ips, err := net.DefaultResolver.LookupIP(context.Background(), "ip", host)
+	ips, err := lookUpHost(host)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +127,7 @@ func parseLegacyIPv4(host string) (netip.Addr, bool) {
 }
 
 func validateServiceTargetURL(raw string) error {
-	return validateTargetURL(raw, netguard.IsBlockedAddr, false)
+	return validateTargetURL(webTarget(raw), netguard.IsBlockedAddr, false)
 }
 
 func validateOutboundURL(raw string, allowPrivate bool) error {

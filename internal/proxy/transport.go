@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -121,10 +122,12 @@ func upstreamTLSServerName(svc domain.Service, originalTargetURL string) string 
 func reverseProxyForTarget(target *url.URL, transport *http.Transport, routePath string, protoForRequest func(*http.Request) string, clientIPForRequest func(*http.Request) string, passHostHeader bool) *httputil.ReverseProxy {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.Transport = &retryTransport{base: transport, retries: 1, backoff: 100 * time.Millisecond}
+	proxy.BufferPool = copyBuffers{}
 	originalDirector := proxy.Director
 	normalizedRoutePath := normalizePath(routePath)
 
 	proxy.Director = func(req *http.Request) {
+		keepListedHeaders(req.Header)
 		incomingHost := req.Host
 		incomingProto := directProto(req)
 		if protoForRequest != nil {
@@ -134,6 +137,7 @@ func reverseProxyForTarget(target *url.URL, transport *http.Transport, routePath
 		if clientIPForRequest != nil {
 			authoritativeClientIP = clientIPForRequest(req)
 		}
+		dropForeignAddresses(req.Header)
 		originalURI := req.URL.RequestURI()
 		req.URL.Path = stripRoutePrefix(normalizedRoutePath, req.URL.Path)
 		if req.URL.RawPath != "" {
@@ -168,6 +172,18 @@ func reverseProxyForTarget(target *url.URL, transport *http.Transport, routePath
 	return proxy
 }
 
+// dropForeignAddresses removes what a visitor says about their own address in
+// ways that the proxy does not set itself. Many apps read X_Forwarded_For as
+// X-Forwarded-For.
+func dropForeignAddresses(headers http.Header) {
+	for name := range headers {
+		plain := plainName(name)
+		if plain == "forwarded" || strings.Contains(name, "_") && (strings.HasPrefix(plain, "x-forwarded-") || plain == "x-real-ip") {
+			delete(headers, name)
+		}
+	}
+}
+
 func (m *Manager) stripPortlynCredentials(r *http.Request) {
 	if m.sentPortlynCredential(r) {
 		kept := slices.DeleteFunc(slices.Clone(r.Header.Values("Authorization")), m.isPortlynAuthorization)
@@ -184,10 +200,17 @@ func (m *Manager) sentPortlynCredential(r *http.Request) bool {
 }
 
 // isPortlynAuthorization also holds for expired tokens, odd spellings of the
-// scheme and several credentials that were joined into one header.
+// scheme, several credentials that were joined into one header and a token that
+// somebody entered as a password.
 func (m *Manager) isPortlynAuthorization(value string) bool {
+	if m.auth == nil {
+		return false
+	}
 	parts := strings.FieldsFunc(value, func(c rune) bool { return strings.ContainsRune(" \t,;=\"", c) })
-	return m.auth != nil && slices.ContainsFunc(parts, m.auth.IsPortlynCredential)
+	if user, password, ok := basicCredentials(value); ok {
+		parts = append(parts, user, password)
+	}
+	return slices.ContainsFunc(parts, m.auth.IsPortlynCredential)
 }
 
 func stripPortlynCookies(headers http.Header) {
@@ -220,13 +243,32 @@ func stripPortlynCookies(headers http.Header) {
 	}
 }
 
+// dropPortlynCookies keeps an app from replacing the sign-in of its visitors, at
+// other services and the dashboard too when it names a wider domain.
+func dropPortlynCookies(headers http.Header) {
+	lines := slices.DeleteFunc(headers["Set-Cookie"], func(line string) bool {
+		name, _, _ := strings.Cut(line, "=")
+		return isPortlynCookieName(name)
+	})
+	if len(lines) == 0 {
+		delete(headers, "Set-Cookie")
+		return
+	}
+	headers["Set-Cookie"] = lines
+}
+
 func isPortlynCookieName(name string) bool {
 	name = strings.ToLower(strings.TrimSpace(name))
 	switch name {
 	case auth.SessionCookieName, auth.RefreshCookieName, auth.CSRFCookieName:
 		return true
 	}
-	return strings.HasPrefix(name, "portlyn_route_access_")
+	for _, prefix := range []string{"portlyn_route_access_", auth.ServiceKeyCookiePrefix, targetCookie} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) isTargetDegraded(target string) (bool, string) {
@@ -281,6 +323,9 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		base = http.DefaultTransport
 	}
 	attempts := 1 + t.retries
+	if attemptOf(req.Context()) != nil {
+		attempts = 1
+	}
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
 		resp, err := base.RoundTrip(req)
@@ -309,3 +354,11 @@ func isIdempotentMethod(method string) bool {
 		return false
 	}
 }
+
+var copyBufferPool = sync.Pool{New: func() any { return new([32 << 10]byte) }}
+
+type copyBuffers struct{}
+
+func (copyBuffers) Get() []byte { return copyBufferPool.Get().(*[32 << 10]byte)[:] }
+
+func (copyBuffers) Put(buffer []byte) { copyBufferPool.Put((*[32 << 10]byte)(buffer)) }

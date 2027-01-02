@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"portlyn/internal/domain"
@@ -36,5 +37,12 @@ func TestWildcardCertificateKeepsBaseDomain(t *testing.T) {
 		if item.PrimaryDomain != "*.example.com" || len(item.SANs) != 1 || item.SANs[0].DomainName != "example.com" {
 			t.Fatalf("%s: expected *.example.com with example.com as SAN, got %q %v", name, item.PrimaryDomain, sanNames(item.SANs))
 		}
+	}
+}
+
+func TestTheRedirectedNameNeedsARecord(t *testing.T) {
+	names, needed := wantedNames(domain.Domain{ID: 1, Name: "example.com", WWWRedirect: domain.WWWToBare}, nil)
+	if !slices.Contains(names, "www.example.com") || !needed["www.example.com"] {
+		t.Fatalf("%v %v", names, needed)
 	}
 }

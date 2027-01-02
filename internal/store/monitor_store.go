@@ -84,3 +84,8 @@ func (s *MonitorStore) Lead(ctx context.Context, name, owner string, lease time.
 		Create(&domain.DistributedLock{Name: name, Owner: owner, ExpiresAt: now.Add(lease)})
 	return created.Error == nil && created.RowsAffected > 0, created.Error
 }
+
+// Resign lets another hub lead at once.
+func (s *MonitorStore) Resign(ctx context.Context, name, owner string) error {
+	return s.db.WithContext(ctx).Where("name = ? AND owner = ?", name, owner).Delete(&domain.DistributedLock{}).Error
+}

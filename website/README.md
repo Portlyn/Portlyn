@@ -8,7 +8,7 @@ npm run dev      # local preview on http://localhost:4321
 npm run build    # static output in dist/
 ```
 
-Pages are Markdown/MDX under `src/content/docs`. The sidebar is generated from the folder structure (`start`, `guides`, `operations`, `reference`) — drop a file in and it shows up.
+Pages are Markdown/MDX under `src/content/docs`. A new page also needs its place in the sidebar in `astro.config.mjs`.
 
 ## Deploy
 

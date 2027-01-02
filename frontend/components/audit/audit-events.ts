@@ -24,13 +24,19 @@ export const resources: Record<string, Resource> = {
   auth: { label: "sign-in" },
   session: { label: "session" },
   user_credential: { label: "passkey" },
+  client_certificate: { label: "device certificate", list: "/device-certificates" },
+  client_authority: { label: "certificate authority", list: "/device-certificates" },
   api_token: { label: "API token", list: "/api-tokens" },
   audit_webhook: { label: "webhook", list: "/audit-webhooks" },
   update: { label: "update", list: "/system" },
   app_settings: { label: "settings", list: "/settings" },
   network_settings: { label: "network protection", list: "/settings?area=network" },
+  request_log: { label: "request log", list: "/settings?area=requests" },
+  traffic: { label: "traffic", list: "/traffic" },
   tunnel_settings: { label: "tunnel settings", list: "/settings?area=tunnel" },
   security: { label: "encryption key" },
+  named_network: { label: "network", list: "/networks" },
+  lockdown: { label: "lockdown", list: "/overview" },
   proxy_request: { label: "request" }
 };
 
@@ -49,6 +55,11 @@ const events: Record<string, string> = {
   otp_login_failed: "Email code rejected",
   otp_requested: "Email code requested",
   otp_request_failed: "Email code request failed",
+  setup_completed: "Set up this hub",
+  backup_restored: "Restored a backup",
+  rescue_link_created: "Created a rescue link on the server",
+  rescue_succeeded: "Signed in with a rescue link",
+  rescue_failed: "Rescue link rejected",
   break_glass_login_succeeded: "Emergency sign-in",
   break_glass_login_failed: "Emergency sign-in failed",
   proxy_access: "Request refused",
@@ -59,6 +70,16 @@ const events: Record<string, string> = {
   route_email_code_verified: "Access code accepted",
   route_email_code_verify_failed: "Access code rejected",
   magic_link_issued: "Shared a link",
+  shared_link_ended: "Ended shared link",
+  visit_ended: "Ended visit",
+  service_key_created: "Created key for apps",
+  service_key_revoked: "Revoked key for apps",
+  terminal_session_started: "Connected with SSH or VNC",
+  terminal_session_ended: "SSH or VNC session ended",
+  terminal_session_refused: "SSH or VNC connection failed",
+  host_key_confirmed: "Confirmed the key of a machine",
+  host_key_forgotten: "Forgot the key of a machine",
+  end: "Ended a session",
   password_changed: "Changed password",
   mfa_setup_started: "Started two-factor setup",
   mfa_enabled: "Turned on two-factor",
@@ -75,6 +96,8 @@ const events: Record<string, string> = {
   security_rotation_reencrypt_data_key: "Replaced encryption key",
   test_email: "Sent test email",
   backup_download: "Downloaded backup",
+  lockdown_started: "Started lockdown",
+  lockdown_ended: "Ended lockdown",
   enroll: "Node connected for the first time",
   node_heartbeat_accepted: "Node is online",
   node_heartbeat_rejected: "Node heartbeat rejected",
@@ -85,11 +108,18 @@ const events: Record<string, string> = {
   certificate_recovered: "Certificate valid again",
   service_down: "Service stopped answering",
   service_up: "Service answers again",
+  target_down: "Service moved to another target",
+  target_up: "Target answers again",
   node_down: "Node went offline",
   node_up: "Node is back",
   update_available: "New version available",
   backup_failed: "Backup failed",
   backup_recovered: "Backup works again",
+  traffic_limit_near: "Monthly traffic limit is close",
+  traffic_limit_reached: "Monthly traffic limit reached",
+  request_log_export: "Exported requests",
+  block_address: "Blocked address",
+  unblock_address: "Unblocked address",
   import_pem: "Imported certificate",
   country_database_uploaded: "Uploaded country database",
   country_database_automatic: "Turned on automatic country database"
@@ -107,6 +137,7 @@ const verbs: Record<string, string> = {
   rotate: "Replaced key of",
   rotate_secret: "Replaced secret of",
   redeploy: "Redeployed",
+  wake: "Woke the machine of",
   test: "Tested",
   sync_status: "Checked",
   activate: "Activated",
@@ -163,8 +194,9 @@ export function describeSubject(item: AuditLog, names: AuditNames) {
 
 export function describeActor(item: AuditLog, names: AuditNames) {
   if (item.user_id) return names.user?.get(item.user_id) ?? `Deleted user ${item.user_id}`;
+  if (item.action === "service_down" || item.action === "service_up") return "System";
   const visitor = item.resource_type === "service" || item.resource_type === "proxy_request";
-  return text(parseDetails(item.details), "email") || (visitor ? "Visitor" : "System");
+  return text(parseDetails(item.details), "email", "source") || (visitor ? "Visitor" : "System");
 }
 
 export function describeResult(item: AuditLog) {

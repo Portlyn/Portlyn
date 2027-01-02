@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"strings"
 
+	"portlyn/internal/access"
 	"portlyn/internal/acme"
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
-	"portlyn/internal/proxy"
 )
 
 func normalizeOptionalAccessMethod(value string) string {
@@ -20,6 +20,8 @@ func normalizeOptionalAccessMethod(value string) string {
 		return domain.AccessMethodPIN
 	case domain.AccessMethodEmailCode:
 		return domain.AccessMethodEmailCode
+	case domain.AccessMethodClientCert:
+		return domain.AccessMethodClientCert
 	default:
 		return ""
 	}
@@ -65,10 +67,28 @@ func buildAccessMethodConfig(method string, req accessMethodConfigRequest, exist
 		} else {
 			delete(out, "allowed_emails")
 		}
+	case domain.AccessMethodOIDCOnly:
+		out = keepClientCert(providerChoice(req.ProviderIDs), existing)
 	default:
-		return domain.JSONObject{}
+		out = keepClientCert(domain.JSONObject{}, existing)
 	}
+	setClientCert(out, method, req.ClientCert)
 	return out
+}
+
+func keepClientCert(config, existing domain.JSONObject) domain.JSONObject {
+	if value, ok := existing[domain.ClientCertKey]; ok {
+		config[domain.ClientCertKey] = value
+	}
+	return config
+}
+
+func setClientCert(config domain.JSONObject, method string, value *string) {
+	if method == domain.AccessMethodClientCert || value != nil && *value == "" {
+		delete(config, domain.ClientCertKey)
+	} else if value != nil {
+		config[domain.ClientCertKey] = *value
+	}
 }
 
 func sanitizeAccessMethodConfig(method string, value domain.JSONObject) domain.JSONObject {
@@ -92,8 +112,42 @@ func sanitizeAccessMethodConfig(method string, value domain.JSONObject) domain.J
 		if allowedEmails := stringSliceFromAny(value["allowed_emails"]); len(allowedEmails) > 0 {
 			out["allowed_emails"] = normalizeAllowedEmails(allowedEmails)
 		}
+	case domain.AccessMethodOIDCOnly:
+		out = providerChoice(domain.ProviderIDs(value))
+	}
+	if demand := domain.ClientCertDemand(method, value); demand != "" && demand != domain.ClientCertOnly {
+		out[domain.ClientCertKey] = demand
 	}
 	return out
+}
+
+// auditedService is a service for the audit log. The hash of a short PIN is as
+// good as the PIN, and webhooks pass the log on.
+func auditedService(item domain.Service) domain.Service {
+	item.AccessMethodConfig = sanitizeAccessMethodConfig(item.AccessMethod, item.AccessMethodConfig)
+	groups := make([]domain.ServiceGroup, 0, len(item.ServiceGroups))
+	for _, group := range item.ServiceGroups {
+		groups = append(groups, auditedServiceGroup(group))
+	}
+	item.ServiceGroups = groups
+	return item
+}
+
+func auditedServiceGroup(item domain.ServiceGroup) domain.ServiceGroup {
+	item.AccessMethodConfig = sanitizeAccessMethodConfig(item.AccessMethod, item.AccessMethodConfig)
+	services := make([]domain.Service, 0, len(item.Services))
+	for _, service := range item.Services {
+		services = append(services, auditedService(service))
+	}
+	item.Services = services
+	return item
+}
+
+func providerChoice(ids []uint) domain.JSONObject {
+	if len(ids) == 0 {
+		return domain.JSONObject{}
+	}
+	return domain.JSONObject{"provider_ids": ids}
 }
 
 func publicAccessMethodConfig(method string, value domain.JSONObject) domain.JSONObject {
@@ -122,12 +176,13 @@ func publicAccessMethodConfig(method string, value domain.JSONObject) domain.JSO
 }
 
 func serviceResponse(item domain.Service, health serviceHealthInfo, cert acme.CertInfo) map[string]any {
-	policy, method, effectiveConfig, inheritedFrom := proxy.EffectiveAccessForService(item)
-	riskScore, riskReasons := serviceRiskAssessment(item, policy.AccessMode, method, effectiveConfig, nil)
+	terms, inheritedFrom := access.Of(item)
+	riskScore, riskReasons := serviceRiskAssessment(item, terms.Policy.AccessMode, terms.Method, terms.Config, nil)
 	riskScore, riskReasons = applyCertRisk(riskScore, riskReasons, cert)
 	return map[string]any{
 		"id":                             item.ID,
 		"name":                           item.Name,
+		"kind":                           item.Kind(),
 		"enabled":                        item.Enabled,
 		"domain_id":                      item.DomainID,
 		"domain":                         item.Domain,
@@ -140,18 +195,21 @@ func serviceResponse(item domain.Service, health serviceHealthInfo, cert acme.Ce
 		"pass_host_header":               item.PassHostHeader,
 		"upstream_skip_verify":           item.UpstreamSkipVerify,
 		"upstream_ca_configured":         strings.TrimSpace(item.UpstreamCAPEM) != "",
+		"upstream_server_name":           item.UpstreamServerName,
+		"delivery":                       item.Delivery,
 		"auth_policy":                    item.AuthPolicy,
 		"access_mode":                    item.AccessMode,
 		"allowed_roles":                  item.AllowedRoles,
 		"allowed_groups":                 item.AllowedGroups,
 		"allowed_service_groups":         item.AllowedServiceGroups,
-		"access_policy":                  accessPolicyResponse(item.AccessMode, item.AllowedRoles, item.AllowedGroups, item.AllowedServiceGroups),
+		"allowed_users":                  item.AllowedUsers,
+		"access_policy":                  accessPolicyResponse(item),
 		"use_group_policy":               item.UseGroupPolicy,
 		"access_method":                  normalizeOptionalAccessMethod(item.AccessMethod),
 		"access_method_config":           sanitizeAccessMethodConfig(item.AccessMethod, item.AccessMethodConfig),
-		"effective_access_mode":          policy.AccessMode,
-		"effective_access_method":        method,
-		"effective_access_method_config": sanitizeAccessMethodConfig(method, effectiveConfig),
+		"effective_access_mode":          terms.Policy.AccessMode,
+		"effective_access_method":        terms.Method,
+		"effective_access_method_config": sanitizeAccessMethodConfig(terms.Method, terms.Config),
 		"access_message":                 strings.TrimSpace(item.AccessMessage),
 		"service_groups":                 serviceGroupsResponse(item.ServiceGroups),
 		"inherited_from_group":           serviceGroupBrief(inheritedFrom),
@@ -171,7 +229,15 @@ func serviceResponse(item domain.Service, health serviceHealthInfo, cert acme.Ce
 		"access_windows":                 item.AccessWindows,
 		"access_rules":                   item.AccessRules,
 		"login_hosts":                    item.LoginHosts,
+		"stays_open":                     item.StaysOpen,
+		"devices_only":                   item.DevicesOnly,
+		"device_sign_in_disabled":        item.DeviceSignInDisabled,
 		"node_id":                        item.NodeID,
+		"targets":                        targetsResponse(item, health),
+		"spread_targets":                 item.SpreadTargets,
+		"health_path":                    item.HealthPath,
+		"health_status":                  item.HealthStatus,
+		"health_interval":                item.HealthInterval,
 		"last_deployed_at":               item.LastDeployedAt,
 		"deployment_revision":            item.DeploymentRevision,
 		"service_status":                 health.Status,
@@ -183,12 +249,13 @@ func serviceResponse(item domain.Service, health serviceHealthInfo, cert acme.Ce
 	}
 }
 
-func accessPolicyResponse(accessMode string, roles domain.JSONStringSlice, groups, serviceGroups domain.JSONUintSlice) map[string]any {
+func accessPolicyResponse(item domain.Service) map[string]any {
 	return map[string]any{
-		"access_mode":            accessMode,
-		"allowed_roles":          roles,
-		"allowed_groups":         groups,
-		"allowed_service_groups": serviceGroups,
+		"access_mode":            item.AccessMode,
+		"allowed_roles":          item.AllowedRoles,
+		"allowed_groups":         item.AllowedGroups,
+		"allowed_service_groups": item.AllowedServiceGroups,
+		"allowed_users":          item.AllowedUsers,
 	}
 }
 
@@ -228,6 +295,7 @@ func serviceGroupResponse(item domain.ServiceGroup) map[string]any {
 		"default_access_policy": item.DefaultAccessPolicy,
 		"access_method":         normalizeOptionalAccessMethod(item.AccessMethod),
 		"access_method_config":  sanitizeAccessMethodConfig(item.AccessMethod, item.AccessMethodConfig),
+		"access_rules":          append(domain.AccessRuleList{}, item.AccessRules...),
 		"services":              serviceGroupServices(item.Services),
 		"service_count":         len(item.Services),
 		"created_at":            item.CreatedAt,
@@ -238,8 +306,8 @@ func serviceGroupResponse(item domain.ServiceGroup) map[string]any {
 func serviceGroupServices(items []domain.Service) []map[string]any {
 	response := make([]map[string]any, 0, len(items))
 	for _, item := range items {
-		_, method, _, inheritedFrom := proxy.EffectiveAccessForService(item)
-		riskScore := riskScoreLabel(item, method)
+		terms, inheritedFrom := access.Of(item)
+		riskScore := riskScoreLabel(item, terms.Method)
 		response = append(response, map[string]any{
 			"id":                      item.ID,
 			"name":                    item.Name,
@@ -250,7 +318,7 @@ func serviceGroupServices(items []domain.Service) []map[string]any {
 			"path":                    item.Path,
 			"access_mode":             item.AccessMode,
 			"access_method":           normalizeOptionalAccessMethod(item.AccessMethod),
-			"effective_access_method": method,
+			"effective_access_method": terms.Method,
 			"inherited_from_group":    serviceGroupBrief(inheritedFrom),
 			"risk_score":              riskScore,
 		})
@@ -261,7 +329,8 @@ func serviceGroupServices(items []domain.Service) []map[string]any {
 func serviceRiskAssessment(item domain.Service, accessMode, method string, config domain.JSONObject, settings *domain.AppSettings) (string, []string) {
 	score := 0
 	reasons := make([]string, 0)
-	if accessMode == domain.AccessModePublic {
+	demand := domain.ClientCertDemand(method, config)
+	if accessMode == domain.AccessModePublic && (demand == "" || demand == domain.ClientCertAccepted) {
 		score += 3
 		reasons = append(reasons, "public access")
 	}
@@ -404,6 +473,6 @@ func cloneJSONObject(value domain.JSONObject) domain.JSONObject {
 }
 
 func proxyMethod(value string) string {
-	_, method, _, _ := proxy.EffectiveAccessForService(domain.Service{AccessMethod: value})
-	return method
+	terms, _ := access.Of(domain.Service{AccessMethod: value})
+	return terms.Method
 }

@@ -226,6 +226,7 @@ func (s *Service) beginMFAChallenge(ctx context.Context, user *domain.User, meta
 		Token:      hashToken(challengeToken),
 		Scope:      mfaLoginScope,
 		ExpiresAt:  now.Add(10 * time.Minute),
+		ProviderID: meta.ProviderID,
 		RemoteAddr: meta.RemoteAddr,
 		UserAgent:  meta.UserAgent,
 	}
@@ -240,9 +241,10 @@ func (s *Service) beginMFAChallenge(ctx context.Context, user *domain.User, meta
 	}, nil
 }
 
+// CompleteMFA also names the user when the code is wrong.
 func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta RequestMetadata) (*LoginResult, error) {
 	now := time.Now().UTC()
-	if s.isRateLimited(ctx, "mfa-ip:"+rateLimitRemoteAddr(meta.RemoteAddr), now) {
+	if s.isRateLimited(ctx, "mfa-ip:"+rateLimitRemoteAddr(meta.RemoteAddr)) {
 		s.observeAuth("mfa", "rate_limited")
 		return nil, ErrRateLimited
 	}
@@ -256,7 +258,7 @@ func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta R
 	if item.ExpiresAt.Before(now) || item.UserID == nil {
 		return nil, ErrInvalidToken
 	}
-	if s.isRateLimited(ctx, fmt.Sprintf("mfa-user:%d", *item.UserID), now) {
+	if s.isRateLimited(ctx, fmt.Sprintf("mfa-user:%d", *item.UserID)) {
 		s.observeAuth("mfa", "rate_limited")
 		return nil, ErrRateLimited
 	}
@@ -283,7 +285,7 @@ func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta R
 			_ = s.loginTokens.MarkUsed(ctx, item.ID, now)
 		}
 		s.observeAuth("mfa", "invalid_code")
-		return nil, ErrMFACodeInvalid
+		return &LoginResult{User: user}, ErrMFACodeInvalid
 	}
 	if err := s.loginTokens.MarkUsed(ctx, item.ID, now); err != nil {
 		return nil, err
@@ -294,12 +296,13 @@ func (s *Service) CompleteMFA(ctx context.Context, mfaToken, code string, meta R
 		if err := s.users.UpdateFieldsIf(ctx, user, guard, "mfa_recovery_codes", "mfa_last_totp_counter"); err != nil {
 			if errors.Is(err, store.ErrStale) {
 				s.observeAuth("mfa", "invalid_code")
-				return nil, ErrMFACodeInvalid
+				return &LoginResult{User: user}, ErrMFACodeInvalid
 			}
 			return nil, err
 		}
 	}
 	s.observeAuth("mfa", "success")
+	meta.ProviderID = item.ProviderID
 	return s.completeSuccessfulLogin(ctx, user, meta)
 }
 
@@ -339,45 +342,34 @@ func (s *Service) BootstrapRequired(ctx context.Context, user *domain.User) bool
 	if user.MFAEnabled {
 		return false
 	}
-	if user.Role != domain.RoleAdmin {
-		return false
-	}
-	settings, _ := s.settings.Get(ctx)
-	if settings == nil || !settings.RequireMFAForAdmins {
-		return false
-	}
-	return !s.userHasPasskey(ctx, user.ID)
+	return s.MFARequiredForUser(ctx, user) && !s.userHasPasskey(ctx, user.ID)
 }
 
 func (s *Service) BootstrapAccessAllowed(ctx context.Context, user *domain.User, session *domain.Session) bool {
 	if !s.BootstrapRequired(ctx, user) {
 		return true
 	}
-	if session != nil && session.BootstrapDismissed && s.bootstrapDismissAllowed(ctx, user) {
-		return true
-	}
-	return false
+	return s.BootstrapDismissed(ctx, user, session)
+}
+
+// BootstrapDismissed is false again once a second factor is required.
+func (s *Service) BootstrapDismissed(ctx context.Context, user *domain.User, session *domain.Session) bool {
+	return session != nil && session.BootstrapDismissed && s.BootstrapDismissAllowed(ctx, user)
 }
 
 func (s *Service) MFARequiredForUser(ctx context.Context, user *domain.User) bool {
 	if user == nil || user.Role != domain.RoleAdmin {
 		return false
 	}
-	settings, _ := s.settings.Get(ctx)
-	if settings == nil {
-		return false
-	}
-	return settings.RequireMFAForAdmins
+	required, err := s.settings.RequiresMFAForAdmins(ctx)
+	return err != nil || required
 }
 
-func (s *Service) bootstrapDismissAllowed(ctx context.Context, user *domain.User) bool {
+func (s *Service) BootstrapDismissAllowed(ctx context.Context, user *domain.User) bool {
 	if user == nil {
 		return false
 	}
-	if user.MustChangePassword {
-		return true
-	}
-	return !s.MFARequiredForUser(ctx, user)
+	return user.MFAEnabled || !s.MFARequiredForUser(ctx, user) || s.userHasPasskey(ctx, user.ID)
 }
 
 func (s *Service) generateRecoveryCodes() ([]string, []string, error) {
@@ -414,8 +406,9 @@ func buildOTPAuthURL(issuer, email, secret string) string {
 	return "otpauth://totp/" + label + "?" + values.Encode()
 }
 
+// validateTOTP accepts the codes next to the current one, clocks differ.
 func validateTOTP(secret, code string, now time.Time) (uint64, bool) {
-	for _, offset := range []int64{0, -30} {
+	for _, offset := range []int64{0, -30, 30} {
 		t := now.Add(time.Duration(offset) * time.Second)
 		if hmac.Equal([]byte(generateTOTP(secret, t)), []byte(code)) {
 			return uint64(t.Unix() / 30), true

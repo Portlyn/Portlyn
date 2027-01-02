@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"portlyn/internal/access"
 	"portlyn/internal/acme"
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
@@ -27,6 +28,8 @@ type serviceHealthInfo struct {
 	Latency   time.Duration
 	// Since is known for services that have been watched for a while.
 	Since *time.Time
+	// Targets has the state of every target of a service with several.
+	Targets map[uint]serviceHealthInfo
 }
 
 const (
@@ -43,9 +46,13 @@ func (s *Server) handleListServices(w stdhttp.ResponseWriter, r *stdhttp.Request
 	user, _ := auth.UserFromContext(r.Context())
 	groupIDs, _ := auth.GroupIDsFromContext(r.Context())
 	isViewer := user != nil && user.Role == domain.RoleViewer
+	var providers []uint
+	if isViewer {
+		providers = s.auth.ConnectedProviders(r.Context(), user.ID)
+	}
 	visible := make([]domain.Service, 0, len(items))
 	for _, item := range items {
-		if isViewer && (!item.Enabled || !viewerCanAccessService(user, groupIDs, item)) {
+		if isViewer && (!item.Enabled || !s.canOpenNow(user, groupIDs, providers, item)) {
 			continue
 		}
 		visible = append(visible, item)
@@ -100,11 +107,17 @@ func (s *Server) certInfoForService(ctx context.Context, item domain.Service) ac
 
 func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service) serviceHealthInfo {
 	checkedAt := time.Now().UTC()
-	if !item.Enabled {
-		return serviceHealthInfo{Status: "paused", Reason: "paused", CheckedAt: checkedAt}
+	if s.setup.rehearsal {
+		return serviceHealthInfo{Status: "pending", Reason: "not_deployed", CheckedAt: checkedAt}
+	}
+	if status := item.Resting(); status != "" {
+		return serviceHealthInfo{Status: status, Reason: status, CheckedAt: checkedAt}
 	}
 	if item.LastDeployedAt == nil {
 		return serviceHealthInfo{Status: "pending", Reason: "not_deployed", CheckedAt: checkedAt}
+	}
+	if len(item.Targets) > 0 {
+		return s.evaluateTargetsHealth(ctx, item)
 	}
 	if err := validateServiceTargetURL(item.TargetURL); err != nil {
 		return serviceHealthInfo{
@@ -115,6 +128,9 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 		}
 	}
 
+	if item.IsTerminal() {
+		return s.terminalHealth(ctx, item, checkedAt)
+	}
 	probeURL, probeHost := item.TargetURL, ""
 	noRedirect := func(_ *stdhttp.Request, _ []*stdhttp.Request) error { return stdhttp.ErrUseLastResponse }
 	transport := &stdhttp.Transport{DisableKeepAlives: true}
@@ -122,30 +138,37 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	if tlsConfig := upstreamTLSClientConfig(item); tlsConfig != nil {
 		transport.TLSClientConfig = tlsConfig
 	}
-	client := &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: transport}
+	client := &stdhttp.Client{Timeout: targetTimeout, CheckRedirect: noRedirect, Transport: probeTransport(transport, item)}
 	if item.NodeID != nil && item.Node != nil && s.tunnel != nil {
 		nodeTarget, viaNode := domain.ResolveNodeTarget(item, item.TargetURL)
-		if srv := s.tunnel.Server(); viaNode && srv != nil && srv.Started() {
+		srv := s.tunnel.Server()
+		if srv != nil && srv.Started() && domain.WaitsForNode(item) {
+			return serviceHealthInfo{Status: "unhealthy", Error: "the node has not connected yet", Reason: "target_probe_failed", CheckedAt: checkedAt}
+		}
+		if viaNode && srv != nil && srv.Started() {
 			probeURL, probeHost = nodeTarget.URL, nodeTarget.Host
 			tunnelTransport := &stdhttp.Transport{DialContext: srv.DialContext, DisableKeepAlives: true}
 			defer tunnelTransport.CloseIdleConnections()
 			if tlsConfig := upstreamTLSClientConfig(item); tlsConfig != nil {
 				tunnelTransport.TLSClientConfig = tlsConfig
 			}
-			client = &stdhttp.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: noRedirect, Transport: tunnelTransport}
+			client = &stdhttp.Client{Timeout: targetTimeout, CheckRedirect: noRedirect, Transport: probeTransport(tunnelTransport, item)}
 		}
 	}
 
 	if item.PassHostHeader {
 		probeHost = domain.ServiceHost(item)
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	probeCtx, cancel := context.WithTimeout(ctx, targetTimeout)
 	defer cancel()
 	started := time.Now()
 	err := probeHTTPHealthTarget(probeCtx, client, HTTPHealthTarget{
 		Name: item.Name,
 		URL:  probeURL,
 		Host: probeHost,
+
+		Path:   item.HealthPath,
+		Status: item.HealthStatus,
 	})
 	if err != nil {
 		return serviceHealthInfo{
@@ -158,34 +181,14 @@ func (s *Server) evaluateServiceHealth(ctx context.Context, item domain.Service)
 	return serviceHealthInfo{Status: "healthy", Reason: "target_reachable", CheckedAt: checkedAt, Latency: time.Since(started)}
 }
 
-func viewerCanAccessService(user *domain.User, groupIDs []uint, item domain.Service) bool {
-	if user == nil {
-		return false
-	}
-	policy, method, _, _ := proxy.EffectiveAccessForService(item)
-	switch method {
-	case domain.AccessMethodOIDCOnly:
-		if user.AuthProvider != domain.AuthProviderOIDC || !user.Active {
-			return false
-		}
-	}
-	switch policy.AccessMode {
-	case "", domain.AccessModePublic, domain.AccessModeAuthenticated:
-		return true
-	case domain.AccessModeRestricted:
-		return proxy.AllowedByRestrictedPolicy(user, groupIDs, policy)
-	default:
-		return false
-	}
-}
-
 func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert acme.CertInfo) map[string]any {
-	policy, method, effectiveConfig, inheritedFrom := proxy.EffectiveAccessForService(item)
-	riskScore, riskReasons := serviceRiskAssessment(item, policy.AccessMode, method, effectiveConfig, nil)
+	terms, inheritedFrom := access.Of(item)
+	riskScore, riskReasons := serviceRiskAssessment(item, terms.Policy.AccessMode, terms.Method, terms.Config, nil)
 	riskScore, riskReasons = applyCertRisk(riskScore, riskReasons, cert)
 	return map[string]any{
 		"id":                     item.ID,
 		"name":                   item.Name,
+		"kind":                   item.Kind(),
 		"enabled":                item.Enabled,
 		"domain_id":              item.DomainID,
 		"domain":                 domain.Domain{ID: item.Domain.ID, Name: item.Domain.Name, Type: item.Domain.Type, IPAllowlist: domain.JSONStringSlice{}, IPBlocklist: domain.JSONStringSlice{}},
@@ -195,22 +198,24 @@ func viewerServiceResponse(item domain.Service, health serviceHealthInfo, cert a
 		"target_url":             "",
 		"tls_mode":               "",
 		"auth_policy":            item.AuthPolicy,
-		"access_mode":            policy.AccessMode,
+		"access_mode":            terms.Policy.AccessMode,
 		"allowed_roles":          []string{},
 		"allowed_groups":         []uint{},
 		"allowed_service_groups": []uint{},
+		"allowed_users":          []uint{},
 		"access_policy": map[string]any{
-			"access_mode":            policy.AccessMode,
+			"access_mode":            terms.Policy.AccessMode,
 			"allowed_roles":          []string{},
 			"allowed_groups":         []uint{},
 			"allowed_service_groups": []uint{},
+			"allowed_users":          []uint{},
 		},
 		"use_group_policy":               item.UseGroupPolicy,
 		"access_method":                  normalizeOptionalAccessMethod(item.AccessMethod),
-		"access_method_config":           sanitizeAccessMethodConfig(method, effectiveConfig),
-		"effective_access_mode":          policy.AccessMode,
-		"effective_access_method":        method,
-		"effective_access_method_config": sanitizeAccessMethodConfig(method, effectiveConfig),
+		"access_method_config":           publicAccessMethodConfig(terms.Method, terms.Config),
+		"effective_access_mode":          terms.Policy.AccessMode,
+		"effective_access_method":        terms.Method,
+		"effective_access_method_config": publicAccessMethodConfig(terms.Method, terms.Config),
 		"access_message":                 strings.TrimSpace(item.AccessMessage),
 		"service_groups":                 []map[string]any{},
 		"inherited_from_group":           serviceGroupBrief(inheritedFrom),
@@ -262,6 +267,7 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 
 	item := buildServiceFromCreateRequest(req, subdomain, nil)
+	item.AllowedUsers = s.knownUsers(r, req.AccessPolicy.AllowedUsers)
 	if item.NodeID == nil && strings.TrimSpace(req.Node) != "" {
 		nodeID, ok := s.resolveNodeName(w, r.Context(), req.Node)
 		if !ok {
@@ -269,12 +275,18 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 		item.NodeID = nodeID
 	}
-	if err := validateServiceTargetURL(item.TargetURL); err != nil {
+	if !s.applyTargetFields(w, r.Context(), item, nil, req.serviceTargetFields) {
+		return
+	}
+	if err := validateTarget(*item); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
 	if err := validateUpstreamCAPEM(item.UpstreamCAPEM); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+	if !s.resolveNetworks(w, r, serviceAddressLists(*item)...) {
 		return
 	}
 	if err := validateServiceSettings(*item); err != nil {
@@ -290,6 +302,9 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 	item.LoginHosts = loginHosts
+	if !s.referencesExist(w, r, item.NodeID, req.ServiceGroupIDs, nil) {
+		return
+	}
 	s.routes.Lock()
 	defer s.routes.Unlock()
 	if !s.routeIsFree(w, r, *item, nil) {
@@ -303,13 +318,17 @@ func (s *Server) handleCreateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		s.internalError(w, err)
 		return
 	}
+	if err := s.linkContainer(r.Context(), item, req.Container); err != nil {
+		s.internalError(w, err)
+		return
+	}
 
 	deployed, err := s.proxy.ApplyServiceChange(r.Context(), item.ID)
 	if err != nil {
 		s.internalError(w, err)
 		return
 	}
-	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "service", &deployed.ID, deployed)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "create", "service", &deployed.ID, auditedService(*deployed))
 	s.requestServiceCertificate(r, *deployed)
 
 	writeJSON(w, stdhttp.StatusCreated, serviceResponse(*deployed, s.evaluateServiceHealth(r.Context(), *deployed), s.certInfoForService(r.Context(), *deployed)))
@@ -345,6 +364,9 @@ func buildServiceFromCreateRequest(req createServiceRequest, subdomain string, e
 		AccessWindows:        toAccessWindows(req.AccessWindows),
 		AccessRules:          toAccessRules(req.AccessRules),
 		LoginHosts:           domain.JSONStringSlice(req.LoginHosts),
+		StaysOpen:            req.StaysOpen,
+		DevicesOnly:          req.DevicesOnly,
+		DeviceSignInDisabled: req.NoDeviceSignIn,
 		NodeID:               req.NodeID,
 	}
 }
@@ -358,17 +380,19 @@ func (s *Server) handleGetService(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 }
 
 func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	var req updateServiceRequest
+	if !s.decodeAndValidate(w, r, &req) {
+		return
+	}
+	// Containers change services on their own, so nothing may come in between.
+	s.routes.Lock()
+	defer s.routes.Unlock()
 	item, ok := s.loadService(w, r)
 	if !ok {
 		return
 	}
 	previousHost, previous := domain.ServiceHost(*item), *item
 	before := placeRulesOf(*item)
-
-	var req updateServiceRequest
-	if !s.decodeAndValidate(w, r, &req) {
-		return
-	}
 	if req.Name != nil {
 		item.Name = *req.Name
 	}
@@ -392,10 +416,6 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 	if req.TargetURL != nil {
 		item.TargetURL = *req.TargetURL
-		if err := validateServiceTargetURL(item.TargetURL); err != nil {
-			writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
-			return
-		}
 	}
 	if req.TLSMode != nil {
 		item.TLSMode = *req.TLSMode
@@ -428,6 +448,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		item.AllowedRoles = normalizeStringList(req.AccessPolicy.AllowedRoles)
 		item.AllowedGroups = domain.JSONUintSlice(req.AccessPolicy.AllowedGroups)
 		item.AllowedServiceGroups = domain.JSONUintSlice(req.AccessPolicy.AllowedServiceGroups)
+		item.AllowedUsers = s.knownUsers(r, req.AccessPolicy.AllowedUsers)
 	}
 	if req.UseGroupPolicy != nil {
 		item.UseGroupPolicy = *req.UseGroupPolicy
@@ -460,14 +481,17 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if req.BlockedASNs != nil {
 		item.BlockedASNs = normalizeASNs(*req.BlockedASNs)
 	}
-	if !s.checkPlaceRules(w, before, placeRulesOf(*item)) {
-		return
-	}
 	if req.AccessWindows != nil {
 		item.AccessWindows = toAccessWindows(*req.AccessWindows)
 	}
 	if req.AccessRules != nil {
 		item.AccessRules = toAccessRules(*req.AccessRules)
+	}
+	if !s.checkPlaceRules(w, before, placeRulesOf(*item)) {
+		return
+	}
+	if req.StaysOpen != nil {
+		item.StaysOpen = *req.StaysOpen
 	}
 	if req.LoginHosts != nil {
 		hosts, err := domain.NormalizeLoginHosts(*req.LoginHosts)
@@ -476,6 +500,12 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 			return
 		}
 		item.LoginHosts = hosts
+	}
+	if req.DevicesOnly != nil {
+		item.DevicesOnly = *req.DevicesOnly
+	}
+	if req.NoDeviceSignIn != nil {
+		item.DeviceSignInDisabled = *req.NoDeviceSignIn
 	}
 	if req.ClearNodeID != nil && *req.ClearNodeID {
 		item.NodeID = nil
@@ -489,17 +519,41 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 		item.NodeID = nodeID
 	}
+	if !s.applyTargetFields(w, r.Context(), item, item.AllTargets(), req.serviceTargetFields) || !s.resolveNetworks(w, r, serviceAddressLists(*item)...) {
+		return
+	}
+	if s.refuseLabelled(w, r, previous, *item, req) {
+		return
+	}
+	if req.TargetURL != nil || req.Targets != nil || len(req.Delivery) > 0 {
+		if err := validateTarget(*item); err != nil {
+			writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
+			return
+		}
+	}
 	if err := validateServiceSettings(*item); err != nil {
 		writeError(w, stdhttp.StatusBadRequest, "validation_error", err.Error())
 		return
 	}
 
-	s.routes.Lock()
-	defer s.routes.Unlock()
-	if !s.routeIsFree(w, r, *item, &previous) {
+	var groupIDs []uint
+	if req.ServiceGroupIDs != nil {
+		groupIDs = *req.ServiceGroupIDs
+	}
+	if !s.referencesExist(w, r, item.NodeID, groupIDs, nil) || !s.routeIsFree(w, r, *item, &previous) {
 		return
 	}
-	if err := s.services.Update(r.Context(), item); err != nil {
+	if req.Enabled != nil {
+		if err := s.containers.store.ForgetPause(r.Context(), item.ID); err != nil {
+			s.internalError(w, err)
+			return
+		}
+	}
+	save := s.services.UpdateWithTargets
+	if req.AccessPolicy != nil {
+		save = s.services.UpdateWithTargetsAndPeople
+	}
+	if err := save(r.Context(), item); err != nil {
 		s.internalError(w, err)
 		return
 	}
@@ -521,7 +575,7 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 			return
 		}
 	}
-	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "service", &deployed.ID, deployed)
+	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "service", &deployed.ID, auditedService(*deployed))
 	s.requestServiceCertificate(r, *deployed)
 
 	writeJSON(w, stdhttp.StatusOK, serviceResponse(*deployed, s.evaluateServiceHealth(r.Context(), *deployed), s.certInfoForService(r.Context(), *deployed)))
@@ -530,11 +584,16 @@ func (s *Server) handleUpdateService(w stdhttp.ResponseWriter, r *stdhttp.Reques
 var targetHostResolver func(host string) ([]netip.Addr, error)
 
 func (s *Server) handleDeleteService(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	s.routes.Lock()
+	defer s.routes.Unlock()
 	item, ok := s.loadService(w, r)
 	if !ok {
 		return
 	}
 	id := item.ID
+	if s.refuseLabelledDelete(w, r, id) {
+		return
+	}
 	host := domain.ServiceHost(*item)
 	if err := s.services.Delete(r.Context(), id); err != nil {
 		s.handleStoreError(w, err)
@@ -560,6 +619,8 @@ func (s *Server) invalidateServiceHostsForDomain(ctx context.Context, previousDo
 	}
 	addHost(previousDomainName)
 	addHost(currentDomainName)
+	addHost(wwwName(previousDomainName))
+	addHost(wwwName(currentDomainName))
 	for _, service := range services {
 		addHost(domain.ServiceHostname(previousDomainName, service.Subdomain))
 		addHost(domain.ServiceHostname(currentDomainName, service.Subdomain))
@@ -707,7 +768,15 @@ func toAccessRules(values []accessRuleRequest) domain.AccessRuleList {
 			Action:  strings.ToLower(domainString(value.Action)),
 			Sources: normalizeStringList(value.Sources),
 			Paths:   normalizeStringList(value.Paths),
+			Methods: normalizeStringList(value.Methods),
 		})
+		rule := &out[len(out)-1]
+		for i, source := range rule.Sources {
+			rule.Sources[i] = proxy.NormalizeRuleSource(source)
+		}
+		for i, method := range rule.Methods {
+			rule.Methods[i] = strings.ToUpper(method)
+		}
 	}
 	return out
 }
@@ -717,14 +786,17 @@ func validateServiceSettings(item domain.Service) error {
 	if err := validateAccessRules(item.AccessRules); err != nil {
 		return err
 	}
+	if err := proxy.ValidateTerminal(item); err != nil {
+		return err
+	}
 	return proxy.ValidateService(item)
 }
 
 func validateAccessRules(rules domain.AccessRuleList) error {
+	if err := proxy.ValidateAccessRules(rules); err != nil {
+		return err
+	}
 	for i, rule := range rules {
-		if _, _, err := proxy.ParseAccessRuleSources(rule.Sources); err != nil {
-			return fmt.Errorf("access rule %d: %w", i+1, err)
-		}
 		for _, path := range rule.Paths {
 			if len(path) > 512 || strings.ContainsAny(path, " ?#\t") {
 				return fmt.Errorf("access rule %d: invalid path %q", i+1, path)

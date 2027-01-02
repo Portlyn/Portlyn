@@ -48,7 +48,7 @@ func (s *NodeStore) EnrollWithToken(ctx context.Context, node *domain.Node, toke
 			}
 		}
 		if node.ID == 0 {
-			if err := tx.Create(node).Error; err != nil {
+			if err := createOrAdopt(tx, node); err != nil {
 				return err
 			}
 		} else if err := updateNode(tx, node); err != nil {
@@ -192,8 +192,14 @@ func (s *NodeStore) Delete(ctx context.Context, id uint) error {
 	if err := inUse(db, &domain.Service{}, "name", "node_id", id); err != nil {
 		return err
 	}
+	if err := targetsInUse(db, id); err != nil {
+		return err
+	}
 	if err := inUse(db, &domain.PortForward{}, "name", "node_id", id); err != nil {
 		return err
 	}
-	return deleteRow(db, &domain.Node{}, id, "node_id", &domain.NodeEnrollmentToken{})
+	if err := inUse(db, &domain.NamedNetwork{}, "name", "node_id", id); err != nil {
+		return err
+	}
+	return deleteRow(db, &domain.Node{}, id, "node_id", &domain.NodeEnrollmentToken{}, &domain.NodeAddress{}, &domain.ContainerHost{})
 }

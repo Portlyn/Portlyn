@@ -1,15 +1,13 @@
 ---
 title: Configuration
 description: The environment variables that matter, and what init sets for you.
-sidebar:
-  order: 1
 ---
 
 Everything is driven by environment variables, usually through the `.env` that `init` writes. Run `portlyn doctor` any time to check the whole set at once.
 
 ## The minimum for production
 
-```env
+```ini
 FRONTEND_BASE_URL=https://portlyn.example.com
 ADMIN_EMAIL=you@example.com
 ADMIN_PASSWORD=a long random value
@@ -31,14 +29,14 @@ Each secret has to be unique and at least 32 characters. `init` generates them; 
 
 Postgres, which the Docker stack uses:
 
-```env
+```ini
 DATABASE_DRIVER=postgres
 DATABASE_URL=postgres://user:pass@host:5432/portlyn?sslmode=require
 ```
 
 SQLite, the default for the standalone binary:
 
-```env
+```ini
 DATABASE_DRIVER=sqlite
 DATABASE_PATH=/var/lib/portlyn/portlyn.db
 ```
@@ -76,15 +74,23 @@ Certificates need no variables. These change what the hub does by itself:
 
 Portlyn blocks its own outbound requests from reaching private addresses, which stops an SSRF from hitting your LAN or a cloud metadata endpoint. If your OIDC provider or audit webhook receiver genuinely lives on an internal address, two opt-ins relax that, one client at a time:
 
-- `OIDC_ALLOW_PRIVATE_ISSUER` lets the OIDC issuer resolve to an RFC1918 address. Off by default.
+- `OIDC_ALLOW_PRIVATE_ISSUER` lets every sign-in provider be at an RFC1918 address. Off by default, the dashboard has a switch for each provider.
 - `AUDIT_WEBHOOK_ALLOW_PRIVATE_TARGETS` lets audit webhooks post to an RFC1918 address. Off by default.
 
 Both keep loopback and the cloud metadata address (`169.254.169.254`) blocked, and both cover the save-time validation and the actual connection, so a DNS rebind can't slip past. `doctor` warns while either is on.
+
+## Finding containers
+
+- `PORTLYN_DOCKER_HOST` is where the hub or a node agent reads the [containers](/guides/docker/) of its machine, for example `tcp://127.0.0.1:2375` for a socket proxy. Without it, the local Docker or Podman socket is used if it is readable. `off` turns it off.
 
 ## When a lookup is not possible
 
 - `GEOIP_FAIL_OPEN` lets visitors pass services with [country or operator rules](/guides/countries/) while the country database is missing. Off by default, so they are refused.
 - `CROWDSEC_FAIL_OPEN` lets visitors pass while CrowdSec does not answer. On by default.
+
+## Setup file
+
+`PORTLYN_SETUP_FILE` is a YAML file or folder that the hub follows. See [Setup as a file](/guides/setup-as-a-file/).
 
 ## Before you go live
 

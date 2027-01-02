@@ -8,10 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Form } from "@/components/ui/field";
 import { CopyLine, Notice } from "@/components/ui/notice";
-import type { MeshClientConfigResponse } from "@/lib/types";
+import { useT } from "@/lib/language";
 import styles from "./config-dialog.module.css";
 
-export function ConfigDialog({ open, config, onClose }: { open: boolean; config: MeshClientConfigResponse | null; onClose: () => void }) {
+export interface DeviceConfig {
+  name: string;
+  config_text: string;
+}
+
+export function ConfigDialog({ open, config, onClose }: { open: boolean; config: DeviceConfig | null; onClose: () => void }) {
+  const t = useT();
   const [code, setCode] = useState<string | null>(null);
   const text = config?.config_text;
 
@@ -29,24 +35,24 @@ export function ConfigDialog({ open, config, onClose }: { open: boolean; config:
 
   return (
     <Dialog
-        sticky
+      sticky
       open={open}
       onClose={onClose}
-      title={`WireGuard config for ${config?.client.name}`}
+      title={t("device.config", { name: config?.name ?? "" })}
       footer={
         <>
-          <Button onClick={() => config && downloadText(configFileName(config.client.name), config.config_text)}>Download</Button>
+          <Button onClick={() => config && downloadText(configFileName(config.name), config.config_text)}>{t("action.download")}</Button>
           <Button variant="primary" onClick={onClose}>
-            Done
+            {t("action.done")}
           </Button>
         </>
       }
     >
       {text ? (
         <Form>
-          <Notice tone="warn">This config is shown only once.</Notice>
-          {code ? <img className={styles.code} src={code} alt="QR code for the WireGuard app" /> : null}
-          <CopyLine value={text} label="Copy config" />
+          <Notice tone="warn">{t("device.configOnce")}</Notice>
+          {code ? <img className={styles.code} src={code} alt={t("device.qrCode")} /> : null}
+          <CopyLine value={text} label={t("device.copyConfig")} />
         </Form>
       ) : null}
     </Dialog>

@@ -1,6 +1,7 @@
 package secureconfig
 
 import (
+	"encoding/hex"
 	"strings"
 	"testing"
 )
@@ -62,5 +63,12 @@ func TestKeyCachingReusesArgon2(t *testing.T) {
 	second := deriveArgon2Key(secret, salt)
 	if &first[0] != &second[0] {
 		t.Fatal("expected cached argon2 key to be reused")
+	}
+}
+
+func TestStoredSecretsKeepTheirKey(t *testing.T) {
+	key := storedCost.derive([]byte("secret"), []byte("0123456789abcdef"))
+	if got := hex.EncodeToString(key); got != "10174375c65d4b0ca07a00d6cab79bf80740f844db59ac4249a742d09f9f28a3" {
+		t.Fatalf("key %s", got)
 	}
 }

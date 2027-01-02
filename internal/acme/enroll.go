@@ -42,6 +42,10 @@ func (m *Manager) EnsureDomain(ctx context.Context, base domain.Domain) ([]domai
 			wanted = append(wanted, wantedHost{domain.ServiceHost(service), base})
 		}
 	}
+	// Browsers only follow the redirect with a certificate for the name they came to.
+	if host := base.RedirectedHost(); host != "" {
+		wanted = append(wanted, wantedHost{host, base})
+	}
 	provider, err := m.ProviderFor(ctx, base)
 	if err != nil {
 		return nil, err
@@ -98,13 +102,9 @@ func (m *Manager) EnsureAll(ctx context.Context) error {
 	if !m.Active() {
 		return nil
 	}
-	var wanted []wantedHost
-	for _, host := range m.dashboardHosts(ctx) {
-		base, err := m.dashboardDomain(ctx, host)
-		if err != nil {
-			return err
-		}
-		wanted = append(wanted, wantedHost{host, *base})
+	wanted, err := m.wantedForDashboard(ctx)
+	if err != nil {
+		return err
 	}
 	services, err := m.services.List(ctx)
 	if err != nil {
@@ -115,8 +115,47 @@ func (m *Manager) EnsureAll(ctx context.Context) error {
 			wanted = append(wanted, wantedHost{domain.ServiceHost(service), service.Domain})
 		}
 	}
+	domains, err := m.domains.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, base := range domains {
+		if host := base.RedirectedHost(); host != "" {
+			wanted = append(wanted, wantedHost{host, base})
+		}
+	}
 	_, err = m.ensure(ctx, wanted)
 	return err
+}
+
+// EnsureDashboard covers the dashboard, after its address was changed.
+func (m *Manager) EnsureDashboard(ctx context.Context) ([]domain.Certificate, error) {
+	if !m.Active() {
+		return nil, nil
+	}
+	wanted, err := m.wantedForDashboard(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return m.ensure(ctx, wanted)
+}
+
+// NeededByDashboard tells whether one of the certificates is for the address of
+// the dashboard.
+func (m *Manager) NeededByDashboard(ctx context.Context, items []domain.Certificate) bool {
+	return slices.ContainsFunc(m.dashboardHosts(ctx), func(host string) bool { return domain.HostCoveredByCertificates(host, items) })
+}
+
+func (m *Manager) wantedForDashboard(ctx context.Context) ([]wantedHost, error) {
+	var wanted []wantedHost
+	for _, host := range m.dashboardHosts(ctx) {
+		base, err := m.dashboardDomain(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		wanted = append(wanted, wantedHost{host, *base})
+	}
+	return wanted, nil
 }
 
 func (m *Manager) dashboardHosts(ctx context.Context) []string {

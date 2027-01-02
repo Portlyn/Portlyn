@@ -2,6 +2,7 @@
 # Portlyn hub installer.
 # Usage:
 #   curl -fsSL https://get.portlyn.dev | sudo sh
+# Without a domain it ends with a link to set up the hub in the browser. With one:
 #   curl -fsSL https://get.portlyn.dev | sudo PORTLYN_DOMAIN=portlyn.example.com \
 #     PORTLYN_ADMIN_EMAIL=admin@example.com sh
 set -eu
@@ -25,7 +26,7 @@ OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
 # The digests below are pinned here, so a bootstrapped cosign is checked against
 # a value that does not come from the release channel it is about to verify.
-COSIGN_VERSION="v2.6.5"
+COSIGN_VERSION="v2.6.6"
 COSIGN_BASE="https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}"
 
 while [ $# -gt 0 ]; do
@@ -108,10 +109,10 @@ fi
 
 pinned_cosign_sha() {
   case "$1" in
-    linux-amd64)  echo "c3b4f5410e608af03a5eb0aaac84a4313d8da131248e08ff1759ac70c79d1644" ;;
-    linux-arm64)  echo "426193b4c5da4d4d643e822f48fe0cc8a476ca1782a272704831f5a0cef716d7" ;;
-    darwin-amd64) echo "0f8a1a70c81de9740a2b62e91307ff396ce54e7dd80568d42411bb2d9d44269c" ;;
-    darwin-arm64) echo "4d41cc18f0563907c0c785b51db76e1d1af10db4422b605ba876b1758e1771ab" ;;
+    linux-amd64)  echo "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905" ;;
+    linux-arm64)  echo "542d347f063b024a68bdf6f84927f5093b9684c843021a04b0ecdf2fef9e39d7" ;;
+    darwin-amd64) echo "0e7ec41153e375c4c3a6f56d79553463ac5ddf4ba62fc43a577875e096686208" ;;
+    darwin-arm64) echo "0f2d189dcedbd5da8025072ab7ba27d76687164bf5f60ea3601050cc173363e4" ;;
     *) echo "" ;;
   esac
 }
@@ -196,10 +197,31 @@ if [ -n "${PORTLYN_DOMAIN:-}" ] && [ -n "${PORTLYN_ADMIN_EMAIL:-}" ]; then
     $SUDO chown -R "$SERVICE_USER:$SERVICE_USER" "$STATE_DIR"
     $SUDO chmod 0600 "${STATE_DIR}/.env"
   fi
-  INIT_DONE="1"
-else
-  INIT_DONE="0"
 fi
+
+# A hub without an account prints a link with a one-time code when it starts.
+print_setup_link() {
+  invocation="$($SUDO systemctl show -p InvocationID --value "${SERVICE_NAME}.service")"
+  tries=0
+  while [ "$tries" -lt 20 ]; do
+    link="$($SUDO journalctl -o cat "_SYSTEMD_INVOCATION_ID=${invocation}" 2>/dev/null | grep -o 'http://[^ ]*/setup?code=[A-Z0-9]*' | tail -n1)" || link=""
+    if [ -n "$link" ]; then
+      echo
+      echo "Open this link to set up Portlyn:"
+      echo
+      echo "  ${link}"
+      echo
+      return 0
+    fi
+    # With an account there is no link.
+    if $SUDO journalctl -o cat "_SYSTEMD_INVOCATION_ID=${invocation}" 2>/dev/null | grep -q 'starting proxy server'; then
+      return 0
+    fi
+    tries=$((tries + 1))
+    sleep 1
+  done
+  echo "The link to set up Portlyn is in the log: journalctl -u ${SERVICE_NAME}"
+}
 
 if command -v systemctl >/dev/null 2>&1; then
   unit="/etc/systemd/system/${SERVICE_NAME}.service"
@@ -216,7 +238,7 @@ Type=simple
 User=${SERVICE_USER}
 Group=${SERVICE_USER}
 WorkingDirectory=${STATE_DIR}
-EnvironmentFile=${STATE_DIR}/.env
+EnvironmentFile=-${STATE_DIR}/.env
 ExecStart=${INSTALL_DIR}/${BIN_NAME}
 Restart=always
 RestartSec=5
@@ -232,17 +254,12 @@ ReadWritePaths=${STATE_DIR}
 WantedBy=multi-user.target
 EOF
   $SUDO systemctl daemon-reload
-  if [ "$INIT_DONE" = "1" ]; then
-    $SUDO systemctl enable --now "${SERVICE_NAME}.service"
-    echo "Service started. Check status with: systemctl status ${SERVICE_NAME}"
-  else
-    $SUDO systemctl enable "${SERVICE_NAME}.service" >/dev/null 2>&1 || true
-    echo
-    echo "Next steps:"
-    echo "  1. sudo -u ${SERVICE_USER} ${INSTALL_DIR}/${BIN_NAME} init --output ${STATE_DIR}/.env --data-dir ${STATE_DIR}"
-    echo "  2. sudo systemctl start ${SERVICE_NAME}"
+  $SUDO systemctl enable --now "${SERVICE_NAME}.service"
+  echo "Service started. Check status with: systemctl status ${SERVICE_NAME}"
+  if [ ! -f "${STATE_DIR}/.env" ]; then
+    print_setup_link
   fi
 else
-  echo "systemd not found. Start the hub manually:"
-  echo "  cd ${STATE_DIR} && ${INSTALL_DIR}/${BIN_NAME} init && ${INSTALL_DIR}/${BIN_NAME}"
+  echo "systemd not found. Start the hub manually, it prints a link to set it up:"
+  echo "  cd ${STATE_DIR} && ${INSTALL_DIR}/${BIN_NAME}"
 fi

@@ -38,7 +38,7 @@ func TestSharedLinkOpensServicesThatNeedAnAccount(t *testing.T) {
 			route.Service = domain.Service{ID: 3, Name: "Photos", Path: "/album"}
 			route.AccessRules = []domain.AccessRule{{Name: "no admin", Action: domain.AccessRuleDeny, Paths: []string{"/album/admin"}}}
 			manager, service := newSharingManager(t, route)
-			link, err := service.IssueMagicLink(context.Background(), 3, time.Hour, auth.RequestMetadata{}, "")
+			link, err := service.IssueMagicLink(context.Background(), 3, time.Hour, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,5 +81,22 @@ func TestSharedLinkOpensServicesThatNeedAnAccount(t *testing.T) {
 				t.Fatalf("the link worked twice: %d", rec.Code)
 			}
 		})
+	}
+}
+
+func TestSharedLinkIsNotUsedUpWhileTheServiceIsClosed(t *testing.T) {
+	route := deliveredRoute("http://127.0.0.1:1", "/", domain.StoredDelivery{})
+	route.Paused = true
+	manager, service := newSharingManager(t, route)
+	link, err := service.IssueMagicLink(context.Background(), route.ServiceID, time.Hour, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := ask(manager, http.MethodPost, "http://app.example.com/_portlyn/magic/"+link.Token)
+	if rec.Code != http.StatusServiceUnavailable || len(rec.Result().Cookies()) != 0 {
+		t.Errorf("paused: %d %v", rec.Code, rec.Result().Cookies())
+	}
+	if err := service.CheckMagicLink(context.Background(), route.ServiceID, link.Token); err != nil {
+		t.Errorf("the link is used up: %v", err)
 	}
 }

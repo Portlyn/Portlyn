@@ -1,0 +1,1344 @@
+{
+  "$defs": {
+    "text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "env": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "env"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://docs.portlyn.dev/setup.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "client_authorities": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "certificate_pem": {
+            "$ref": "#/$defs/text"
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "certificate_pem"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "dns_providers": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "additionalProperties": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "object"
+          },
+          "is_active": {
+            "default": true,
+            "type": "boolean"
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          },
+          "type": {
+            "enum": [
+              "cloudflare",
+              "hetzner",
+              "netcup",
+              "ionos",
+              "ovh",
+              "porkbun",
+              "inwx",
+              "desec",
+              "gandi",
+              "duckdns",
+              "route53",
+              "digitalocean"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "domains": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "dns_provider": {
+            "type": "string"
+          },
+          "ip_allowlist": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "ip_blocklist": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          },
+          "notes": {
+            "$ref": "#/$defs/text"
+          },
+          "provider": {
+            "$ref": "#/$defs/text"
+          },
+          "type": {
+            "default": "root",
+            "enum": [
+              "root",
+              "subdomain"
+            ]
+          },
+          "www_redirect": {
+            "enum": [
+              "",
+              "to_bare",
+              "to_www"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "groups": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "$ref": "#/$defs/text"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "networks": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "default": "addresses",
+            "enum": [
+              "addresses",
+              "node",
+              "devices"
+            ]
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          },
+          "node": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "nodes": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "advertised_subnets": {
+            "$ref": "#/$defs/text"
+          },
+          "description": {
+            "$ref": "#/$defs/text"
+          },
+          "docker_labels": {
+            "type": "boolean"
+          },
+          "heartbeat_auth_mode": {
+            "default": "token",
+            "enum": [
+              "token",
+              "mtls"
+            ]
+          },
+          "mtls_cert_sha256": {
+            "$ref": "#/$defs/text"
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "ports": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_countries": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "blocked_asns": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "blocked_countries": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          },
+          "game": {
+            "$ref": "#/$defs/text"
+          },
+          "hostname": {
+            "$ref": "#/$defs/text"
+          },
+          "ip_allowlist": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "ip_blocklist": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "join_required": {
+            "type": "boolean"
+          },
+          "listen_port": {
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          },
+          "node": {
+            "type": "string"
+          },
+          "port_count": {
+            "default": 1,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "protocol": {
+            "default": "tcp",
+            "enum": [
+              "tcp",
+              "udp",
+              "tcp+udp"
+            ]
+          },
+          "proxy_protocol": {
+            "type": "boolean"
+          },
+          "proxy_protocol_version": {
+            "default": 2,
+            "type": "integer"
+          },
+          "start_page": {
+            "$ref": "#/$defs/text"
+          },
+          "start_page_groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "start_page_users": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "stays_open": {
+            "type": "boolean"
+          },
+          "target_host": {
+            "$ref": "#/$defs/text"
+          },
+          "target_port": {
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "listen_port",
+          "target_host"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "service_groups": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "access_method": {
+            "enum": [
+              "session",
+              "oidc_only",
+              "pin",
+              "email_code",
+              "client_cert"
+            ]
+          },
+          "access_method_config": {
+            "additionalProperties": false,
+            "properties": {
+              "allowed_email_domain": {
+                "$ref": "#/$defs/text"
+              },
+              "allowed_emails": {
+                "items": {
+                  "$ref": "#/$defs/text"
+                },
+                "type": "array"
+              },
+              "client_cert": {
+                "enum": [
+                  "required",
+                  "accepted",
+                  ""
+                ]
+              },
+              "hint": {
+                "$ref": "#/$defs/text"
+              },
+              "pin": {
+                "$ref": "#/$defs/text"
+              },
+              "providers": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "access_rules": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "allow",
+                    "authenticate",
+                    "deny"
+                  ]
+                },
+                "methods": {
+                  "items": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "$ref": "#/$defs/text"
+                },
+                "paths": {
+                  "items": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "type": "array"
+                },
+                "sources": {
+                  "items": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "action"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "default_access_policy": {
+            "additionalProperties": false,
+            "default": {
+              "access_mode": "authenticated"
+            },
+            "properties": {
+              "access_mode": {
+                "enum": [
+                  "public",
+                  "authenticated",
+                  "restricted"
+                ]
+              },
+              "allowed_groups": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "allowed_roles": {
+                "items": {
+                  "$ref": "#/$defs/text"
+                },
+                "type": "array"
+              },
+              "allowed_service_groups": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "allowed_users": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "access_mode"
+            ],
+            "type": "object"
+          },
+          "description": {
+            "$ref": "#/$defs/text"
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "services": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "access_message": {
+            "$ref": "#/$defs/text"
+          },
+          "access_method": {
+            "enum": [
+              "session",
+              "oidc_only",
+              "pin",
+              "email_code",
+              "client_cert"
+            ]
+          },
+          "access_method_config": {
+            "additionalProperties": false,
+            "properties": {
+              "allowed_email_domain": {
+                "$ref": "#/$defs/text"
+              },
+              "allowed_emails": {
+                "items": {
+                  "$ref": "#/$defs/text"
+                },
+                "type": "array"
+              },
+              "client_cert": {
+                "enum": [
+                  "required",
+                  "accepted",
+                  ""
+                ]
+              },
+              "hint": {
+                "$ref": "#/$defs/text"
+              },
+              "pin": {
+                "$ref": "#/$defs/text"
+              },
+              "providers": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "access_policy": {
+            "additionalProperties": false,
+            "default": {
+              "access_mode": "authenticated"
+            },
+            "properties": {
+              "access_mode": {
+                "enum": [
+                  "public",
+                  "authenticated",
+                  "restricted"
+                ]
+              },
+              "allowed_groups": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "allowed_roles": {
+                "items": {
+                  "$ref": "#/$defs/text"
+                },
+                "type": "array"
+              },
+              "allowed_service_groups": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "allowed_users": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "access_mode"
+            ],
+            "type": "object"
+          },
+          "access_rules": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "allow",
+                    "authenticate",
+                    "deny"
+                  ]
+                },
+                "methods": {
+                  "items": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "$ref": "#/$defs/text"
+                },
+                "paths": {
+                  "items": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "type": "array"
+                },
+                "sources": {
+                  "items": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "action"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "access_windows": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "days_of_week": {
+                  "items": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "type": "array"
+                },
+                "end_time": {
+                  "$ref": "#/$defs/text"
+                },
+                "name": {
+                  "$ref": "#/$defs/text"
+                },
+                "start_time": {
+                  "$ref": "#/$defs/text"
+                },
+                "timezone": {
+                  "$ref": "#/$defs/text"
+                }
+              },
+              "required": [
+                "start_time",
+                "end_time"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "allowed_countries": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "blocked_asns": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "blocked_countries": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "container": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/text"
+              },
+              "port": {
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "answer_seconds": {
+                "type": "integer"
+              },
+              "compress": {
+                "type": "boolean"
+              },
+              "http2": {
+                "type": "boolean"
+              },
+              "keep_path": {
+                "type": "boolean"
+              },
+              "maintenance": {
+                "additionalProperties": false,
+                "properties": {
+                  "networks": {
+                    "items": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "type": "array"
+                  },
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "timezone": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "until": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "when_down": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "redirect": {
+                "additionalProperties": false,
+                "properties": {
+                  "keep_path": {
+                    "type": "boolean"
+                  },
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "permanent": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "request_headers": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "remove": {
+                      "type": "boolean"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/text"
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "response_headers": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "remove": {
+                      "type": "boolean"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/text"
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "security_headers": {
+                "type": "boolean"
+              },
+              "upload_mb": {
+                "type": "integer"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "device_sign_in_disabled": {
+            "type": "boolean"
+          },
+          "devices_only": {
+            "type": "boolean"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          },
+          "health_interval": {
+            "type": "integer"
+          },
+          "health_path": {
+            "$ref": "#/$defs/text"
+          },
+          "health_status": {
+            "type": "integer"
+          },
+          "ip_allowlist": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "ip_blocklist": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "login_hosts": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          },
+          "node": {
+            "type": "string"
+          },
+          "pass_host_header": {
+            "type": "boolean"
+          },
+          "path": {
+            "$ref": "#/$defs/text",
+            "default": "/"
+          },
+          "service_groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spread_targets": {
+            "type": "boolean"
+          },
+          "stays_open": {
+            "type": "boolean"
+          },
+          "subdomain": {
+            "$ref": "#/$defs/text"
+          },
+          "target_url": {
+            "$ref": "#/$defs/text"
+          },
+          "targets": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "mac": {
+                  "$ref": "#/$defs/text"
+                },
+                "node": {
+                  "type": "string"
+                },
+                "url": {
+                  "$ref": "#/$defs/text"
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "tls_mode": {
+            "default": "offload",
+            "enum": [
+              "offload",
+              "passthrough",
+              "none"
+            ]
+          },
+          "upstream_ca_pem": {
+            "$ref": "#/$defs/text"
+          },
+          "upstream_server_name": {
+            "$ref": "#/$defs/text"
+          },
+          "upstream_skip_verify": {
+            "type": "boolean"
+          },
+          "use_group_policy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "domain"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "settings": {
+      "additionalProperties": false,
+      "properties": {
+        "acme_email": {
+          "$ref": "#/$defs/text"
+        },
+        "alert_emails": {
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "type": "array"
+        },
+        "auth_background_accent": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_background_color": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_brand_name": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_button_color": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_forbidden_retry_label": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_forbidden_subtitle": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_forbidden_title": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_login_oidc_label": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_login_otp_request_label": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_login_otp_verify_label": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_login_password_label": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_login_subtitle": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_login_title": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_logo_url": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_muted_text_color": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_panel_color": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_route_continue_label": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_route_email_send_label": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_route_email_verify_label": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_route_login_subtitle": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_route_login_title": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_route_oidc_label": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_route_pin_label": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_text_color": {
+          "$ref": "#/$defs/text"
+        },
+        "auth_texts": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        },
+        "country_database_enabled": {
+          "type": "boolean"
+        },
+        "crowdsec_api_key": {
+          "$ref": "#/$defs/text"
+        },
+        "crowdsec_api_url": {
+          "$ref": "#/$defs/text"
+        },
+        "crowdsec_enabled": {
+          "type": "boolean"
+        },
+        "crowdsec_poll_interval_secs": {
+          "maximum": 3600,
+          "minimum": 10,
+          "type": "integer"
+        },
+        "devices_per_person": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "docker_labels": {
+          "type": "boolean"
+        },
+        "frontend_base_url": {
+          "$ref": "#/$defs/text"
+        },
+        "geoip_db_path": {
+          "$ref": "#/$defs/text"
+        },
+        "local_login_disabled": {
+          "type": "boolean"
+        },
+        "otp_enabled": {
+          "type": "boolean"
+        },
+        "otp_request_limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "otp_request_window_seconds": {
+          "maximum": 86400,
+          "minimum": 60,
+          "type": "integer"
+        },
+        "otp_token_ttl_seconds": {
+          "maximum": 86400,
+          "minimum": 60,
+          "type": "integer"
+        },
+        "public_addresses": {
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "type": "array"
+        },
+        "redirect_http_to_https": {
+          "type": "boolean"
+        },
+        "request_log_addresses": {
+          "enum": [
+            "full",
+            "short",
+            "none"
+          ]
+        },
+        "request_log_days": {
+          "maximum": 365,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "request_log_enabled": {
+          "type": "boolean"
+        },
+        "require_mfa_for_admins": {
+          "type": "boolean"
+        },
+        "smtp_enabled": {
+          "type": "boolean"
+        },
+        "smtp_encryption": {
+          "enum": [
+            "none",
+            "starttls",
+            "implicit_tls"
+          ]
+        },
+        "smtp_from_email": {
+          "$ref": "#/$defs/text"
+        },
+        "smtp_from_name": {
+          "$ref": "#/$defs/text"
+        },
+        "smtp_host": {
+          "$ref": "#/$defs/text"
+        },
+        "smtp_insecure_skip_verify": {
+          "type": "boolean"
+        },
+        "smtp_password": {
+          "$ref": "#/$defs/text"
+        },
+        "smtp_port": {
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "smtp_username": {
+          "$ref": "#/$defs/text"
+        },
+        "traffic_limit_gb": {
+          "maximum": 10000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tunnel_cidr": {
+          "$ref": "#/$defs/text"
+        },
+        "tunnel_config_path": {
+          "$ref": "#/$defs/text"
+        },
+        "tunnel_dns_enabled": {
+          "type": "boolean"
+        },
+        "tunnel_dns_resolver": {
+          "$ref": "#/$defs/text"
+        },
+        "tunnel_enabled": {
+          "type": "boolean"
+        },
+        "tunnel_listen_port": {
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "tunnel_server_endpoint": {
+          "$ref": "#/$defs/text"
+        },
+        "tunnel_server_tunnel_ip": {
+          "$ref": "#/$defs/text"
+        },
+        "update_check_enabled": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "sign_in_providers": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "admin_values": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "allow_private_address": {
+            "type": "boolean"
+          },
+          "approve_newcomers": {
+            "type": "boolean"
+          },
+          "client_id": {
+            "$ref": "#/$defs/text"
+          },
+          "client_secret": {
+            "$ref": "#/$defs/text"
+          },
+          "email_domains": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          },
+          "group_mappings": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "group": {
+                  "type": "string"
+                },
+                "values": {
+                  "items": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "group",
+                "values"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "groups_claim": {
+            "$ref": "#/$defs/text"
+          },
+          "issuer_url": {
+            "$ref": "#/$defs/text"
+          },
+          "kind": {
+            "enum": [
+              "google",
+              "microsoft",
+              "github",
+              "authentik",
+              "authelia",
+              "keycloak",
+              "pocketid",
+              "zitadel",
+              "kanidm",
+              "other"
+            ]
+          },
+          "link_by_email": {
+            "type": "boolean"
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          },
+          "newcomers": {
+            "default": "nobody",
+            "enum": [
+              "nobody",
+              "domains",
+              "everybody"
+            ]
+          },
+          "require_verified_email": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "client_id"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "users": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "default": true,
+            "type": "boolean"
+          },
+          "email": {
+            "$ref": "#/$defs/text"
+          },
+          "password": {
+            "$ref": "#/$defs/text"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "admin",
+              "viewer"
+            ]
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "webhooks": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "default": true,
+            "type": "boolean"
+          },
+          "event_types": {
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "type": "array"
+          },
+          "format": {
+            "default": "generic",
+            "enum": [
+              "generic",
+              "slack",
+              "discord",
+              "ntfy"
+            ]
+          },
+          "name": {
+            "$ref": "#/$defs/text"
+          },
+          "secret": {
+            "$ref": "#/$defs/text"
+          },
+          "url": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "title": "Portlyn setup",
+  "type": "object"
+}

@@ -1,5 +1,5 @@
 import type { Tone } from "@/components/ui/status";
-import { formatDateTime, formatRelative, hasDate } from "@/lib/format";
+import { formatDateTime, formatRelative, hasDate, LOCALE } from "@/lib/format";
 import type { SystemOverview } from "@/lib/types";
 
 export interface Problem {
@@ -14,10 +14,11 @@ export interface Problem {
 }
 
 const settingsWarnings: Record<string, { title: string; area: string }> = {
-  otp_without_smtp: { title: "Email codes are on, but no email server is set up", area: "email" },
-  smtp_incomplete: { title: "The email server is not completely set up", area: "email" },
-  oidc_incomplete: { title: "Single sign-on is on, but not completely set up", area: "sso" }
+  smtp_incomplete: { title: "The email server is not completely set up", area: "email" }
 };
+
+/** Email codes are on from the start. Without a server they are not offered, services that need them are listed by name. */
+const choices = new Set(["admin_mfa_required", "otp_without_smtp"]);
 
 /** Names of the first three and how many more there are. */
 function listed(names: string[]) {
@@ -25,10 +26,26 @@ function listed(names: string[]) {
   return names.length > 3 ? `${shown} and ${names.length - 3} more` : shown;
 }
 
+const hiddenVisitors: Record<string, string> = {
+  visitors_hidden_by_container: "Run the container with host networking.",
+  visitors_hidden: "Let the proxy in front send X-Forwarded-For and add its address to TRUSTED_PROXY_CIDRS.",
+  proxy_not_trusted: "Add the address of this proxy to TRUSTED_PROXY_CIDRS."
+};
+
+function hiddenProblem({ code, address }: SystemOverview["warnings"]["config"][number]): Problem | null {
+  const fix = hiddenVisitors[code];
+  if (!fix) return null;
+  const title = code === "proxy_not_trusted" ? `A proxy at ${address} hides who your visitors are` : `All visitors seem to come from ${address}`;
+  return { key: `config-${code}-${address}`, tone: "warn", title, text: `${fix} Country rules, limits and join links do not work until then.`, area: "Server" };
+}
+
 function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["config"][number], now: number): Problem | null {
   const base = { key: `config-${code}`, area: "Settings", href: "/settings?area=network" };
   if (code === "country_database_missing") {
     return { ...base, tone: "bad", title: `${listed(names ?? [])} cannot be opened from the internet`, text: "The country database is not loaded" };
+  }
+  if (code === "accounts_waiting") {
+    return { key: `config-${code}`, tone: "warn", title: `${listed(names ?? [])} ${names?.length === 1 ? "waits" : "wait"} for approval`, area: "Users", href: "/users" };
   }
   if (code === "country_database_outdated") {
     return { ...base, tone: "warn", title: "The country database is out of date", text: `Last update ${formatRelative(built_at, "", now)}` };
@@ -39,6 +56,7 @@ function databaseProblem({ code, names, built_at }: SystemOverview["warnings"]["
 const clusterTitles: Record<string, string> = {
   tls_disabled: "HTTPS is turned off",
   https_port_taken: "Another program uses the port for HTTPS",
+  setup_file_failed: "The setup file could not be applied",
   redis_fallback: "Redis cannot be reached, limits only count on this server"
 };
 
@@ -65,7 +83,7 @@ function accessMistake({ name, reasons }: SystemOverview["warnings"]["risky_serv
 function sinceText(value: string, now: number) {
   const date = new Date(value);
   return date.toDateString() === new Date(now).toDateString()
-    ? date.toLocaleTimeString("de-DE", { timeStyle: "short" })
+    ? date.toLocaleTimeString(LOCALE, { timeStyle: "short" })
     : formatDateTime(value);
 }
 
@@ -119,14 +137,14 @@ export function problemsOf(overview: SystemOverview, now = Date.now()): Problem[
     .filter((item) => item.level !== "ok" && item.reason !== "offline_nodes")
     .map((item): Problem => {
       const known = clusterTitles[item.reason ?? ""];
-      const text = known ? undefined : item.summary;
+      const text = item.reason === "setup_file_failed" || !known ? item.summary : undefined;
       return { key: `cluster-${item.name}`, tone: item.level === "error" ? "bad" : "warn", title: known ?? item.name, text, area: "Server" };
     });
   const settings = warnings.config
-    .filter((item) => item.code !== "admin_mfa_required")
+    .filter((item) => !choices.has(item.code))
     .map((item): Problem => {
-      const database = databaseProblem(item, now);
-      if (database) return database;
+      const problem = databaseProblem(item, now) ?? hiddenProblem(item);
+      if (problem) return problem;
       const known = settingsWarnings[item.code];
       return {
         key: `config-${item.code}`,

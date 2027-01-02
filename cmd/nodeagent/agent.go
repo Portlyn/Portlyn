@@ -38,6 +38,7 @@ type agent struct {
 	client      *tunnel.Client
 	forwards    *forwarder
 	ports       *portForwards
+	stopWake    func()
 	startedAt   time.Time
 	connected   bool
 	complained  bool
@@ -47,6 +48,8 @@ type agent struct {
 	pausedUntil time.Time
 	notice      string
 	commands    chan string
+	shared      sharedAddress
+	containers  containerReports
 }
 
 func (a *agent) run(ctx context.Context, heartbeatEvery, targetsEvery time.Duration) error {
@@ -70,8 +73,11 @@ func (a *agent) run(ctx context.Context, heartbeatEvery, targetsEvery time.Durat
 		}
 	}
 	a.startTunnel(ctx)
+	go a.shared.watch(ctx, a.state.ServerEndpoint)
 	a.refresh(ctx)
 	a.heartbeat(ctx)
+	found := make(chan containerReport)
+	go watchContainers(ctx, found)
 
 	heartbeats, targets, checks := time.NewTicker(heartbeatEvery), time.NewTicker(targetsEvery), time.NewTicker(tunnelCheckEvery)
 	defer heartbeats.Stop()
@@ -88,6 +94,8 @@ func (a *agent) run(ctx context.Context, heartbeatEvery, targetsEvery time.Durat
 			a.refresh(ctx)
 		case <-checks.C:
 			a.checkTunnel(ctx)
+		case item := <-found:
+			item.taken <- a.reportContainers(ctx, item.ContainerReport)
 		case command := <-a.commands:
 			if command == tunnel.CommandRemoved {
 				return a.remove(ctx)
@@ -172,6 +180,9 @@ func (a *agent) startTunnel(ctx context.Context) {
 	a.client = client
 	a.forwards = newForwarder(client, a.peers)
 	a.ports = newPortForwards(client, a.peers)
+	if a.stopWake, err = serveWake(client, a.peers); err != nil {
+		log.Printf("machines in this network cannot be woken: %v", err)
+	}
 	listener, err := client.ListenTCP(tunnel.ControlPort)
 	if err != nil {
 		log.Printf("changes reach this node only once a minute: %v", err)
@@ -191,8 +202,11 @@ func (a *agent) stopTunnel() {
 	}
 	a.forwards.stop()
 	a.ports.stop()
+	if a.stopWake != nil {
+		a.stopWake()
+	}
 	a.client.Stop()
-	a.client, a.forwards, a.ports = nil, nil, nil
+	a.client, a.forwards, a.ports, a.stopWake = nil, nil, nil, nil
 	a.connected = false
 }
 
@@ -333,7 +347,7 @@ func (a *agent) heartbeat(ctx context.Context) {
 	if time.Now().Before(a.pausedUntil) {
 		return
 	}
-	if err := a.hub.heartbeat(ctx, a.state, a.report()); err != nil {
+	if err := a.hub.heartbeat(ctx, a.state, a.report(), a.shared.found.Load()); err != nil {
 		a.failed(ctx, err)
 		return
 	}

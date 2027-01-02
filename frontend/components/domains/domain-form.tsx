@@ -9,7 +9,7 @@ import { Form, Switch, TextArea, TextField } from "@/components/ui/field";
 import { More } from "@/components/ui/more";
 import { Select } from "@/components/ui/select";
 import { Status } from "@/components/ui/status";
-import type { DNSProvider, Domain, DomainPayload } from "@/lib/types";
+import type { DNSProvider, Domain, DomainPayload, WWWRedirect } from "@/lib/types";
 
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
 
@@ -44,7 +44,8 @@ export function DomainForm({
     name: item?.name ?? "",
     notes: item?.notes ?? "",
     ip_allowlist: item?.ip_allowlist ?? [],
-    ip_blocklist: item?.ip_blocklist ?? []
+    ip_blocklist: item?.ip_blocklist ?? [],
+    www_redirect: item?.www_redirect ?? ("" as WWWRedirect)
   });
   const [providerID, setProviderID] = useState<string | null>(item?.dns_provider_id ? String(item.dns_provider_id) : null);
   const [certificate, setCertificate] = useState(true);
@@ -91,7 +92,19 @@ export function DomainForm({
           options={usable.map((provider) => ({ value: String(provider.id), label: provider.name }))}
         />
       ) : null}
-      <More open={limited || draft.notes !== ""}>
+      <More open={limited || draft.notes !== "" || draft.www_redirect !== ""}>
+        {error || name.startsWith("www.") ? null : (
+          <Select
+            label="With and without www"
+            value={draft.www_redirect || null}
+            clearLabel="No redirect"
+            options={[
+              { value: "to_bare", label: `www.${name} leads to ${name}` },
+              { value: "to_www", label: `${name} leads to www.${name}` }
+            ]}
+            onChange={(next) => update({ www_redirect: (next ?? "") as WWWRedirect })}
+          />
+        )}
         <NetworkFields
           allowed={draft.ip_allowlist}
           blocked={draft.ip_blocklist}

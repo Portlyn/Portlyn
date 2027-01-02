@@ -76,14 +76,11 @@ func (s *Server) tunnelTargets(ctx context.Context, node *domain.Node) (tunnelTa
 	if err != nil {
 		return answer, err
 	}
-	for _, service := range services {
-		if service.NodeID == nil || *service.NodeID != node.ID {
-			continue
-		}
-		if address, ok := localTarget(service.TargetURL); ok {
+	for _, target := range nodeTargets(services, node.ID) {
+		if address, ok := localTarget(target.URL); ok {
 			answer.Targets = append(answer.Targets, tunnelTargetItem{
-				ServiceID:  service.ID,
-				ListenPort: domain.ServiceTunnelPort(service.ID),
+				ServiceID:  target.ServiceID,
+				ListenPort: target.Port(),
 				LocalAddr:  address,
 			})
 		}
@@ -117,13 +114,7 @@ func localTarget(target string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	rawPort := parsed.Port()
-	if rawPort == "" {
-		rawPort = "80"
-		if strings.EqualFold(parsed.Scheme, "https") {
-			rawPort = "443"
-		}
-	}
+	rawPort := domain.TargetPort(parsed)
 	if port, err := strconv.Atoi(rawPort); err != nil || port <= 0 || port > 65535 {
 		return "", false
 	}

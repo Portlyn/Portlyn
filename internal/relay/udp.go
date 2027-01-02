@@ -34,7 +34,10 @@ type PacketSocket interface {
 }
 
 type UDPOptions struct {
-	Dial         func(ctx context.Context) (net.Conn, error)
+	Dial func(ctx context.Context) (net.Conn, error)
+	// Screen sees packets that belong to no session first. It keeps those that
+	// are meant for the hub and may answer them.
+	Screen       func(packet []byte, source netip.Addr) (reply []byte, handled bool)
 	Allow        func(netip.Addr) bool
 	OnOpen       func()
 	OnReply      func()
@@ -108,7 +111,18 @@ func (u *UDP) Serve() error {
 			}
 			return err
 		}
-		session := u.session(peer)
+		session := u.existing(peer)
+		if session == nil && u.opts.Screen != nil {
+			if reply, handled := u.opts.Screen(buf[:n], peer.Source.Addr()); handled {
+				if reply != nil {
+					_ = u.socket.WritePacket(reply, peer)
+				}
+				continue
+			}
+		}
+		if session == nil {
+			session = u.open(peer)
+		}
 		if session == nil {
 			continue
 		}
@@ -126,13 +140,13 @@ func (u *UDP) isClosed() bool {
 	return u.closed
 }
 
-func (u *UDP) session(peer Packet) *udpSession {
+func (u *UDP) existing(peer Packet) *udpSession {
 	u.mu.Lock()
-	existing := u.sessions[peer]
-	u.mu.Unlock()
-	if existing != nil {
-		return existing
-	}
+	defer u.mu.Unlock()
+	return u.sessions[peer]
+}
+
+func (u *UDP) open(peer Packet) *udpSession {
 	source := peer.Source.Addr()
 	if u.opts.Allow != nil && !u.opts.Allow(source) {
 		return nil

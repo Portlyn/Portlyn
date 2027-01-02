@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react";
 
+import { AskForAccess } from "@/components/auth/ask-for-access";
 import { AuthFrame, Spinner } from "@/components/auth/frame";
 import { authMessage } from "@/components/auth/messages";
+import { ProviderButtons } from "@/components/auth/provider-buttons";
 import type { RouteViewProps } from "@/components/auth/route-pin";
 import { bridgeSessionToTarget, routeLoginPath } from "@/components/auth/route-target";
 import { SignIn } from "@/components/auth/sign-in";
@@ -13,19 +15,20 @@ import { useAuth } from "@/components/providers";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { ApiError } from "@/lib/api";
-import { startOIDCLogin } from "@/lib/auth";
-import { ownText, ssoLabel } from "@/lib/auth-ui";
+import { ownText } from "@/lib/auth-ui";
+import { useT } from "@/lib/language";
 import type { AuthConfigResponse, User } from "@/lib/types";
 
 /** Services that need a Portlyn account. Whoever is signed in is taken to the service right away. */
 export function RouteAccount({ config, ...view }: RouteViewProps & { config: AuthConfigResponse }) {
+  const t = useT();
   const { look, service, returnTo, title, note, message } = view;
   const { isAuthenticated, user } = useAuth();
   const [isBridging, setIsBridging] = useState(false);
   const [bridgeFailedFor, setBridgeFailedFor] = useState<User | null | undefined>(undefined);
   const [failure, setFailure] = useState<{ message: string; noAccess: boolean } | null>(null);
   const continuePath = routeLoginPath(service.id, returnTo, true);
-  const ready = isAuthenticated && (service.access_method === "session" || user?.auth_provider === "oidc");
+  const ready = isAuthenticated && (service.access_method === "session" || service.providers?.some((provider) => provider.id === user?.sign_in_provider_id));
 
   useEffect(() => {
     if (!ready || isBridging || bridgeFailedFor === user) {
@@ -35,31 +38,31 @@ export function RouteAccount({ config, ...view }: RouteViewProps & { config: Aut
     setFailure(null);
     bridgeSessionToTarget(service, returnTo).catch((err) => {
       setFailure({
-        message: authMessage(err, "The service could not be opened."),
+        message: authMessage(err, t("service.openFailed")),
         noAccess: err instanceof ApiError && err.code === "forbidden"
       });
       setBridgeFailedFor(user);
       setIsBridging(false);
     });
-  }, [bridgeFailedFor, isBridging, ready, returnTo, service, user]);
+  }, [bridgeFailedFor, isBridging, ready, returnTo, service, t, user]);
 
   if (ready && failure) {
     const problem = failure.noAccess
-      ? ownText(config.ui, "forbidden_title", `You do not have access to ${service.name}`)
-      : `${service.name} could not be opened`;
+      ? ownText(config.ui, "forbidden_title", t("service.noAccessTo", { service: service.name }))
+      : t("service.openFailedNamed", { service: service.name });
     return (
-      <AuthFrame {...look} title={problem} note={`Signed in as ${user?.email}`}>
-        {failure.noAccess ? null : <Notice>{failure.message}</Notice>}
-        <SwitchAccount serviceId={service.id} returnTo={returnTo} />
+      <AuthFrame {...look} title={problem} note={t("service.signedInAs", { email: user?.email ?? "" })}>
+        {failure.noAccess ? <AskForAccess serviceID={service.id} /> : <Notice>{failure.message}</Notice>}
+        <SwitchAccount serviceId={service.id} returnTo={returnTo} variant={failure.noAccess ? "default" : "primary"} />
         <Button wide onClick={() => setBridgeFailedFor(undefined)}>
-          Try again
+          {t("action.retry")}
         </Button>
       </AuthFrame>
     );
   }
   if (ready) {
     return (
-      <AuthFrame {...look} title={`Opening ${service.name}`} note={note}>
+      <AuthFrame {...look} title={t("service.opening", { service: service.name })} note={note}>
         <Spinner />
       </AuthFrame>
     );
@@ -74,31 +77,25 @@ export function RouteAccount({ config, ...view }: RouteViewProps & { config: Aut
       title={title}
       note={note}
       message={message}
-      submitLabel={ownText(config.ui, "route_continue_label", ownText(config.ui, "login_password_label", "Sign in"))}
-      ssoLabel={ssoLabel(config, "route_oidc_label")}
+      submitLabel={ownText(config.ui, "route_continue_label", ownText(config.ui, "login_password_label", t("signIn.button")))}
+      ssoLabel="route_oidc_label"
       ssoNext={continuePath}
       onSignedIn={() => window.location.assign(continuePath)}
     />
   );
 }
 
-function RouteSSO({ look, title, note, message, config, next }: RouteViewProps & { config: AuthConfigResponse; next: string }) {
+function RouteSSO({ look, service, title, note, message, config, next }: RouteViewProps & { config: AuthConfigResponse; next: string }) {
+  const t = useT();
   const { busy, error, run } = useSubmit();
   return (
     <AuthFrame {...look} title={title} note={note}>
       {message}
       {error ? <Notice>{error}</Notice> : null}
-      {config.oidc_enabled ? (
-        <Button
-          variant="primary"
-          wide
-          busy={busy !== null}
-          onClick={() => void run("sso", () => startOIDCLogin(next), "Single sign-on could not be started.")}
-        >
-          {ssoLabel(config, "route_oidc_label")}
-        </Button>
+      {service.providers?.length ? (
+        <ProviderButtons providers={service.providers} ui={config.ui} label="route_oidc_label" next={next} primary busy={busy} run={run} />
       ) : (
-        <Notice>Single sign-on is turned off on this server.</Notice>
+        <Notice>{t("sso.off")}</Notice>
       )}
     </AuthFrame>
   );

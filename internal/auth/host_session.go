@@ -196,6 +196,9 @@ func (s *Service) hostSessionFor(ctx context.Context, claims *HostSessionClaims)
 		return nil, ErrInvalidToken
 	}
 	session, err := s.sessions.GetByID(ctx, claims.SessionID)
+	if store.Trouble(err) != "" {
+		return nil, err
+	}
 	if err != nil || session.UserID != claims.UserID {
 		return nil, ErrInvalidToken
 	}
@@ -248,7 +251,7 @@ func (s *Service) IsPortlynCredential(token string) bool {
 	if token == "" {
 		return false
 	}
-	if LooksLikeAPIToken(token) {
+	if LooksLikeAPIToken(token) || LooksLikeServiceKey(token) {
 		return true
 	}
 	// Apps send headers of any length, only the shape of a token is worth a look.

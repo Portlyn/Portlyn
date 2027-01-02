@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
+import { AskForAccess } from "@/components/auth/ask-for-access";
 import { AuthFrame } from "@/components/auth/frame";
 import { routeLoginPath } from "@/components/auth/route-target";
 import { SwitchAccount } from "@/components/auth/switch-account";
@@ -14,9 +15,11 @@ import { ExternalButton, LinkButton } from "@/components/ui/button";
 import { LoadingPage } from "@/components/ui/empty";
 import { Notice } from "@/components/ui/notice";
 import { ownText } from "@/lib/auth-ui";
+import { useT } from "@/lib/language";
 import { sanitizeReturnTo } from "@/lib/safe-redirect";
 
 function RouteForbiddenContent() {
+  const t = useT();
   const params = useSearchParams();
   const serviceId = params.get("serviceId") || "";
   const { user, isLoading } = useAuth();
@@ -28,26 +31,27 @@ function RouteForbiddenContent() {
   }
   const { ui } = config;
   const returnTo = sanitizeReturnTo(params.get("returnTo"), service?.domain_name);
-  const notes = [ownText(ui, "forbidden_subtitle", ""), user ? `Signed in as ${user.email}` : ""].filter(Boolean);
+  const notes = [ownText(ui, "forbidden_subtitle", ""), user ? t("service.signedInAs", { email: user.email }) : ""].filter(Boolean);
 
   return (
     <AuthFrame
       ui={ui}
       icon={service ? <AppIcon hints={[service.name, service.domain_name]} large /> : undefined}
       branded
-      title={ownText(ui, "forbidden_title", service ? `You do not have access to ${service.name}` : "You do not have access")}
+      title={ownText(ui, "forbidden_title", service ? t("service.noAccessTo", { service: service.name }) : t("service.noAccess"))}
       note={notes.length > 0 ? notes.map((line) => <div key={line}>{line}</div>) : null}
     >
       {error ? <Notice>{error}</Notice> : null}
-      {service && user ? <SwitchAccount serviceId={service.id} returnTo={returnTo} /> : null}
+      {service && user ? <AskForAccess serviceID={service.id} /> : null}
+      {service && user ? <SwitchAccount serviceId={service.id} returnTo={returnTo} variant="default" /> : null}
       {service && !user ? (
         <LinkButton href={routeLoginPath(service.id, returnTo)} variant="primary" wide>
-          Sign in
+          {t("signIn.button")}
         </LinkButton>
       ) : null}
       {returnTo ? (
         <ExternalButton href={returnTo} target="_self" wide>
-          {ownText(ui, "forbidden_retry_label", "Try again")}
+          {ownText(ui, "forbidden_retry_label", t("action.retry"))}
         </ExternalButton>
       ) : null}
     </AuthFrame>

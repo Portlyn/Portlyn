@@ -10,19 +10,37 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 
 	"golang.org/x/crypto/argon2"
 )
 
 const (
 	EncryptedPrefixV2 = "enc:v2:"
-	argon2Time        = 2
-	argon2Memory      = 64 * 1024
-	argon2Threads     = 4
 	argon2KeyLen      = 32
 	argon2SaltLen     = 16
 	argon2CacheMax    = 512
 )
+
+type argon2Cost struct {
+	time, memory uint32
+	threads      uint8
+}
+
+// Changing it makes stored secrets unreadable.
+var storedCost = argon2Cost{time: 2, memory: 64 * 1024, threads: 4}
+
+// currentCost is low in test binaries, where thousands of keys are derived.
+func currentCost() argon2Cost {
+	if testing.Testing() {
+		return argon2Cost{time: 1, memory: 64, threads: 1}
+	}
+	return storedCost
+}
+
+func (c argon2Cost) derive(secret, salt []byte) []byte {
+	return argon2.IDKey(secret, salt, c.time, c.memory, c.threads, argon2KeyLen)
+}
 
 var (
 	argon2KeyCache   sync.Map
@@ -44,7 +62,7 @@ func deriveArgon2Key(secret, salt []byte) []byte {
 	if value, ok := argon2KeyCache.Load(cacheKey); ok {
 		return value.([]byte)
 	}
-	derived := argon2.IDKey(secret, salt, argon2Time, argon2Memory, argon2Threads, argon2KeyLen)
+	derived := currentCost().derive(secret, salt)
 	if argon2CacheCount.Load() >= argon2CacheMax {
 		argon2KeyCache.Range(func(k, _ any) bool {
 			argon2KeyCache.Delete(k)
@@ -127,10 +145,6 @@ func IsEncryptedValue(value string) bool {
 	return IsEncryptedValueV1(value) || IsEncryptedValueV2(value)
 }
 
-func EncryptStringLatest(secret []byte, value string) (string, error) {
-	return EncryptStringV2(secret, value)
-}
-
 func EncryptBytesV2(secret, value []byte) ([]byte, error) {
 	encoded, err := EncryptStringV2(secret, string(value))
 	if err != nil {
@@ -139,8 +153,7 @@ func EncryptBytesV2(secret, value []byte) ([]byte, error) {
 	return []byte(encoded), nil
 }
 
-func IsEncryptedBytesV2(value []byte) bool { return IsEncryptedValueV2(string(value)) }
-func IsEncryptedBytes(value []byte) bool   { return IsEncryptedValue(string(value)) }
+func IsEncryptedBytes(value []byte) bool { return IsEncryptedValue(string(value)) }
 
 func DecryptBytesAuto(secrets [][]byte, value []byte) ([]byte, error) {
 	plaintext, err := DecryptStringAuto(secrets, string(value))

@@ -52,6 +52,9 @@ func (s *Server) handleCreateAuditWebhook(w stdhttp.ResponseWriter, r *stdhttp.R
 		writeError(w, stdhttp.StatusBadRequest, "invalid_webhook_url", err.Error())
 		return
 	}
+	if !s.webhookNameIsFree(w, r, req.Name, 0) {
+		return
+	}
 	secret, err := randomWebhookSecret()
 	if err != nil {
 		s.internalError(w, err)
@@ -85,6 +88,22 @@ func (s *Server) handleCreateAuditWebhook(w stdhttp.ResponseWriter, r *stdhttp.R
 	})
 }
 
+// webhookNameIsFree keeps names apart, the setup file goes by them.
+func (s *Server) webhookNameIsFree(w stdhttp.ResponseWriter, r *stdhttp.Request, name string, except uint) bool {
+	items, err := s.auditWebhooks.List(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return false
+	}
+	for _, item := range items {
+		if item.ID != except && strings.EqualFold(strings.TrimSpace(item.Name), strings.TrimSpace(name)) {
+			writeError(w, stdhttp.StatusConflict, "name_taken", "there is a webhook with this name")
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) handleUpdateAuditWebhook(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	if s.auditWebhooks == nil {
 		writeError(w, stdhttp.StatusServiceUnavailable, "webhooks_unavailable", "audit webhooks not initialized")
@@ -103,7 +122,10 @@ func (s *Server) handleUpdateAuditWebhook(w stdhttp.ResponseWriter, r *stdhttp.R
 	if !s.decodeAndValidate(w, r, &req) {
 		return
 	}
-	if req.Name != nil {
+	if req.Name != nil && *req.Name != item.Name {
+		if !s.webhookNameIsFree(w, r, *req.Name, item.ID) {
+			return
+		}
 		item.Name = *req.Name
 	}
 	if req.URL != nil {

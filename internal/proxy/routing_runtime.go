@@ -14,7 +14,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"portlyn/internal/access"
 	"portlyn/internal/domain"
+	"portlyn/internal/limits"
 )
 
 func clientCertSHA256(r *http.Request) string {
@@ -38,16 +40,18 @@ func sanitizePortlynIdentityHeaders(headers http.Header) {
 }
 
 func (m *Manager) matchRoute(ctx context.Context, host, path string) (Route, bool) {
+	route, found, _ := m.findRoute(ctx, host, path)
+	return route, found
+}
+
+func (m *Manager) findRoute(ctx context.Context, host, path string) (Route, bool, error) {
 	routes, err := m.resolveRoutesForHost(ctx, host)
-	if err != nil {
-		return Route{}, false
-	}
 	for _, route := range routes {
 		if matchesPath(route.Path, path) {
-			return route, true
+			return route, true, nil
 		}
 	}
-	return Route{}, false
+	return Route{}, false, err
 }
 
 func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Route, error) {
@@ -113,6 +117,9 @@ func (m *Manager) resolveRoutesForHost(ctx context.Context, host string) ([]Rout
 }
 
 func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
+	if len(config.Service.Targets) > 0 {
+		return m.routeWithTargets(config)
+	}
 	targetURL := config.TargetURL
 	nodeTarget, viaNode := domain.ResolveNodeTarget(config.Service, config.TargetURL)
 	if viaNode {
@@ -123,21 +130,24 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		return Route{}, fmt.Errorf("parse target url for service %d: %w", config.ServiceID, err)
 	}
 
-	allowPrefixes, err := compileCIDRs(config.AllowCIDRs)
-	if err != nil {
-		return Route{}, fmt.Errorf("compile allowlist for service %d: %w", config.ServiceID, err)
+	if err := checkAddressLists(config.AllowCIDRs, config.BlockCIDRs); err != nil {
+		return Route{}, fmt.Errorf("compile networks for service %d: %w", config.ServiceID, err)
 	}
-	blockPrefixes, err := compileCIDRs(config.BlockCIDRs)
-	if err != nil {
-		return Route{}, fmt.Errorf("compile blocklist for service %d: %w", config.ServiceID, err)
-	}
+	rules := limits.ParseLists(config.AllowCIDRs, config.BlockCIDRs)
+	rules.AllowedCountries = append([]string{}, config.AllowedCountries...)
+	rules.BlockedCountries = append([]string{}, config.BlockedCountries...)
+	rules.BlockedASNs = append([]uint{}, config.BlockedASNs...)
 	compiledWindows, err := compileAccessWindows(config.AccessWindows)
 	if err != nil {
 		return Route{}, fmt.Errorf("compile access windows for service %d: %w", config.ServiceID, err)
 	}
-	accessRules, err := compileAccessRules(config.AccessRules)
+	accessRules, err := compileServiceRules(config.Service, config.AccessRules, config.InheritedFromGroup)
 	if err != nil {
 		return Route{}, fmt.Errorf("compile access rules for service %d: %w", config.ServiceID, err)
+	}
+	standby, err := compileStandby(config)
+	if err != nil {
+		return Route{}, fmt.Errorf("compile maintenance networks for service %d: %w", config.ServiceID, err)
 	}
 	revision := config.DeploymentRevision
 	if revision == 0 {
@@ -149,6 +159,8 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 	chosenTransport := m.transport
 	if viaNode && m.tunnelTransport != nil && m.tunnelDialer != nil && m.tunnelDialer.Started() {
 		chosenTransport = m.tunnelTransport
+	} else if m.tunnelDialer != nil && m.tunnelDialer.Started() && domain.WaitsForNode(config.Service) {
+		chosenTransport = waitingTransport
 	}
 	upstreamServerName := upstreamTLSServerName(config.Service, config.TargetURL)
 	switch {
@@ -161,13 +173,20 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 			chosenTransport = pinned
 		}
 	case config.Service.UpstreamSkipVerify:
-		chosenTransport = m.sharedTransport(chosenTransport, "insecure", insecureUpstreamTransport)
-	case viaNode && upstreamServerName != "" && target.Scheme == "https":
+		chosenTransport = m.sharedTransport(chosenTransport, "insecure "+upstreamServerName, func(base *http.Transport) *http.Transport {
+			return insecureUpstreamTransport(serverNameUpstreamTransport(base, upstreamServerName))
+		})
+	case upstreamServerName != "" && target.Scheme == "https" && (viaNode || strings.TrimSpace(config.Service.UpstreamServerName) != ""):
 		chosenTransport = m.sharedTransport(chosenTransport, "name "+upstreamServerName, func(base *http.Transport) *http.Transport {
 			return serverNameUpstreamTransport(base, upstreamServerName)
 		})
 	}
-	proxy := reverseProxyForTarget(target, chosenTransport, routePath, m.forwardedProto, m.authoritativeClientIP, config.Service.PassHostHeader)
+	chosenTransport = m.withDelivery(chosenTransport, config.Delivery, target.Scheme)
+	strippedPath := routePath
+	if config.Delivery.KeepPath {
+		strippedPath = "/"
+	}
+	proxy := reverseProxyForTarget(target, chosenTransport, strippedPath, m.forwardedProto, m.authoritativeClientIP, config.Service.PassHostHeader)
 	if viaNode && !config.Service.PassHostHeader {
 		director := proxy.Director
 		proxy.Director = func(req *http.Request) {
@@ -176,42 +195,48 @@ func (m *Manager) routeFromConfig(config RouteConfig) (Route, error) {
 		}
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if try := attemptOf(r.Context()); try != nil {
+			try.err = err
+			return
+		}
 		// Whoever hangs up, or needs no sign-in, must not close the service for the others.
 		if hangs(err) && r.Context().Err() == nil && !isMarkedPreflight(r) {
 			m.recordTargetFailure(effectiveTargetURL, err)
 		}
-		refuse(w, r, http.StatusBadGateway, "upstream_unavailable", "upstream target request failed", visitorPage{Title: config.ServiceName + " is not answering", Text: "Try again in a few minutes.", Retry: true})
+		m.unanswered(w, r, Route{ServiceName: config.ServiceName, Standby: standby}, err)
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
-		if isMarkedPreflight(resp.Request) {
-			keepPreflightAnswer(resp)
-			return nil
+		try, preflight := attemptOf(resp.Request.Context()), isMarkedPreflight(resp.Request)
+		if try != nil {
+			if err := try.respond(); err != nil {
+				return err
+			}
 		}
-		m.recordTargetSuccess(effectiveTargetURL)
+		switch {
+		case preflight:
+			keepPreflightAnswer(resp)
+		case try == nil:
+			m.recordTargetSuccess(effectiveTargetURL)
+		}
 		return nil
 	}
 
 	return Route{
-		ServiceID:             config.ServiceID,
-		ServiceName:           config.ServiceName,
-		Host:                  normalizeHost(config.Host),
-		Path:                  routePath,
-		TargetURL:             effectiveTargetURL,
-		TLSMode:               config.TLSMode,
-		Service:               config.Service,
-		EffectivePolicy:       normalizedPolicy(config.EffectivePolicy, config.Service.AuthPolicy),
-		EffectiveMethod:       normalizedAccessMethod(config.EffectiveMethod),
-		EffectiveMethodConfig: cloneJSONObject(config.EffectiveMethodConfig),
-		InheritedFromGroup:    config.InheritedFromGroup,
-		AllowPrefixes:         allowPrefixes,
-		BlockPrefixes:         blockPrefixes,
-		AllowedCountries:      append([]string{}, config.AllowedCountries...),
-		BlockedCountries:      append([]string{}, config.BlockedCountries...),
-		BlockedASNs:           append([]uint{}, config.BlockedASNs...),
-		CompiledWindows:       compiledWindows,
-		AccessRules:           accessRules,
-		DeploymentRevision:    revision,
-		ReverseProxyHandler:   proxy,
+		ServiceID:           config.ServiceID,
+		ServiceName:         config.ServiceName,
+		Host:                normalizeHost(config.Host),
+		Path:                routePath,
+		TargetURL:           effectiveTargetURL,
+		TLSMode:             config.TLSMode,
+		Service:             config.Service,
+		Terms:               access.Given(config.Service, config.EffectivePolicy, config.EffectiveMethod, config.EffectiveMethodConfig),
+		InheritedFromGroup:  config.InheritedFromGroup,
+		Limits:              rules,
+		CompiledWindows:     compiledWindows,
+		AccessRules:         accessRules,
+		DeploymentRevision:  revision,
+		Standby:             standby,
+		ReverseProxyHandler: m.deliver(proxy, config, target, strippedPath),
 	}, nil
 }
 

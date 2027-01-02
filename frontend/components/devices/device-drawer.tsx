@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 
 import { accessOf, deviceState } from "@/components/devices/device-access";
-import { DeviceForm, type DeviceDraft } from "@/components/devices/device-form";
+import { type DeviceDraft, DeviceForm } from "@/components/devices/device-form";
 import { DrawerFacts } from "@/components/nodes/drawer-facts";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerButtons } from "@/components/ui/dialog";
 import { Status } from "@/components/ui/status";
 import { formatDateTime, hasDate } from "@/lib/format";
-import type { MeshClient, Node } from "@/lib/types";
+import type { MeshClient, Node, User } from "@/lib/types";
 
 const FORM = "edit-device-form";
 
@@ -19,29 +19,35 @@ export function reachOf(device: MeshClient, nodes: Node[]) {
   });
 }
 
+export function ownerOf(device: MeshClient, users: User[]) {
+  return users.find((user) => user.id === device.user_id)?.email;
+}
+
 export function DeviceDrawer({
   open,
   device,
-  nodes,
   editing,
   busy,
+  nodes,
+  users,
   onEdit,
-  onSave,
   onRotate,
+  onSave,
   onClose
 }: {
   open: boolean;
   device?: MeshClient;
-  nodes: Node[];
   editing: boolean;
   busy: boolean;
+  nodes: Node[];
+  users: User[];
   onEdit: () => void;
-  onSave: (draft: DeviceDraft) => void;
   onRotate: () => void;
+  onSave: (draft: DeviceDraft) => void;
   onClose: () => void;
 }) {
   const mono = (value?: string): ReactNode => (value ? <span className="mono">{value}</span> : "None");
-  const state = device && deviceState(device);
+  const state = device && deviceState(device, device.wg_last_handshake);
   const reach = device ? reachOf(device, nodes) : [];
   return (
     <Drawer
@@ -54,14 +60,14 @@ export function DeviceDrawer({
         ) : (
           <>
             <Button variant={device?.outdated ? "primary" : "default"} onClick={onRotate}>
-              New code
+              New config
             </Button>
             <Button onClick={onEdit}>Edit</Button>
           </>
         )
       }
     >
-      {device && editing ? <DeviceForm key={device.id} id={FORM} device={device} nodes={nodes} onSubmit={onSave} /> : null}
+      {device && editing ? <DeviceForm key={device.id} id={FORM} device={device} nodes={nodes} users={users} onSubmit={onSave} /> : null}
       {device && state && !editing ? (
         <DrawerFacts
           items={[
@@ -71,6 +77,7 @@ export function DeviceDrawer({
                 {state.label}
               </Status>
             ],
+            ["Belongs to", ownerOf(device, users) ?? "Nobody"],
             [
               "Can reach",
               reach.length > 0
@@ -79,12 +86,15 @@ export function DeviceDrawer({
                       {node}, {mono(network)}
                     </div>
                   ))
-                : "Nothing"
+                : "Services only"
             ],
+            device.ports !== "" && ["Only these ports", mono(device.ports)],
             hasDate(device.wg_last_handshake) && ["Last handshake", formatDateTime(device.wg_last_handshake)],
-            ["Tunnel address", mono(device.wg_tunnel_ip)],
             device.description !== "" && ["Description", device.description],
-            ["Added", formatDateTime(device.created_at)],
+            ["Added", formatDateTime(device.created_at)]
+          ]}
+          technical={[
+            ["Tunnel address", mono(device.wg_tunnel_ip)],
             ["Public key", mono(device.wg_public_key)]
           ]}
         />

@@ -19,20 +19,25 @@ export interface EntryGroup {
 }
 
 const otherWords: Record<string, string> = {
+  "/overview": "lockdown emergency panic close everything",
+  "/networks": "home office address ip dynamic dns allowlist",
   "/system": "backup restore version update database health",
   "/audit-webhooks": "notifications webhook discord slack ntfy outage",
   "/audit-logs": "history changes activity",
-  "/access-log": "traffic visitors blocked",
+  "/access-log": "visitors blocked csv export",
+  "/traffic": "statistics visitors bandwidth volume countries",
+  "/device-certificates": "client certificate mtls p12 authority",
   "/access-tester": "why denied check",
-  "/ports": "game server minecraft tcp udp forward",
+  "/ports": "game server minecraft tcp udp forward friends join link",
   "/clients": "vpn wireguard phone laptop",
   "/certificates": "https tls ssl",
   "/exposure": "open public risk",
   "/api-tokens": "keys automation terraform",
   "/security": "password passkey 2fa authenticator sessions",
-  "/settings?area=sso": "oidc google authentik keycloak login",
+  "/settings?area=sso": "oidc sso google microsoft entra github authentik authelia keycloak pocket id zitadel kanidm login",
   "/settings?area=email": "smtp mail",
   "/settings?area=network": "geoip country crowdsec block",
+  "/settings?area=requests": "privacy ip addresses retention bandwidth",
   "/settings?area=tunnel": "wireguard endpoint",
   "/settings?area=security": "mfa 2fa session password",
   "/settings?area=sign-in": "logo colours branding"

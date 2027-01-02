@@ -28,11 +28,16 @@ const (
 )
 
 type Rules struct {
-	Allow            []netip.Prefix
+	Allow []netip.Prefix
+	// AllowOnly refuses everybody while nothing is allowed.
+	AllowOnly        bool
 	Block            []netip.Prefix
 	AllowedCountries []string
 	BlockedCountries []string
 	BlockedASNs      []uint
+	// AllowNamed and BlockNamed are the numbers of named networks.
+	AllowNamed []uint
+	BlockNamed []uint
 }
 
 // NeedDatabase is true when the rules cannot be checked without looking the
@@ -58,6 +63,7 @@ type Reputation interface {
 // Checker holds what the limits of all services and ports have in common.
 type Checker struct {
 	Places           Places
+	Networks         Networks
 	Reputation       Reputation
 	GeoIPFailOpen    bool
 	CrowdSecFailOpen bool
@@ -85,10 +91,10 @@ func (c Checker) CheckRules(rules Rules, addr netip.Addr) Reason {
 }
 
 func (c Checker) CheckNetworks(rules Rules, addr netip.Addr) Reason {
-	if Contains(rules.Block, addr) {
+	if Contains(rules.Block, addr) || c.InNamed(rules.BlockNamed, addr) {
 		return BlockedNetwork
 	}
-	if len(rules.Allow) > 0 && !Contains(rules.Allow, addr) {
+	if (rules.AllowOnly || len(rules.Allow)+len(rules.AllowNamed) > 0) && !Contains(rules.Allow, addr) && !c.InNamed(rules.AllowNamed, addr) {
 		return NetworkNotAllowed
 	}
 	return ""
@@ -176,14 +182,4 @@ func ParsePrefix(value string) (netip.Prefix, bool) {
 		return netip.PrefixFrom(addr, addr.BitLen()), true
 	}
 	return netip.Prefix{}, false
-}
-
-func ParsePrefixes(values []string) []netip.Prefix {
-	out := make([]netip.Prefix, 0, len(values))
-	for _, value := range values {
-		if prefix, ok := ParsePrefix(value); ok {
-			out = append(out, prefix)
-		}
-	}
-	return out
 }

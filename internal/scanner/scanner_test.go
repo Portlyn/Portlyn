@@ -101,3 +101,15 @@ func TestScannerScanServiceCollectsFindings(t *testing.T) {
 		t.Fatalf("unexpected score: %d", report.Score)
 	}
 }
+
+func TestServicesThatRestAreNotScanned(t *testing.T) {
+	reports := &stubReports{}
+	NewScanner(&stubServices{items: []domain.Service{
+		{ID: 1, Domain: domain.Domain{Name: "paused.invalid"}, Path: "/"},
+		{ID: 2, Domain: domain.Domain{Name: "maintenance.invalid"}, Path: "/", Enabled: true, Delivery: domain.ServiceDelivery{Maintenance: domain.Maintenance{On: true}}},
+		{ID: 3, Domain: domain.Domain{Name: "redirect.invalid"}, Path: "/", Enabled: true, Delivery: domain.ServiceDelivery{Redirect: &domain.ServiceRedirect{}}},
+	}}, reports, nil).RunOnce(t.Context())
+	if len(reports.reports) != 0 {
+		t.Fatalf("scanned anyway: %+v", reports.reports)
+	}
+}

@@ -1,7 +1,10 @@
 package http
 
 import (
+	"errors"
+	"io"
 	stdhttp "net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,77 +22,68 @@ type issueMagicLinkResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// handleIssueMagicLink is the older way to share a service, for one person. The
+// body may be missing.
 func (s *Server) handleIssueMagicLink(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	id, ok := s.parseIDParam(w, r, "id")
+	service, ok := s.loadSharedService(w, r)
 	if !ok {
 		return
 	}
-	service, err := s.services.GetByID(r.Context(), id)
-	if err != nil {
-		s.handleStoreError(w, err)
-		return
-	}
-	if domain.IsWildcardHost(domain.ServiceHost(*service)) {
-		writeError(w, stdhttp.StatusBadRequest, "wildcard_service", "magic links need a service with a fixed hostname")
-		return
-	}
 	var req issueMagicLinkRequest
-	_ = decodeStrictJSON(r, &req)
+	if err := decodeStrictJSON(r, &req); err != nil && !errors.Is(err, io.EOF) {
+		writeErrorRequest(w, r, stdhttp.StatusBadRequest, "invalid_json", describeJSONError(err))
+		return
+	}
+	if err := s.validate.Struct(req); err != nil {
+		writeErrorRequest(w, r, stdhttp.StatusBadRequest, "validation_error", formatValidationError(err))
+		return
+	}
 	ttl := 2 * time.Hour
-	if req.TTLSeconds != nil && *req.TTLSeconds > 0 {
+	if req.TTLSeconds != nil {
 		ttl = time.Duration(*req.TTLSeconds) * time.Second
 	}
 	label := ""
 	if req.Label != nil {
 		label = *req.Label
 	}
-	result, err := s.auth.IssueMagicLink(r.Context(), service.ID, ttl, s.requestMeta(r), label)
+	result, err := s.auth.IssueMagicLink(r.Context(), service.ID, ttl, label)
 	if err != nil {
 		s.internalError(w, err)
 		return
 	}
-	host := domain.ServiceHost(*service)
-	scheme := "https"
-	if s.cfg.AllowInsecureDevMode {
-		scheme = "http"
-	}
-	servicePath := strings.TrimSuffix(service.Path, "/")
-	if servicePath == "" {
-		servicePath = "/"
-	} else if !strings.HasPrefix(servicePath, "/") {
-		servicePath = "/" + servicePath
-	}
-	url := scheme + "://" + host + "/_portlyn/magic/" + result.Token + "?service=" + intToString(int(service.ID))
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "magic_link_issued", "service", &service.ID, map[string]any{
 		"service_id": service.ID,
 		"ttl":        ttl.String(),
 		"label":      label,
 	})
 	writeJSON(w, stdhttp.StatusCreated, issueMagicLinkResponse{
-		URL:       url,
+		URL:       s.sharedLinkURL(r, service, result.Token),
 		Token:     result.Token,
 		ExpiresAt: result.ExpiresAt,
 	})
 }
 
-func intToString(v int) string {
-	if v == 0 {
-		return "0"
+func (s *Server) loadSharedService(w stdhttp.ResponseWriter, r *stdhttp.Request) (*domain.Service, bool) {
+	service, ok := s.loadService(w, r)
+	if !ok {
+		return nil, false
 	}
-	neg := v < 0
-	if neg {
-		v = -v
+	if domain.IsWildcardHost(domain.ServiceHost(*service)) {
+		writeError(w, stdhttp.StatusBadRequest, "wildcard_service", "links need a service with a fixed hostname")
+		return nil, false
 	}
-	var buf [20]byte
-	pos := len(buf)
-	for v > 0 {
-		pos--
-		buf[pos] = byte('0' + v%10)
-		v /= 10
+	if service.IsTerminal() {
+		writeError(w, stdhttp.StatusBadRequest, "sign_in_required", "SSH and VNC services always need a sign-in")
+		return nil, false
 	}
-	if neg {
-		pos--
-		buf[pos] = '-'
+	if s.lockdown.Closes(service.StaysOpen) {
+		writeError(w, stdhttp.StatusConflict, "lockdown", "shared links do not work during a lockdown")
+		return nil, false
 	}
-	return string(buf[pos:])
+	return service, true
+}
+
+func (s *Server) sharedLinkURL(r *stdhttp.Request, service *domain.Service, token string) string {
+	return s.serviceScheme(r) + "://" + strings.ToLower(domain.ServiceHost(*service)) + s.sharedPort(s.dashboardURL()) +
+		"/_portlyn/magic/" + token + "?service=" + strconv.FormatUint(uint64(service.ID), 10)
 }

@@ -1,8 +1,6 @@
 ---
 title: Using the API
 description: Base URL, authentication, and error format for the Portlyn control plane.
-sidebar:
-  order: 5
 ---
 
 Everything the dashboard does goes through a JSON API under `/api/v1`. The full endpoint list is in the [API reference](/api/); this page covers the parts you need before you start poking at it.
@@ -27,6 +25,8 @@ The dashboard renews an expired session JWT through `POST /auth/refresh`, which 
 ## Protected services
 
 A service that asks for a sign-in redirects clients that accept `text/html`. Everything else gets `401` with the error format below. An API token in the `Authorization` header opens the service and is removed before the request reaches the app. Any other value of that header is passed on, and the session cookie decides.
+
+For programs that only need one service, use a key of that service instead. See [Mobile apps and scripts](/guides/apps-and-keys/).
 
 ## Conventions
 

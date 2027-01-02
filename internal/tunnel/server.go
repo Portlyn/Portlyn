@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"slices"
@@ -35,6 +36,8 @@ type Server struct {
 	config     serverConfig
 	forwarding atomic.Pointer[[]ForwardRule]
 	peers      map[string]PeerSpec
+	services   HubServices
+	listeners  []io.Closer
 }
 
 type serverConfig struct {
@@ -42,11 +45,6 @@ type serverConfig struct {
 	port   int
 	cidr   netip.Prefix
 	ip     netip.Addr
-}
-
-type ForwardRule struct {
-	Sources      []netip.Prefix
-	Destinations []netip.Prefix
 }
 
 func NewServer(opts ServerOptions) *Server {
@@ -124,7 +122,7 @@ func (s *Server) startLocked(cfg serverConfig) error {
 	if err != nil {
 		return fmt.Errorf("tunnel: create tun: %w", err)
 	}
-	dev := device.NewDevice(tunDevice, conn.NewDefaultBind(), device.NewLogger(s.options.LogLevel, "portlyn-wg: "))
+	dev := device.NewDevice(tunDevice, conn.NewDefaultBind(), serverLogger(s.options.LogLevel))
 	err = dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", cfg.keyHex, cfg.port))
 	if err == nil {
 		err = dev.Up()
@@ -136,8 +134,8 @@ func (s *Server) startLocked(cfg serverConfig) error {
 		}
 		return fmt.Errorf("tunnel: start: %w", err)
 	}
-	netStack.SetInboundFilter(func(src, dst netip.Addr) bool {
-		return dst == cfg.ip || s.forwardAllowed(src, dst)
+	netStack.SetInboundFilter(func(flow Flow) bool {
+		return flow.Dst == cfg.ip || s.forwardAllowed(flow)
 	})
 	netStack.EnableForwarding()
 
@@ -146,6 +144,10 @@ func (s *Server) startLocked(cfg serverConfig) error {
 	s.config = cfg
 	s.peers = map[string]PeerSpec{}
 	s.started = true
+	if err := s.openListenersLocked(); err != nil {
+		s.stopLocked()
+		return err
+	}
 	return nil
 }
 
@@ -159,6 +161,7 @@ func (s *Server) stopLocked() {
 	if !s.started {
 		return
 	}
+	s.closeListenersLocked()
 	s.device.Close()
 	s.device = nil
 	s.net = nil
@@ -204,8 +207,10 @@ func (s *Server) ApplyPeerSpecs(specs []PeerSpec) error {
 	}
 
 	var b strings.Builder
-	for hexKey := range s.peers {
+	var gone []netip.Addr
+	for hexKey, spec := range s.peers {
 		if _, keep := wanted[hexKey]; !keep {
+			gone = append(gone, hostsOf(spec.AllowedIPs)...)
 			fmt.Fprintf(&b, "public_key=%s\nremove=true\n", hexKey)
 		}
 	}
@@ -242,7 +247,20 @@ func (s *Server) ApplyPeerSpecs(specs []PeerSpec) error {
 		return errors.Join(err, s.device.IpcSet("replace_peers=true\n"))
 	}
 	s.peers = wanted
+	if len(gone) > 0 {
+		s.net.dropConnections(gone)
+	}
 	return nil
+}
+
+func hostsOf(networks []string) []netip.Addr {
+	var hosts []netip.Addr
+	for _, prefix := range parsePrefixes(networks) {
+		if prefix.IsSingleIP() {
+			hosts = append(hosts, prefix.Addr())
+		}
+	}
+	return hosts
 }
 
 func (s *Server) SetForwardRules(rules []ForwardRule) {
@@ -251,13 +269,13 @@ func (s *Server) SetForwardRules(rules []ForwardRule) {
 	s.forwarding.Store(&copied)
 }
 
-func (s *Server) forwardAllowed(src, dst netip.Addr) bool {
+func (s *Server) forwardAllowed(flow Flow) bool {
 	rules := s.forwarding.Load()
 	if rules == nil {
 		return false
 	}
 	for _, rule := range *rules {
-		if prefixesContain(rule.Sources, src) && prefixesContain(rule.Destinations, dst) {
+		if rule.allows(flow) {
 			return true
 		}
 	}

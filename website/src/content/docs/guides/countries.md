@@ -1,8 +1,6 @@
 ---
 title: Countries and network operators
 description: Limit services and ports by where a visitor comes from.
-sidebar:
-  order: 5
 ---
 
 Portlyn can look up the country and the network operator of a visitor. It is off until you turn it on, either in **Settings**, **Network protection**, or right in the form where you want to choose a country.

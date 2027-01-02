@@ -1,6 +1,7 @@
 package netguard
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -108,6 +109,9 @@ func Blocked(addr netip.Addr, allowPrivate bool) bool {
 	return canonical.IsPrivate()
 }
 
+// ErrBlocked is behind every connection that DialControl refuses.
+var ErrBlocked = errors.New("address is blocked")
+
 func DialControl(allowPrivate bool) func(network, address string, c syscall.RawConn) error {
 	return func(_, address string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(address)
@@ -119,7 +123,7 @@ func DialControl(allowPrivate bool) func(network, address string, c syscall.RawC
 			return fmt.Errorf("unresolved dial address %q", host)
 		}
 		if Blocked(addr, allowPrivate) {
-			return fmt.Errorf("egress to %s is blocked", host)
+			return fmt.Errorf("egress to %s: %w", host, ErrBlocked)
 		}
 		return nil
 	}

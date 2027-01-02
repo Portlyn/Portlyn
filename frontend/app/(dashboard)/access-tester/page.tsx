@@ -6,9 +6,12 @@ import { Suspense, useRef, useState } from "react";
 import type { ExplainResponse } from "@/components/access-tester/checks";
 import { type Outcome, Result } from "@/components/access-tester/result";
 import styles from "@/components/access-tester/tester.module.css";
+import { WayField, wayPayload } from "@/components/access-tester/way-field";
+import { asksForCertificate, CERTIFICATES, type DeviceCertificate } from "@/components/device-certificates/device-certificates";
 import { Button } from "@/components/ui/button";
 import { LoadingRows } from "@/components/ui/empty";
-import { Form, TextField } from "@/components/ui/field";
+import { FieldRow, Form, TextField } from "@/components/ui/field";
+import { More } from "@/components/ui/more";
 import { LoadError } from "@/components/ui/notice";
 import { PageStack, Panel, PanelHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
@@ -19,7 +22,9 @@ import type { Service, User } from "@/lib/types";
 import { useAction } from "@/lib/use-action";
 import { useResource } from "@/lib/use-resource";
 
-const empty = { email: "", address: "", path: "", time: "" };
+const empty = { email: "", address: "", path: "", method: "GET", time: "", certificate: "", way: "" };
+
+const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"].map((value) => ({ value, label: value }));
 
 function isAddress(value: string) {
   const result = parseSource(value);
@@ -36,7 +41,7 @@ export default function AccessTesterPage() {
 
 function AccessTester() {
   const { data, error, reload } = useResource(
-    () => Promise.all([apiFetch<Service[]>("/api/v1/services"), apiFetch<User[]>("/api/v1/users")]),
+    () => Promise.all([apiFetch<Service[]>("/api/v1/services"), apiFetch<User[]>("/api/v1/users"), apiFetch<DeviceCertificate[]>(CERTIFICATES)]),
     "Services could not be loaded."
   );
   const [serviceID, setServiceID] = useState(useSearchParams().get("service"));
@@ -47,7 +52,7 @@ function AccessTester() {
   const { busy, run } = useAction();
   const update = (next: Partial<typeof empty>) => setDraft((current) => ({ ...current, ...next }));
 
-  const [services, users] = data ?? [[], []];
+  const [services, users, certificates] = data ?? [[], [], []];
   const service = services.find((item) => String(item.id) === serviceID) ?? services[0];
   const address = draft.address.trim();
   const addressError = address && !isAddress(address) ? "A single IP address" : null;
@@ -63,8 +68,11 @@ function AccessTester() {
         method: "POST",
         body: JSON.stringify({
           user_email: email || undefined,
+          client_certificate_id: asksForCertificate(service) ? Number(draft.certificate) || undefined : undefined,
+          ...wayPayload(draft.way),
           client_ip: address || undefined,
           path: draft.path.trim() || undefined,
+          method: draft.method,
           time: draft.time ? new Date(draft.time).toISOString() : undefined
         })
       });
@@ -90,7 +98,10 @@ function AccessTester() {
                   options={services.map((item) => ({ value: String(item.id), label: item.name }))}
                   placeholder="No services yet"
                   disabled={services.length === 0}
-                  onChange={setServiceID}
+                  onChange={(id) => {
+                    setServiceID(id);
+                    update({ way: "" });
+                  }}
                 />
                 <TextField
                   label="User"
@@ -108,6 +119,17 @@ function AccessTester() {
                     </option>
                   ))}
                 </datalist>
+                {service && asksForCertificate(service) ? (
+                  <Select
+                    label="Device certificate"
+                    clearLabel="None"
+                    placeholder="None"
+                    options={certificates.map((item) => ({ value: String(item.id), label: item.name }))}
+                    value={draft.certificate || null}
+                    onChange={(certificate) => update({ certificate: certificate ?? "" })}
+                  />
+                ) : null}
+                {service ? <WayField key={service.id} serviceID={service.id} value={draft.way} onChange={(way) => update({ way })} /> : null}
                 <TextField
                   label="IP address"
                   hint="Needed for network limits and access rules"
@@ -116,14 +138,19 @@ function AccessTester() {
                   onChange={(value) => update({ address: value })}
                   error={checked && addressError}
                 />
-                <TextField label="Path" placeholder="/" value={draft.path} onChange={(path) => update({ path })} />
-                <TextField
-                  label="Time"
-                  hint={draft.time ? undefined : "Now, if left empty"}
-                  type="datetime-local"
-                  value={draft.time}
-                  onChange={(time) => update({ time })}
-                />
+                <More>
+                  <FieldRow>
+                    <TextField label="Path" placeholder="/" value={draft.path} onChange={(path) => update({ path })} />
+                    <Select label="Method" value={draft.method} options={methods} onChange={(method) => update({ method: method ?? "GET" })} />
+                  </FieldRow>
+                  <TextField
+                    label="Time"
+                    hint={draft.time ? undefined : "Now, if left empty"}
+                    type="datetime-local"
+                    value={draft.time}
+                    onChange={(time) => update({ time })}
+                  />
+                </More>
                 <Button type="submit" variant="primary" busy={busy} disabled={!service}>
                   Check
                 </Button>

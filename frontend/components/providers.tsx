@@ -1,26 +1,30 @@
 "use client";
 
+import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
+  type ReactNode, 
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
-  useState,
-  type ReactNode
+  useState
 } from "react";
-import { usePathname, useRouter } from "next/navigation";
 
 import { Setup } from "@/components/setup/setup";
 import { LoadingPage } from "@/components/ui/empty";
 import { ToastProvider } from "@/components/ui/toast";
+import { setApiToken, setUnauthorizedHandler } from "@/lib/api";
 import {
+  logout as clearAuthStorage, 
   getCurrentUser,
   login as loginRequest,
   logoutRequest,
-  logout as clearAuthStorage
+  saveLanguage
 } from "@/lib/auth";
-import { setApiToken, setUnauthorizedHandler } from "@/lib/api";
+import { adoptLanguage, setAdminArea } from "@/lib/language";
+import { forgetSignOut, rememberSignOut } from "@/lib/sign-in-providers";
 import type { LoginResponse, User } from "@/lib/types";
 
 interface AuthContextValue {
@@ -36,11 +40,9 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function Providers({ children }: { children: ReactNode }) {
-  return (
-    <ToastProvider>
-      <AuthProvider>{children}</AuthProvider>
-    </ToastProvider>
-  );
+  // Terminals run on the host of their service, where the API is not available.
+  const alone = usePathname().startsWith("/terminal");
+  return <ToastProvider>{alone ? children : <AuthProvider>{children}</AuthProvider>}</ToastProvider>;
 }
 
 function AuthProvider({ children }: { children: ReactNode }) {
@@ -52,8 +54,12 @@ function AuthProvider({ children }: { children: ReactNode }) {
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const isPublicAuthRoute =
     normalizedPath === "/login" ||
+    normalizedPath === "/invite" ||
+    normalizedPath === "/setup" ||
+    normalizedPath === "/rescue" ||
     normalizedPath === "/oidc/callback" ||
     normalizedPath === "/route-login" ||
+    normalizedPath === "/join" ||
     normalizedPath === "/route-forbidden";
 
   const clearSession = useCallback(() => {
@@ -64,7 +70,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   const handleLogout = useCallback(async () => {
     // The sign-in page asks who is signed in and would lead back here.
-    await logoutRequest();
+    rememberSignOut(await logoutRequest());
     clearSession();
     router.push("/login");
   }, [clearSession, router]);
@@ -94,8 +100,10 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     getCurrentUser()
-      .then((currentUser) => {
+      .then(async (currentUser) => {
+        await adoptLanguage(currentUser.language, saveLanguage);
         setUser(currentUser);
+        forgetSignOut();
       })
       .catch(() => {
         if (isPublicAuthRoute) {
@@ -108,6 +116,9 @@ function AuthProvider({ children }: { children: ReactNode }) {
         setIsLoading(false);
       });
   }, [askToSignIn, clearSession, isPublicAuthRoute]);
+
+  const inAdminArea = user?.role === "admin" && !isPublicAuthRoute;
+  useLayoutEffect(() => setAdminArea(inAdminArea), [inAdminArea]);
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -134,7 +145,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const showSetup = Boolean(
-    user && (user.bootstrap_required || user.must_change_password) && !user.bootstrap_dismissed
+    normalizedPath !== "/rescue" && user && (user.bootstrap_required || user.must_change_password) && !user.bootstrap_dismissed
   );
 
   const handleSetupComplete = useCallback(

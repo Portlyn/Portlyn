@@ -13,10 +13,12 @@ import (
 
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
+	"portlyn/internal/auth/providertest"
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/observability"
 	"portlyn/internal/store"
+	"portlyn/internal/store/storetest"
 )
 
 func TestIntegrationOTPLoginFlow(t *testing.T) {
@@ -52,8 +54,8 @@ func TestIntegrationOTPLoginFlow(t *testing.T) {
 	if err := json.Unmarshal(requestRec.Body.Bytes(), &otpResult); err != nil {
 		t.Fatalf("decode otp result: %v", err)
 	}
-	if otpResult.Token == "" {
-		t.Fatal("expected otp token in response for insecure test mode")
+	if len(otpResult.Token) != 8 {
+		t.Fatalf("the form has 8 boxes, got the code %q", otpResult.Token)
 	}
 
 	verifyReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewBufferString(`{"email":"otp@example.com","token":"`+otpResult.Token+`"}`))
@@ -159,6 +161,7 @@ func newIntegrationServer(t *testing.T, mutate ...func(*config.Config)) (*Server
 		}
 	}
 
+	storetest.Migrated(t, cfg.DatabasePath)
 	db, err := store.NewDatabase(cfg)
 	if err != nil {
 		t.Fatalf("new database: %v", err)
@@ -180,6 +183,9 @@ func newIntegrationServer(t *testing.T, mutate ...func(*config.Config)) (*Server
 	if err != nil {
 		t.Fatalf("new auth service: %v", err)
 	}
+	authService.SetVisitStore(store.NewVisitStore(db))
+	authService.SetSignInProviderStore(store.NewSignInProviderStore(db, cfg.DataEncryptionSecrets()))
+	authService.SetProviderHTTPClient(providertest.HTTPClient)
 
 	auditStore := store.NewAuditStore(db, []byte("test-audit-hmac-secret"))
 	auditLogger := audit.NewLogger(noopAuditSink{})
@@ -220,6 +226,8 @@ func newIntegrationServer(t *testing.T, mutate ...func(*config.Config)) (*Server
 			return sqlDB.PingContext(ctx)
 		}),
 	)
+	server.auditWebhooks = store.NewAuditWebhookStore(db)
+	server.auditWebhooks.SetDataEncryptionSecrets(cfg.DataEncryptionSecrets())
 	return server, func() {
 		sqlDB, _ := db.DB()
 		if sqlDB != nil {

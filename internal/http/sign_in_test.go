@@ -290,7 +290,7 @@ func TestPINHandoverKeepsThePort(t *testing.T) {
 	}
 }
 
-func TestCodeHandoverUsesTheSchemeOfTheHub(t *testing.T) {
+func TestHandoversAndLinksUseTheSchemeOfTheHub(t *testing.T) {
 	for _, test := range []struct {
 		dashboard, proto, scheme string
 	}{
@@ -316,6 +316,9 @@ func TestCodeHandoverUsesTheSchemeOfTheHub(t *testing.T) {
 		address, err := server.buildRouteAccessBridgeURL(request, stored, auth.RouteGrant{Method: domain.AccessMethodPIN})
 		if err != nil || !strings.HasPrefix(address, test.scheme+"://wiki.example.com/") {
 			t.Errorf("%+v: %q %v", test, address, err)
+		}
+		if link := server.sharedLinkURL(request, stored, "secret"); !strings.HasPrefix(link, test.scheme+"://wiki.example.com") {
+			t.Errorf("%+v: %q", test, link)
 		}
 		cleanup()
 	}

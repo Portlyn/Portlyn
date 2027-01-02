@@ -3,10 +3,12 @@
 import { FieldRow, Segments, Switch, TextField } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import type { Node } from "@/lib/types";
-import { type TargetParts, targetProblem } from "./service-state";
+import { MACField } from "./mac-field";
+import { isTerminal, type TargetParts, targetProblem, usualPorts } from "./service-state";
 
 export interface TargetDraft extends TargetParts {
   nodeID: string | null;
+  mac: string;
   passHost: boolean;
   skipVerify: boolean;
 }
@@ -16,7 +18,8 @@ export function TargetFields({
   onChange,
   nodes,
   checked,
-  short
+  short,
+  locked
 }: {
   draft: TargetDraft;
   onChange: (next: Partial<TargetDraft>) => void;
@@ -24,9 +27,42 @@ export function TargetFields({
   checked: boolean;
   /** Leaves out what hardly anyone needs when creating a service. */
   short?: boolean;
+  /** Leaves out what the labels of a container decide. */
+  locked?: boolean;
 }) {
   const problems = targetProblem(draft);
   const reachable = nodes.filter((node) => node.wg_tunnel_ip || String(node.id) === draft.nodeID);
+  const terminal = isTerminal(draft.scheme);
+  const certificate =
+    draft.scheme === "https" ? (
+      <Switch
+        label="Accept any certificate"
+        hint={draft.skipVerify ? "Others in the network of the target could read along" : "For targets with a self-signed certificate"}
+        checked={draft.skipVerify}
+        onChange={(skipVerify) => onChange({ skipVerify })}
+      />
+    ) : null;
+  const details = (
+    <>
+      <MACField value={draft.mac} onChange={(mac) => onChange({ mac })} host={draft.host} nodeID={draft.nodeID} error={checked && problems.mac} />
+      {terminal ? null : (
+        <Switch
+          label="Pass on the public host name"
+          hint="For apps that build links from it or serve several sites"
+          checked={draft.passHost}
+          onChange={(passHost) => onChange({ passHost })}
+        />
+      )}
+    </>
+  );
+  if (locked) {
+    return (
+      <>
+        {certificate}
+        {details}
+      </>
+    );
+  }
   return (
     <>
       {reachable.length > 0 ? (
@@ -51,39 +87,29 @@ export function TargetFields({
         />
         <TextField
           label="Port"
-          placeholder={draft.scheme === "https" ? "443" : "80"}
+          placeholder={usualPorts[draft.scheme]}
           inputMode="numeric"
           value={draft.port}
           onChange={(port) => onChange({ port })}
           error={checked && problems.port}
         />
       </FieldRow>
-      <Segments
-        label="Protocol"
-        value={draft.scheme}
-        onChange={(scheme) => onChange({ scheme })}
-        options={[
-          { value: "http", label: "HTTP" },
-          { value: "https", label: "HTTPS" }
-        ]}
-      />
-      {draft.scheme === "https" ? (
-        <Switch
-          label="Accept any certificate"
-          hint="For targets with a self-signed certificate"
-          checked={draft.skipVerify}
-          onChange={(skipVerify) => onChange({ skipVerify })}
+      {terminal ? null : (
+        <Segments
+          label="Protocol"
+          value={draft.scheme}
+          onChange={(scheme) => onChange({ scheme })}
+          options={[
+            { value: "http", label: "HTTP" },
+            { value: "https", label: "HTTPS" }
+          ]}
         />
-      ) : null}
+      )}
+      {certificate}
       {short ? null : (
         <>
-          <TextField label="Path on the target" placeholder="/" value={draft.path} onChange={(path) => onChange({ path })} />
-          <Switch
-            label="Pass on the public host name"
-            hint="For apps that build links from it or serve several sites"
-            checked={draft.passHost}
-            onChange={(passHost) => onChange({ passHost })}
-          />
+          {terminal ? null : <TextField label="Path on the target" placeholder="/" value={draft.path} onChange={(path) => onChange({ path })} />}
+          {details}
         </>
       )}
     </>

@@ -45,6 +45,8 @@ type Manager struct {
 	https    httpsState
 	redirect redirectState
 
+	clientCerts clientCertificates
+
 	mu         sync.RWMutex
 	staticCert *tls.Certificate
 	staticLeaf *x509.Certificate
@@ -153,7 +155,7 @@ func (m *Manager) SetStatusChangeHook(hook func(ctx context.Context, cert *domai
 }
 
 func (m *Manager) HasHTTPS() bool {
-	return m.cfg.ProxyHTTPSAddr != "" && (m.HasStaticCertificate() || m.Active())
+	return m.cfg.ProxyHTTPSAddr != "" && (m.HasStaticCertificate() || m.Active() || m.https.serving.Load())
 }
 
 func (m *Manager) HasStaticCertificate() bool {
@@ -170,6 +172,8 @@ func (m *Manager) Status(context.Context) Status {
 		return Status{Level: "ok", Summary: "ACME manager ready", Reason: "acme_ready"}
 	case m.HasStaticCertificate():
 		return Status{Level: "ok", Summary: "Static TLS certificate loaded", Reason: "static_tls"}
+	case m.HasHTTPS():
+		return Status{Level: "ok", Summary: "Stored certificates are served", Reason: "stored_tls"}
 	default:
 		return Status{Level: "warn", Summary: "TLS is disabled or ACME is not configured", Reason: "tls_disabled"}
 	}

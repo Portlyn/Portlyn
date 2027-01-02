@@ -33,8 +33,10 @@ func gormLogLevel(value string) gormlogger.LogLevel {
 
 // SQLite forgets its pragmas with the connection, and the pool replaces its
 // connection regularly. As part of the address they apply to every new one.
+// A transaction that starts by reading cannot wait for the lock later on, it
+// fails when another process, such as the command line, has written meanwhile.
 func sqliteDSN(path string) string {
-	pragmas := url.Values{"_pragma": {
+	pragmas := url.Values{"_txlock": {"immediate"}, "_pragma": {
 		"busy_timeout(5000)",
 		"journal_mode(WAL)",
 		"synchronous(NORMAL)",
@@ -65,11 +67,15 @@ func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 		SlowThreshold:             time.Second,
 		LogLevel:                  gormLogLevel(cfg.DatabaseLogLevel),
 		IgnoreRecordNotFoundError: true,
+		// The values are hashes and sealed secrets as well.
+		ParameterizedQueries: true,
 	})
 	// Without PrepareStmt: its cache takes a lock that a query waiting for a
 	// connection keeps from the transaction holding it. With the single connection
 	// of SQLite the whole hub then stands still.
-	gormConfig := &gorm.Config{Logger: dbLogger}
+	// PostgreSQL refuses a prepared SELECT * once a newer hub on the same
+	// database has added a column.
+	gormConfig := &gorm.Config{Logger: dbLogger, QueryFields: true}
 
 	var (
 		db  *gorm.DB
@@ -78,6 +84,9 @@ func NewDatabase(cfg config.Config) (*gorm.DB, error) {
 
 	switch cfg.DatabaseDriver {
 	case "postgres":
+		// It refuses a prepared SELECT * once a newer hub on the same database
+		// has added a column.
+		gormConfig.QueryFields = true
 		db, err = gorm.Open(postgres.Open(cfg.DatabaseURL), gormConfig)
 	case "sqlite":
 		createDatabaseFile(cfg.DatabasePath)

@@ -2,16 +2,16 @@
 
 import { useState } from "react";
 
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, LOCALE } from "@/lib/format";
 import type { AccessLogEntry } from "@/lib/types";
 import styles from "./logs.module.css";
 import { type Bucket, requestHistory, stepLabel } from "./request-buckets";
 
 const BAR = 26;
-const clock = new Intl.DateTimeFormat("de-DE", { timeStyle: "short" });
-const exactClock = new Intl.DateTimeFormat("de-DE", { timeStyle: "medium" });
+const clock = new Intl.DateTimeFormat(LOCALE, { timeStyle: "short" });
+const exactClock = new Intl.DateTimeFormat(LOCALE, { timeStyle: "medium" });
 
-export function RequestChart({ entries, complete, wide }: { entries: AccessLogEntry[]; complete: boolean; wide?: boolean }) {
+export function RequestChart({ entries, complete }: { entries: AccessLogEntry[]; complete: boolean }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const history = requestHistory(entries, complete);
   if (!history) return null;
@@ -26,7 +26,7 @@ export function RequestChart({ entries, complete, wide }: { entries: AccessLogEn
   const failed = buckets.reduce((sum, bucket) => sum + bucket.failed, 0);
 
   return (
-    <div className={styles.chart} style={wide ? undefined : { maxWidth: buckets.length * BAR + 32 }}>
+    <div className={styles.chart} style={{ maxWidth: buckets.length * BAR + 32 }}>
       <div
         className={styles.bars}
         role="img"

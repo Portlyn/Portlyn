@@ -21,6 +21,7 @@ type Config struct {
 	AppVersion                      string
 	HTTPAddr                        string
 	FrontendBaseURL                 string
+	FrontendBaseURLDefault          bool
 	BootstrapAdminEnabled           bool
 	BootstrapAdminAllowRemote       bool
 	ProxyHTTPAddr                   string
@@ -91,6 +92,7 @@ type Config struct {
 	UpdateCheck                     bool
 	UpdateCheckInterval             time.Duration
 	AccessLogPath                   string
+	RequestLogDir                   string
 	AccessLogMaxSizeMB              int
 	AccessLogMaxFiles               int
 	AuditBatchSize                  int
@@ -98,12 +100,12 @@ type Config struct {
 	AuditDropPolicy                 string
 	AuditRetentionDays              int
 	AuditWebhookAllowPrivateTargets bool
-	RouteCacheTTL                   time.Duration
 	RouteLocalCacheTTL              time.Duration
 	RouteLocalCacheSize             int
 	AllowInsecureDevMode            bool
 	RequireMFAForAdmins             bool
 	RequireMFAForAdminsFixed        bool
+	RequireMFAForAdminsDefault      bool
 	CSRFTokenTTL                    time.Duration
 	RequestBodyLimitBytes           int64
 	GeoIPFailOpen                   bool
@@ -111,6 +113,7 @@ type Config struct {
 	HealthExposeVersion             bool
 	AuditHMACSecret                 string
 	KeysMade                        bool
+	SetupFile                       string
 	BackupDir                       string
 	BackupKeep                      int
 	BackupPassphrase                string
@@ -173,6 +176,7 @@ func load(createKeys bool) (Config, error) {
 		AppVersion:                      getEnv("APP_VERSION", "dev"),
 		HTTPAddr:                        getEnv("HTTP_ADDR", ":8080"),
 		FrontendBaseURL:                 strings.TrimRight(getEnv("FRONTEND_BASE_URL", "http://localhost"), "/"),
+		FrontendBaseURLDefault:          getEnv("FRONTEND_BASE_URL", "") == "",
 		BootstrapAdminEnabled:           getEnvBool("BOOTSTRAP_ADMIN_ENABLED", false),
 		BootstrapAdminAllowRemote:       getEnvBool("BOOTSTRAP_ADMIN_ALLOW_REMOTE", false),
 		ProxyHTTPAddr:                   getEnv("PROXY_HTTP_ADDR", ":80"),
@@ -271,18 +275,19 @@ func load(createKeys bool) (Config, error) {
 		AuditDropPolicy:                 strings.ToLower(getEnv("AUDIT_DROP_POLICY", "sync_fallback")),
 		AuditRetentionDays:              getEnvInt("AUDIT_RETENTION_DAYS", 0),
 		AuditWebhookAllowPrivateTargets: getEnvBool("AUDIT_WEBHOOK_ALLOW_PRIVATE_TARGETS", false),
-		RouteCacheTTL:                   getEnvDuration("ROUTE_CACHE_TTL", 30*time.Second),
 		RouteLocalCacheTTL:              getEnvDuration("ROUTE_LOCAL_CACHE_TTL", 5*time.Second),
 		RouteLocalCacheSize:             getEnvInt("ROUTE_LOCAL_CACHE_SIZE", 2048),
 		AllowInsecureDevMode:            allowInsecureDevMode,
 		RequireMFAForAdmins:             getEnvBool("REQUIRE_MFA_FOR_ADMINS", true),
 		RequireMFAForAdminsFixed:        getEnvBool("REQUIRE_MFA_FOR_ADMINS", false),
+		RequireMFAForAdminsDefault:      strings.TrimSpace(os.Getenv("REQUIRE_MFA_FOR_ADMINS")) == "",
 		CSRFTokenTTL:                    getEnvDuration("CSRF_TOKEN_TTL", 12*time.Hour),
 		RequestBodyLimitBytes:           getEnvInt64("REQUEST_BODY_LIMIT_BYTES", 1<<20),
 		GeoIPFailOpen:                   getEnvBool("GEOIP_FAIL_OPEN", false),
 		CrowdSecFailOpen:                getEnvBool("CROWDSEC_FAIL_OPEN", true),
 		HealthExposeVersion:             getEnvBool("HEALTH_EXPOSE_VERSION", false),
 		AuditHMACSecret:                 getSecretEnv("AUDIT_HMAC_SECRET", secrets, allowInsecureDevMode),
+		SetupFile:                       getEnv("PORTLYN_SETUP_FILE", ""),
 		BackupDir:                       getEnv("BACKUP_DIR", ""),
 		BackupKeep:                      getEnvInt("BACKUP_KEEP", 7),
 		BackupPassphrase:                getEnv("BACKUP_PASSPHRASE", ""),
@@ -290,6 +295,7 @@ func load(createKeys bool) (Config, error) {
 	}
 
 	cfg.KeysMade = keysMade
+	cfg.RequestLogDir = filepath.Join(dataDir(), "requests")
 	if cfg.BackupDir == "" {
 		cfg.BackupDir = filepath.Join(dataDir(), "backups")
 	}
@@ -425,11 +431,11 @@ func (cfg *Config) ValidationIssues() []ValidationIssue {
 			add("error", "BREAK_GLASS_TTL", "invalid_break_glass_ttl", "BREAK_GLASS_TTL must be greater than zero")
 		}
 		for _, raw := range cfg.BreakGlassAllowCIDRs {
-			if strings.TrimSpace(raw) == "" {
+			if strings.TrimSpace(raw) == "" || strings.HasPrefix(strings.TrimSpace(raw), "network:") {
 				continue
 			}
 			if _, err := netip.ParsePrefix(strings.TrimSpace(raw)); err != nil {
-				add("error", "BREAK_GLASS_ALLOW_CIDRS", "invalid_break_glass_allow_cidr", "BREAK_GLASS_ALLOW_CIDRS entries must be CIDR prefixes")
+				add("error", "BREAK_GLASS_ALLOW_CIDRS", "invalid_break_glass_allow_cidr", "BREAK_GLASS_ALLOW_CIDRS entries must be CIDR prefixes or named networks like network:Home")
 				break
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -177,8 +178,14 @@ func (c *Client) wrap(err error) error {
 	return &Error{Provider: c.Type.Label, Message: c.redact(spoken(err.Error())), Unreachable: unreachable(err)}
 }
 
+// printedError is how the module for Cloudflare shows an answer.
+var printedError = regexp.MustCompile(`\[\{Code:\d+ Message:(.+?) ErrorChain:`)
+
 // spoken takes the sentence out of an answer in JSON.
 func spoken(text string) string {
+	if found := printedError.FindStringSubmatch(text); found != nil {
+		return found[1]
+	}
 	start := strings.IndexAny(text, "{[")
 	if start < 0 {
 		return text

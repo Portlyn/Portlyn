@@ -5,9 +5,11 @@ import (
 	stdhttp "net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
+	"portlyn/internal/setup"
 	"portlyn/internal/store"
 )
 
@@ -17,6 +19,14 @@ func (s *Server) handleListUsers(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		s.internalError(w, err)
 		return
 	}
+	names, err := s.auth.SignInProviders().ProviderNames(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	for i := range items {
+		items[i].SignInProviders = names[items[i].ID]
+	}
 	writeJSON(w, stdhttp.StatusOK, items)
 }
 
@@ -25,6 +35,12 @@ func (s *Server) handleGetUser(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	if !ok {
 		return
 	}
+	names, err := s.auth.SignInProviders().ProviderNames(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	item.SignInProviders = names[item.ID]
 	writeJSON(w, stdhttp.StatusOK, item)
 }
 
@@ -88,6 +104,7 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 
 	originalRole := user.Role
 	originalActive := user.Active
+	originalEmail := user.Email
 	var fields []string
 
 	if req.Email != nil {
@@ -98,6 +115,10 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 			s.internalError(w, err)
 			return
+		}
+		if user.Email != email {
+			user.EmailSelfChosen = false
+			fields = append(fields, "email_self_chosen")
 		}
 		user.Email = email
 		fields = append(fields, "email")
@@ -110,6 +131,10 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 	if req.Active != nil {
 		user.Active = *req.Active
 		fields = append(fields, "active")
+		if user.Active && user.AwaitingApproval {
+			user.AwaitingApproval = false
+			fields = append(fields, "awaiting_approval")
+		}
 	}
 
 	if err := s.preventRemovingLastActiveAdmin(r, user.ID, originalRole, originalActive, user.Role, user.Active); err != nil {
@@ -133,7 +158,17 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 	s.auth.InvalidateUser(user.ID)
-	if (originalActive && !user.Active) || slices.Contains(fields, "password_hash") {
+	if originalActive != user.Active {
+		s.applyDevices(r)
+	}
+	closed := req.Active != nil && !user.Active
+	if closed || (req.Role != nil && user.Role != domain.RoleAdmin) {
+		if err := s.endHandedOut(r, user.ID, !closed); err != nil {
+			s.internalError(w, err)
+			return
+		}
+	}
+	if closed || slices.Contains(fields, "password_hash") {
 		keep := uint(0)
 		if current, ok := auth.SessionFromContext(r.Context()); ok && current.UserID == user.ID {
 			keep = current.ID
@@ -142,12 +177,24 @@ func (s *Server) handleUpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 			s.internalError(w, err)
 			return
 		}
+		s.proxy.EndConnections(user.ID)
 	}
 
 	if originalRole != user.Role {
 		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "role_change", "user", &user.ID, map[string]any{
 			"from": originalRole,
 			"to":   user.Role,
+		})
+	}
+	if originalEmail != user.Email {
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "update", "user", &user.ID, map[string]any{
+			"from": originalEmail,
+			"to":   user.Email,
+		})
+	}
+	if slices.Contains(fields, "password_hash") {
+		_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "password_changed", "user", &user.ID, map[string]any{
+			"email": user.Email,
 		})
 	}
 	if originalActive && !user.Active {
@@ -176,6 +223,18 @@ func (s *Server) handleCompleteAccountSetup(w stdhttp.ResponseWriter, r *stdhttp
 		return
 	}
 
+	if !strings.EqualFold(strings.TrimSpace(req.Email), user.Email) {
+		// The file would make another account for the old address.
+		file, err := s.setupMarks().Find(r.Context(), setup.Users, user.ID)
+		if err != nil {
+			s.internalError(w, err)
+			return
+		}
+		if file != "" {
+			writeError(w, stdhttp.StatusConflict, "email_managed", "an admin manages this email, keep it as it is")
+			return
+		}
+	}
 	updated, err := s.auth.CompleteAccountSetup(r.Context(), user.ID, req.Email, req.Password)
 	if err != nil {
 		switch {
@@ -231,11 +290,20 @@ func (s *Server) handleDeleteUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 		return
 	}
 
+	if err := s.endHandedOut(r, user.ID, false); err != nil {
+		s.internalError(w, err)
+		return
+	}
 	if err := s.users.Delete(r.Context(), user.ID); err != nil {
 		s.handleStoreError(w, err)
 		return
 	}
 	s.auth.InvalidateUser(user.ID)
+	if err := s.clientCerts.RevokeOfUser(r.Context(), user.ID, time.Now()); err != nil {
+		s.logger.Error("revoking the certificates of a deleted user failed", "error", err)
+	}
+	s.proxy.EndConnections(user.ID)
+	s.applyDevices(r)
 
 	_ = s.audit.LogRequest(r.Context(), r, s.currentUserID(r), "delete", "user", &user.ID, map[string]any{
 		"email": user.Email,

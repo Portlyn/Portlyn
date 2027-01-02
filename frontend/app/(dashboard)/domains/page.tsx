@@ -7,6 +7,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { certificateFor, certificateState, expiryText } from "@/components/certificates/certificate-state";
 import { CertificateStatus } from "@/components/certificates/certificate-status";
 import { DomainDrawer } from "@/components/domains/domain-drawer";
+import { domainUse } from "@/components/domains/domain-use";
 import styles from "@/components/domains/domains.module.css";
 import { InUseDialog } from "@/components/domains/in-use-dialog";
 import { nameState } from "@/components/domains/name-state";
@@ -99,24 +100,21 @@ function Domains() {
     drawer.show(domain);
   };
 
-  // Failed certificates link here with ?id=3.
+  // Failed certificates link here with ?id=3, the first steps with ?new.
   const followed = useRef(false);
   useEffect(() => {
     if (!items || followed.current) return;
     followed.current = true;
     const wanted = items.find((item) => String(item.id) === params.get("id"));
     if (wanted) drawer.show(wanted);
+    if (params.has("new")) {
+      drawer.show(null);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   }, [items, params, drawer.show]);
 
   const servicesOf = (domain: Domain) => services.filter((service) => service.domain_id === domain.id).length;
-  const usersOf = (domain: Domain | null) => {
-    if (!domain) return "";
-    const own = certificates.filter((certificate) => certificate.domain_id === domain.id).length;
-    return [servicesOf(domain) ? plural(servicesOf(domain), "service") : "", own ? plural(own, "certificate") : ""]
-      .filter(Boolean)
-      .join(" and ");
-  };
-  const usedBy = usersOf(deletion.item);
+  const { usedBy, goesAlong } = domainUse(deletion.item, services, certificates);
   const search = query.trim().toLowerCase();
   const shown = items?.filter((item) => [item.name, providerOf(item) ?? "", item.notes].some((value) => value.toLowerCase().includes(search)));
 
@@ -177,6 +175,7 @@ function Domains() {
         </PanelHead>
         {shown ? (
           <DataTable
+            section="domains"
             items={shown}
             rowKey={(item) => item.id}
             main={(item) => ({
@@ -232,7 +231,9 @@ function Domains() {
         onConfirm={() => void remove()}
         title={`Delete ${deletion.item?.name}?`}
         busy={busy}
-      />
+      >
+        {goesAlong ? <p>{goesAlong} will be deleted too.</p> : null}
+      </ConfirmDialog>
     </PageStack>
   );
 }

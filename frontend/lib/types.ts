@@ -1,7 +1,10 @@
+import type { ServiceDelivery } from "@/lib/service-delivery";
+import type { OfferedProvider } from "@/lib/sign-in-providers";
+
 export type UserRole = "admin" | "viewer";
 export type AuthPolicy = "public" | "authenticated" | "admin_only";
 export type AccessMode = "public" | "authenticated" | "restricted";
-export type AccessMethod = "session" | "oidc_only" | "pin" | "email_code" | "";
+export type AccessMethod = "session" | "oidc_only" | "pin" | "email_code" | "client_cert" | "";
 type TLSMode = "offload" | "passthrough" | "none";
 type NodeStatus = "unknown" | "online" | "offline";
 type AuthProvider = "local" | "oidc";
@@ -38,12 +41,18 @@ export interface User {
   role: UserRole;
   active: boolean;
   must_change_password: boolean;
+  awaiting_approval?: boolean;
+  /** Names of the connected providers. */
+  sign_in_providers?: string[];
+  /** The provider this session began with. */
+  sign_in_provider_id?: number | null;
   mfa_enabled: boolean;
   auth_provider: AuthProvider;
   auth_provider_ref: string;
   auth_issuer: string;
   display_name: string;
   username: string;
+  language?: string;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
@@ -78,6 +87,30 @@ export interface AccessRule {
   action: AccessRuleAction;
   sources: string[];
   paths: string[];
+  methods?: string[];
+}
+
+export interface NamedNetwork {
+  id: number;
+  name: string;
+  kind: "addresses" | "node" | "devices";
+  addresses: string[];
+  node_id: number | null;
+  node_name?: string;
+  /** What the network contains right now. */
+  current: string[];
+  /** Strangers may have the same address as the node. */
+  shared_address: boolean;
+  used_by: string[];
+}
+
+export interface Lockdown {
+  active: boolean;
+  changed_by: string;
+  changed_at: string;
+  services: string[];
+  ports: string[];
+  stays_open: string[];
 }
 
 export interface AccessLogEntry {
@@ -89,6 +122,7 @@ export interface AccessLogEntry {
   status: number;
   latency_ms: number;
   bytes: number;
+  bytes_in?: number;
   remote_addr: string;
   peer_addr?: string;
   user_agent: string;
@@ -99,7 +133,13 @@ export interface AccessLogEntry {
   service_name?: string;
   user_id?: number;
   user_email?: string;
+  way?: string;
+  key_name?: string;
+  device?: string;
+  device_id?: number;
+  device_user_id?: number;
   access_rule?: string;
+  client_cert?: string;
   country?: string;
   asn?: number;
   operator?: string;
@@ -110,6 +150,7 @@ export interface AccessPolicy {
   allowed_roles: UserRole[];
   allowed_groups: number[];
   allowed_service_groups: number[];
+  allowed_users?: number[] | null;
 }
 
 export interface AccessMethodConfig {
@@ -118,7 +159,12 @@ export interface AccessMethodConfig {
   hint?: string;
   allowed_email_domain?: string;
   allowed_emails?: string[];
+  /** What a device certificate means next to the sign-in. */
+  client_cert?: "" | "required" | "accepted";
+  provider_ids?: number[];
 }
+
+export type WWWRedirect = "" | "to_bare" | "to_www";
 
 export interface Domain {
   id: number;
@@ -130,13 +176,14 @@ export interface Domain {
   ip_blocklist: string[];
   /** Null while the hub picks the provider by itself. */
   dns_provider_id?: number | null;
+  www_redirect?: WWWRedirect;
   created_at: string;
   updated_at: string;
 }
 
 export type NameState = "here" | "missing" | "elsewhere" | "cloudflare" | "private" | "unknown";
 
-export interface DNSRecord {
+interface DNSRecord {
   type: "A" | "AAAA";
   name: string;
   value: string;
@@ -275,7 +322,7 @@ export interface Node {
 export type PortProtocol = "tcp" | "udp" | "tcp+udp";
 
 export interface PortForwardStatus {
-  state: "listening" | "pending" | "error" | "disabled";
+  state: "listening" | "pending" | "error" | "disabled" | "lockdown";
   error?: string;
   active: number;
   total: number;
@@ -283,9 +330,16 @@ export interface PortForwardStatus {
   last_denied?: { ip: string; reason: string; country?: string; asn?: number; operator?: string; at: string };
   rx_bytes: number;
   tx_bytes: number;
+  unpublished?: string[];
 }
 
-export interface PortForward {
+export interface StartPageFields {
+  start_page: "" | "everyone" | "some";
+  start_page_groups: number[];
+  start_page_users: number[];
+}
+
+export interface PortForward extends Partial<StartPageFields> {
   id: number;
   name: string;
   protocol: PortProtocol;
@@ -301,13 +355,27 @@ export interface PortForward {
   allowed_countries: string[];
   blocked_countries: string[];
   blocked_asns: number[];
+  stays_open?: boolean;
+  proxy_protocol_version: number;
+  game: string;
+  hostname: string;
+  join_required: boolean;
+  address?: string;
+  game_status?: GameStatus;
   enabled: boolean;
   status: PortForwardStatus;
   created_at: string;
   updated_at: string;
 }
 
-export interface PortForwardPayload {
+export interface GameStatus {
+  online: boolean;
+  players: number;
+  max_players: number;
+  version?: string;
+}
+
+export interface PortForwardPayload extends StartPageFields {
   name: string;
   protocol: PortProtocol;
   listen_port: number;
@@ -322,6 +390,11 @@ export interface PortForwardPayload {
   allowed_countries: string[];
   blocked_countries: string[];
   blocked_asns: number[];
+  stays_open: boolean;
+  proxy_protocol_version?: number;
+  game: string;
+  hostname: string;
+  join_required?: boolean;
 }
 
 export interface MeshClient {
@@ -332,13 +405,29 @@ export interface MeshClient {
   wg_tunnel_ip?: string;
   wg_allowed_ips?: string;
   allowed_node_ids?: string;
-  networks?: string;
-  outdated?: boolean;
+  networks: string;
+  ports: string;
+  user_id: number | null;
+  outdated: boolean;
   enabled: boolean;
   wg_last_handshake?: string | null;
   tunnel_status?: TunnelStatus | string;
   created_at: string;
   updated_at: string;
+}
+
+export interface MyDevice {
+  id: number;
+  name: string;
+  outdated: boolean;
+  enabled: boolean;
+  last_handshake: string | null;
+  created_at: string;
+}
+
+export interface MyDevices {
+  limit: number;
+  devices: MyDevice[];
 }
 
 export interface MeshClientConfigResponse {
@@ -359,6 +448,9 @@ export interface TunnelSettings {
   server_tunnel_ip?: string;
   config_path?: string;
   error?: string;
+  dns_enabled: boolean;
+  dns_resolver: string;
+  devices_per_person: number;
   configured_peer_count: number;
   connected_peer_count: number;
 }
@@ -417,14 +509,18 @@ export interface ServiceGroup {
   default_access_policy: AccessPolicy;
   access_method: AccessMethod;
   access_method_config: AccessMethodConfig;
+  access_rules?: AccessRule[];
   services?: Service[];
   service_count?: number;
   created_at: string;
   updated_at: string;
 }
 
+export type ServiceKind = "web" | "ssh" | "vnc";
+
 export interface Service {
   id: number;
+  kind?: ServiceKind;
   name: string;
   enabled: boolean;
   domain_id: number;
@@ -436,11 +532,14 @@ export interface Service {
   tls_mode: TLSMode;
   pass_host_header: boolean;
   upstream_skip_verify: boolean;
+  upstream_server_name?: string;
+  delivery?: ServiceDelivery;
   auth_policy: AuthPolicy;
   access_mode: AccessMode;
   allowed_roles: UserRole[];
   allowed_groups: number[];
   allowed_service_groups: number[];
+  allowed_users?: number[] | null;
   use_group_policy: boolean;
   access_method: AccessMethod;
   access_method_config: AccessMethodConfig;
@@ -458,11 +557,19 @@ export interface Service {
   access_windows: AccessWindow[];
   access_rules?: AccessRule[];
   login_hosts?: string[];
+  stays_open?: boolean;
+  devices_only?: boolean;
+  device_sign_in_disabled?: boolean;
   service_groups?: ServiceGroup[];
   inherited_from_group?: { id: number; name: string } | null;
   service_overrides_group?: boolean;
   node_id?: number | null;
   node?: Node | null;
+  targets?: ServiceTarget[];
+  spread_targets?: boolean;
+  health_path?: string;
+  health_status?: number;
+  health_interval?: number;
   last_deployed_at: string | null;
   deployment_revision: number;
   service_status?: string;
@@ -471,6 +578,22 @@ export interface Service {
   service_status_since?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ServiceTarget {
+  id: number;
+  url: string;
+  node_id: number | null;
+  mac: string;
+  status: string;
+  error?: string;
+  checked_at?: string | null;
+  woken_at?: string | null;
+}
+
+export interface WakeAnswer {
+  mac?: string;
+  same_network: boolean;
 }
 
 export interface AuditLog {
@@ -610,7 +733,7 @@ export interface SystemOverview {
       use_group_policy: boolean;
       inherited_from_group?: string;
     }>;
-    config: Array<{ code: string; message: string; names?: string[]; built_at?: string }>;
+    config: Array<{ code: string; message: string; names?: string[]; built_at?: string; address?: string }>;
   };
   health: {
     livez: { name: string; scope: string; level: string; summary: string; reason?: string; checked_at: string };
@@ -640,12 +763,16 @@ export interface LoginResponse {
 }
 
 export interface AuthConfigResponse {
-  oidc_enabled: boolean;
-  oidc_label: string;
+  providers: OfferedProvider[];
   otp_enabled: boolean;
   local_login_disabled: boolean;
+  passkeys_here: boolean;
   ui: AuthUISettings;
+  /** Own texts by language and field. */
+  texts?: AuthTexts;
 }
+
+export type AuthTexts = Partial<Record<string, Partial<Record<string, string>>>>;
 
 export interface AuthUISettings {
   brand_name: string;
@@ -697,6 +824,7 @@ export interface AuthSettings {
   frontend_base_url: string;
   update_check_enabled: boolean;
   update_check_env_disabled: boolean;
+  auth_texts?: AuthTexts;
   auth_brand_name: string;
   auth_logo_url: string;
   auth_background_color: string;
@@ -721,17 +849,6 @@ export interface AuthSettings {
   auth_route_email_send_label: string;
   auth_route_email_verify_label: string;
   auth_forbidden_retry_label: string;
-  oidc_enabled: boolean;
-  oidc_issuer_url: string;
-  oidc_client_id: string;
-  oidc_client_secret_configured: boolean;
-  oidc_redirect_url: string;
-  oidc_allowed_email_domains: string[];
-  oidc_admin_role_claim_path: string;
-  oidc_admin_role_value: string;
-  oidc_provider_label: string;
-  oidc_allow_email_linking: boolean;
-  oidc_require_verified_email: boolean;
   local_login_disabled: boolean;
   otp_enabled: boolean;
   otp_token_ttl_seconds: number;
@@ -789,6 +906,7 @@ export interface DomainPayload {
   notes: string;
   ip_allowlist: string[];
   ip_blocklist: string[];
+  www_redirect: WWWRedirect;
   auto_certificate?: boolean;
   /** Zero lets the hub choose. */
   dns_provider_id?: number;
@@ -820,4 +938,6 @@ export interface RouteAuthService {
   access_message: string;
   inherited_from_group?: { id: number; name: string } | null;
   service_overrides_group: boolean;
+  /** Only for services that take nothing but single sign-on. */
+  providers?: OfferedProvider[];
 }

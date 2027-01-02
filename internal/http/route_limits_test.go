@@ -75,3 +75,15 @@ func TestPINGuessesFromOneIPv6ConnectionCountTogether(t *testing.T) {
 		t.Fatalf("somebody else is locked out: %d", code)
 	}
 }
+
+func TestAHouseholdOpensManyServicesInARow(t *testing.T) {
+	server, cleanup := newIntegrationServer(t)
+	defer cleanup()
+	service := addService(t, server, domain.Service{Name: "Wiki", AccessMode: domain.AccessModeAuthenticated, Enabled: true})
+	path := fmt.Sprintf("/api/v1/route-auth/service/%d", service.ID)
+	for i := range 200 {
+		if code := callAPI(t, server, http.MethodGet, path, "", "").Code; code != http.StatusOK {
+			t.Fatalf("visit %d: %d", i+1, code)
+		}
+	}
+}

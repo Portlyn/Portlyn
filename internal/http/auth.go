@@ -84,68 +84,6 @@ func (s *Server) handleVerifyOTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	s.writeLoginResult(w, r, result)
 }
 
-func (s *Server) handleOIDCStart(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	startURL, err := s.auth.StartOIDC(w, r, r.URL.Query().Get("next"), s.requestSecure(r))
-	if err != nil {
-		if errors.Is(err, auth.ErrOIDCDisabled) {
-			writeError(w, stdhttp.StatusNotFound, "oidc_disabled", "sso is disabled")
-			return
-		}
-		s.internalError(w, err)
-		return
-	}
-	writeJSON(w, stdhttp.StatusOK, map[string]any{"url": startURL})
-}
-
-func (s *Server) handleOIDCCallback(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	code := r.URL.Query().Get("code")
-	state := r.URL.Query().Get("state")
-	if code == "" || state == "" {
-		writeError(w, stdhttp.StatusBadRequest, "invalid_callback", "missing code or state")
-		return
-	}
-
-	secure := s.requestSecure(r)
-	result, details, next, err := s.auth.CompleteOIDC(r, code, state, s.requestMeta(r), secure)
-	if err != nil {
-		_ = s.audit.LogRequest(r.Context(), r, nil, "sso_login_failed", "auth", nil, details)
-		switch {
-		case errors.Is(err, auth.ErrOIDCDisabled):
-			writeError(w, stdhttp.StatusNotFound, "oidc_disabled", "sso is disabled")
-		case errors.Is(err, auth.ErrOIDCStateRejected):
-			writeError(w, stdhttp.StatusUnauthorized, "oidc_state_rejected", "this sign-in took too long or was started in another browser, start it again")
-		case errors.Is(err, auth.ErrOIDCEmailBlocked):
-			writeError(w, stdhttp.StatusForbidden, "email_domain_not_allowed", "email domain is not allowed for sso")
-		case errors.Is(err, auth.ErrOIDCEmailUnverified):
-			writeError(w, stdhttp.StatusForbidden, "email_not_verified", "oidc email is not verified")
-		case errors.Is(err, auth.ErrOIDCLinkDenied):
-			writeError(w, stdhttp.StatusForbidden, "oidc_link_denied", "oidc account cannot be linked automatically")
-		case errors.Is(err, auth.ErrInactiveUser):
-			writeError(w, stdhttp.StatusForbidden, "inactive_user", "user account is inactive")
-		case errors.Is(err, auth.ErrMFASetupRequired):
-			writeError(w, stdhttp.StatusForbidden, "mfa_setup_required", "admin mfa is required before this account can sign in")
-		default:
-			writeError(w, stdhttp.StatusUnauthorized, "oidc_failed", "sso login failed")
-		}
-		return
-	}
-
-	_ = s.audit.LogRequest(r.Context(), r, &result.User.ID, "sso_login_succeeded", "auth", nil, details)
-	if result.MFARequired {
-		writeJSON(w, stdhttp.StatusOK, map[string]any{
-			"requires_mfa":   true,
-			"mfa_token":      result.MFAToken,
-			"mfa_expires_at": result.MFAExpiresAt,
-			"user":           result.User,
-			"next":           next,
-		})
-		return
-	}
-	s.auth.SetSessionCookie(w, result.Token, secure)
-	s.auth.SetRefreshCookie(w, result.RefreshToken, secure)
-	writeJSON(w, stdhttp.StatusOK, map[string]any{"token": s.responseAuthToken(result.Token), "user": result.User, "next": next})
-}
-
 func (s *Server) handleRefreshSession(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	refreshToken := s.auth.RefreshTokenFromRequest(r)
 	if refreshToken == "" {
@@ -174,7 +112,13 @@ func (s *Server) handleVerifyMFA(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	result, err := s.auth.CompleteMFA(r.Context(), req.MFAToken, req.Code, s.requestMeta(r))
+	details := map[string]any{"method": "second_factor"}
+	var userID *uint
+	if result != nil && result.User != nil {
+		userID, details["email"] = &result.User.ID, result.User.Email
+	}
 	if err != nil {
+		_ = s.audit.LogRequest(r.Context(), r, userID, "login_failed", "auth", nil, details)
 		switch {
 		case errors.Is(err, auth.ErrInvalidToken):
 			writeError(w, stdhttp.StatusUnauthorized, "invalid_mfa_token", "mfa challenge is invalid or expired")
@@ -189,6 +133,7 @@ func (s *Server) handleVerifyMFA(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		}
 		return
 	}
+	_ = s.audit.LogRequest(r.Context(), r, userID, "login_succeeded", "auth", nil, details)
 	s.writeLoginResult(w, r, result)
 }
 
@@ -220,11 +165,13 @@ func (s *Server) handleLogoutSession(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	secure := s.requestSecure(r)
 	s.auth.ClearSessionCookie(w, secure)
 	s.auth.ClearRefreshCookie(w, secure)
-	if err := s.auth.Logout(r.Context(), s.auth.SessionTokenFromRequest(r), s.auth.RefreshTokenFromRequest(r)); err != nil {
+	accessToken, refreshToken := s.auth.SessionTokenFromRequest(r), s.auth.RefreshTokenFromRequest(r)
+	provider := s.auth.SignOutAtProvider(r.Context(), accessToken, refreshToken)
+	if err := s.auth.Logout(r.Context(), accessToken, refreshToken); err != nil {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, stdhttp.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, stdhttp.StatusOK, map[string]any{"ok": true, "provider": provider})
 }
 
 func (s *Server) responseAuthToken(token string) string {

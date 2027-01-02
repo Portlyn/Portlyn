@@ -32,6 +32,15 @@ describe("installCommand", () => {
   });
 });
 
+describe("containers", () => {
+  it("hands Docker over only when asked to", () => {
+    expect(installCommand("script", HUB, "ABC")).not.toContain("--docker");
+    expect(installCommand("docker", HUB, "ABC")).not.toContain("docker.sock");
+    expect(installCommand("script", HUB, "ABC", undefined, true)).toContain("--docker");
+    expect(installCommand("docker", HUB, "ABC", undefined, true)).toContain("-v /var/run/docker.sock:/var/run/docker.sock");
+  });
+});
+
 describe("uninstallCommand", () => {
   it("fits the platform of the node", () => {
     expect(uninstallCommand("script", HUB)).toBe("curl -fsSL 'https://hub.example/install.sh' | sudo sh -s -- --uninstall");

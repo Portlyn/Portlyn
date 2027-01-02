@@ -59,6 +59,10 @@
 }
 
 .link {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
   height: auto;
   padding: 0;
   background: none;

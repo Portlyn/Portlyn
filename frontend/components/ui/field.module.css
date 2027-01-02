@@ -220,6 +220,10 @@ textarea.input {
   outline: 0;
 }
 
+.optionText {
+  flex: 1;
+}
+
 .option[data-highlighted] {
   background: var(--selected);
 }
@@ -255,6 +259,8 @@ textarea.input {
 
 .switch {
   position: relative;
+  display: inline-block;
+  vertical-align: middle;
   width: 32px;
   height: 20px;
   flex: none;

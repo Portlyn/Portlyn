@@ -32,7 +32,7 @@ func TestServiceUsesConfiguredRateLimiter(t *testing.T) {
 	limiter := &fakeRateLimiter{allowed: false}
 	service.SetRateLimiter(limiter)
 
-	if !service.isRateLimited(context.Background(), "user:1", time.Now().UTC()) {
+	if !service.isRateLimited(context.Background(), "user:1") {
 		t.Fatalf("expected configured limiter to block request")
 	}
 	if limiter.calls != 1 {

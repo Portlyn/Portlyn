@@ -39,6 +39,10 @@ func ResolveNodeTarget(service Service, rawTarget string) (NodeTarget, bool) {
 	if port := parsed.Port(); port != "" {
 		host = net.JoinHostPort(tunnelIP, port)
 	}
-	parsed.Host = net.JoinHostPort(tunnelIP, strconv.Itoa(ServiceTunnelPort(service.ID)))
+	port := service.tunnelPort
+	if port == 0 {
+		port = ServiceTunnelPort(service.ID)
+	}
+	parsed.Host = net.JoinHostPort(tunnelIP, strconv.Itoa(port))
 	return NodeTarget{URL: parsed.String(), Host: host}, true
 }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { liveOnly, liveReason, signInExpectingSuccess } from "./helpers";
+import { chooseIn, liveOnly, liveReason, signInExpectingSuccess } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -40,7 +40,8 @@ test.describe("domains and routing", () => {
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByText("More", { exact: true }).last().click();
     await page.getByLabel("Allowed networks").fill("203.0.113.0/24");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    // The open list hides the button from its role, but not from a mouse.
+    await page.locator("button", { hasText: /^Save$/ }).click();
     await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0, { timeout: 15_000 });
 
     await page.reload();
@@ -67,10 +68,8 @@ test.describe("domains and routing", () => {
     await expect(page.getByText("Everyone with an account")).toBeVisible();
 
     await page.getByRole("button", { name: "Edit", exact: true }).first().click();
-    await page.getByRole("radio", { name: "Only some groups" }).click();
-    await page.getByRole("combobox", { name: "Groups" }).click();
-    await page.getByRole("option", { name: "Admins" }).click();
-    await page.keyboard.press("Escape");
+    await page.getByRole("radio", { name: "Only some people or groups" }).click();
+    await chooseIn(page, "People and groups", "Admins");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0, { timeout: 15_000 });
     await page.reload();

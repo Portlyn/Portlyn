@@ -31,6 +31,8 @@ type RouteGrant struct {
 	Method         string `json:"method"`
 	Email          string `json:"email,omitempty"`
 	PINFingerprint string `json:"pin,omitempty"`
+	// VisitID is empty in cookies from before 1.8, which end by themselves.
+	VisitID string `json:"visit,omitempty"`
 }
 
 type RouteAccessClaims struct {
@@ -148,9 +150,6 @@ func (s *Service) BuildRouteForbiddenURL(ctx context.Context, serviceID uint, re
 
 func (s *Service) buildRouteFrontendURL(ctx context.Context, path string, serviceID uint, returnTo string) string {
 	base := s.currentFrontendBaseURL(ctx)
-	if base == "" {
-		base = s.oidcFrontendBase(ctx)
-	}
 	target, err := url.Parse(base + path)
 	if err != nil {
 		target = &url.URL{Path: path}
@@ -207,16 +206,15 @@ func (s *Service) PINFingerprint(pinHash string) string {
 	return hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
-func (s *Service) SetRouteAccessCookie(w http.ResponseWriter, grant RouteGrant) error {
+func (s *Service) setRouteAccessCookie(w http.ResponseWriter, grant RouteGrant, expiresAt time.Time) error {
 	now := time.Now().UTC()
-	grant.Email = strings.ToLower(strings.TrimSpace(grant.Email))
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, RouteAccessClaims{
 		RouteGrant: grant,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    s.issuer,
 			Subject:   fmt.Sprintf("route:%d", grant.ServiceID),
 			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(s.routeAuthTTL)),
+			ExpiresAt: jwt.NewNumericDate(expiresAt),
 		},
 	})
 	signed, err := token.SignedString(s.jwtSigningSecret)
@@ -230,7 +228,7 @@ func (s *Service) SetRouteAccessCookie(w http.ResponseWriter, grant RouteGrant) 
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   !s.allowInsecureDevMode,
-		MaxAge:   int(s.routeAuthTTL.Seconds()),
+		MaxAge:   int(expiresAt.Sub(now).Seconds()),
 	})
 	return nil
 }
@@ -254,7 +252,7 @@ func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, ema
 	}
 	email = strings.ToLower(strings.TrimSpace(email))
 	now := time.Now().UTC()
-	if s.isRateLimited(ctx, "route-email:"+strconv.FormatUint(uint64(serviceID), 10)+":"+email, now) {
+	if s.isRateLimited(ctx, "route-email:"+strconv.FormatUint(uint64(serviceID), 10)+":"+email) {
 		return nil, nil, ErrRateLimited
 	}
 	requests, err := s.loginTokens.CountRecentByEmailAndScope(ctx, email, domain.LoginTokenScopeRouteAccess, &serviceID, now.Add(-otpCfg.RequestWindow))
@@ -264,10 +262,7 @@ func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, ema
 	if requests >= int64(otpCfg.RequestLimit) {
 		return nil, nil, ErrRateLimited
 	}
-	code, err := randomCode(8)
-	if err != nil {
-		return nil, nil, err
-	}
+	code := emailCode()
 	item := &domain.LoginToken{
 		ServiceID:  &serviceID,
 		Email:      email,
@@ -288,7 +283,7 @@ func (s *Service) RequestRouteEmailCode(ctx context.Context, serviceID uint, ema
 		result.Code = code
 	}
 	return result, func(ctx context.Context) error {
-		return s.sendOTPEmail(ctx, email, code, item.ExpiresAt, true)
+		return s.sendOTPEmail(ctx, meta.Language, email, code, item.ExpiresAt, true)
 	}, nil
 }
 
@@ -309,22 +304,6 @@ func (s *Service) VerifyRouteEmailCode(ctx context.Context, serviceID uint, emai
 		return ErrOTPExpired
 	}
 	return s.loginTokens.MarkUsed(ctx, item.ID, now)
-}
-
-func (s *Service) oidcFrontendBase(ctx context.Context) string {
-	cfg := s.currentOIDCConfig(ctx)
-	if !cfg.Enabled {
-		return ""
-	}
-	return strings.TrimRight(frontendBaseFromRedirect(cfg.RedirectURL), "/")
-}
-
-func frontendBaseFromRedirect(redirectURL string) string {
-	parsed, err := url.Parse(strings.TrimSpace(redirectURL))
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return ""
-	}
-	return fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
 }
 
 func (s *Service) IssueRouteAccessBridgeToken(grant RouteGrant, host, returnTo string) (string, error) {

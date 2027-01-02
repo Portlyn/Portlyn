@@ -67,11 +67,6 @@
   display: block;
 }
 
-.filters {
-  display: flex;
-  gap: 8px;
-}
-
 .short {
   display: none;
 }
@@ -83,12 +78,5 @@
 
   .short {
     display: inline;
-  }
-}
-
-@media (max-width: 640px) {
-  .filters {
-    order: 5;
-    width: 100%;
   }
 }

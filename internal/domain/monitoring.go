@@ -4,10 +4,12 @@ import "time"
 
 const (
 	MonitorKindService     = "service"
+	MonitorKindTarget      = "target"
 	MonitorKindNode        = "node"
 	MonitorKindCertificate = "certificate"
 	MonitorKindUpdate      = "update"
 	MonitorKindBackup      = "backup"
+	MonitorKindTraffic     = "traffic"
 )
 
 // MonitorState is what the last check of a service, node or certificate found.

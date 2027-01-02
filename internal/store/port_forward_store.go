@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"portlyn/internal/domain"
+	"portlyn/internal/games"
 )
 
 const (
@@ -20,9 +21,14 @@ var ErrTunnelPortsExhausted = errors.New("no free tunnel ports left")
 
 type PortConflictError struct {
 	Name string
+	// ByHostname is true when both could share the port with a host name each.
+	ByHostname bool
 }
 
 func (e *PortConflictError) Error() string {
+	if e.ByHostname {
+		return fmt.Sprintf("port is already used by %q, both need a host name of their own to share it", e.Name)
+	}
 	return fmt.Sprintf("port is already used by %q", e.Name)
 }
 
@@ -63,8 +69,9 @@ func (s *PortForwardStore) Create(ctx context.Context, item *domain.PortForward)
 
 // Update moves the forward to a new tunnel port when its target changes. The
 // node keeps serving its last known mapping until it polls again, and reusing
-// the port would send new traffic to the old target in the meantime.
-func (s *PortForwardStore) Update(ctx context.Context, item *domain.PortForward) error {
+// the port would send new traffic to the old target in the meantime. Columns in
+// keep stay as they are in the database.
+func (s *PortForwardStore) Update(ctx context.Context, item *domain.PortForward, keep ...string) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current domain.PortForward
 		err := tx.First(&current, item.ID).Error
@@ -77,19 +84,17 @@ func (s *PortForwardStore) Update(ctx context.Context, item *domain.PortForward)
 		if err := reservePorts(tx, item, targetChanged(current, *item)); err != nil {
 			return err
 		}
-		return tx.Omit("Node", "created_at").Save(item).Error
+		return tx.Omit(append(keep, "Node", "created_at")...).Save(item).Error
 	})
 }
 
 func (s *PortForwardStore) Delete(ctx context.Context, id uint) error {
-	result := s.db.WithContext(ctx).Delete(&domain.PortForward{}, id)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := deleteStartPageLink(tx, id); err != nil {
+			return err
+		}
+		return deleteRow(tx, &domain.PortForward{}, id, "port_forward_id")
+	})
 }
 
 func targetChanged(a, b domain.PortForward) bool {
@@ -104,7 +109,7 @@ func reservePorts(tx *gorm.DB, item *domain.PortForward, newTunnelPort bool) err
 	}
 	for _, other := range others {
 		if item.Overlaps(other) {
-			return &PortConflictError{Name: other.Name}
+			return &PortConflictError{Name: other.Name, ByHostname: item.Game == games.MinecraftJava && other.Game == games.MinecraftJava}
 		}
 	}
 	if !newTunnelPort {

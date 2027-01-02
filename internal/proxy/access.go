@@ -6,79 +6,23 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
 	"portlyn/internal/auth"
 	"portlyn/internal/domain"
-	"portlyn/internal/limits"
+	"portlyn/internal/forwarded"
 )
 
-func (m *Manager) authorizeRequest(w http.ResponseWriter, r *http.Request, route Route) (*domain.User, []uint, bool) {
-	user, groupIDs, ok := m.enforceAccessMethod(w, r, route)
-	if !ok {
-		return nil, nil, false
-	}
-	method := normalizedAccessMethod(route.EffectiveMethod)
-	methodIsSelfSufficient := method == domain.AccessMethodPIN || method == domain.AccessMethodEmailCode
-	switch route.EffectivePolicy.AccessMode {
-	case "", domain.AccessModePublic:
-		return user, groupIDs, true
-	case domain.AccessModeAuthenticated, domain.AccessModeRestricted:
-		if user == nil && !methodIsSelfSufficient {
-			var status int
-			var authOK bool
-			user, groupIDs, status, authOK = m.authenticateProxyRequest(r)
-			if !authOK {
-				m.askToSignIn(w, r, route, status)
-				return nil, nil, false
-			}
-		}
-		return user, groupIDs, true
-	default:
-		writeProxyError(w, http.StatusForbidden, "forbidden", "unsupported access policy")
-		return nil, nil, false
-	}
-}
-
-func (m *Manager) enforceAccessMethod(w http.ResponseWriter, r *http.Request, route Route) (*domain.User, []uint, bool) {
-	switch normalizedAccessMethod(route.EffectiveMethod) {
-	case domain.AccessMethodSession:
-		return nil, nil, true
-	case domain.AccessMethodOIDCOnly:
-		user, groupIDs, status, ok := m.authenticateProxyRequest(r)
-		if ok && (user == nil || user.AuthProvider != domain.AuthProviderOIDC || !user.Active) {
-			ok, status = false, http.StatusUnauthorized
-		}
-		if !ok {
-			m.askToSignIn(w, r, route, status)
-			return nil, nil, false
-		}
-		return user, groupIDs, true
-	case domain.AccessMethodPIN, domain.AccessMethodEmailCode:
-		claims, err := m.auth.RouteAccessCookieClaims(r, route.ServiceID)
-		if err != nil || !m.grantStillHolds(claims.RouteGrant, route) {
-			m.askToSignIn(w, r, route, http.StatusUnauthorized)
-			return nil, nil, false
-		}
-		return nil, nil, true
-	default:
-		writeProxyError(w, http.StatusForbidden, "forbidden", "unsupported access method")
-		return nil, nil, false
-	}
-}
-
-// grantStillHolds compares access given earlier with the settings of today.
 func (m *Manager) grantStillHolds(grant auth.RouteGrant, route Route) bool {
-	method := normalizedAccessMethod(route.EffectiveMethod)
+	method := route.Terms.Method
 	if grant.Method != method {
 		return false
 	}
 	if method == domain.AccessMethodEmailCode {
-		return routeEmailAllowed(grant.Email, route.EffectiveMethodConfig)
+		return routeEmailAllowed(grant.Email, route.Terms.Config)
 	}
-	pinHash, _ := route.EffectiveMethodConfig["pin_hash"].(string)
+	pinHash, _ := route.Terms.Config["pin_hash"].(string)
 	return pinHash != "" && grant.PINFingerprint == m.auth.PINFingerprint(pinHash)
 }
 
@@ -116,194 +60,41 @@ func routeEmailAllowed(email string, config domain.JSONObject) bool {
 	return true
 }
 
-func (m *Manager) authenticateProxyRequest(r *http.Request) (*domain.User, []uint, int, bool) {
-	host := normalizeHost(r.Host)
-	var (
-		user     *domain.User
-		groupIDs []uint
-		session  *domain.Session
-		err      error
-	)
-	if m.isAdminHost(host) {
-		user, groupIDs, session, err = m.auth.AuthenticateRequest(r.Context(), r)
-	} else {
-		user, groupIDs, session, err = m.auth.AuthenticateHostRequest(r.Context(), r, host)
-	}
-	if err != nil {
-		return nil, nil, http.StatusUnauthorized, false
-	}
-	if !m.auth.BootstrapAccessAllowed(r.Context(), user, session) {
-		return nil, nil, http.StatusForbidden, false
-	}
-	return user, groupIDs, http.StatusOK, true
-}
-
 // askToSignIn sends people to the sign-in page. Scripts and apps cannot use one,
-// they get the status instead.
-func (m *Manager) askToSignIn(w http.ResponseWriter, r *http.Request, route Route, status int) {
+// they get the status instead. It tells whether it sent somebody there.
+func (m *Manager) askToSignIn(w http.ResponseWriter, r *http.Request, route Route, status int) bool {
+	if status == http.StatusServiceUnavailable {
+		refuse(w, r, status, "database_unavailable", "accounts cannot be checked right now", notAnswering(route))
+		return false
+	}
 	if !wantsHTML(r) {
+		// Many clients only send a password after they were asked. A browser would
+		// ask the user for it whenever a page loads something in the background.
+		if status == http.StatusUnauthorized && !fromBrowser(r) {
+			w.Header().Set("WWW-Authenticate", `Basic realm="Portlyn"`)
+		}
 		writeProxyError(w, status, statusCode(status), statusMessage(status))
-		return
+		return false
 	}
 	if !domain.LoginAllowedOnHost(route.Service, normalizeHost(r.Host)) {
-		writeVisitorPage(w, http.StatusForbidden, visitorPage{Title: "No sign-in at this address"})
-		return
+		writeVisitorPage(w, r, http.StatusForbidden, visitorPage{Title: say("page.noSignIn")})
+		return false
 	}
 	location := m.auth.BuildRouteLoginURL(r.Context(), route.ServiceID, m.requestURL(r))
 	w.Header().Set("Location", location)
 	w.WriteHeader(http.StatusFound)
+	return true
+}
+
+// fromBrowser also looks at the name, over plain HTTP browsers leave out Sec-Fetch.
+func fromBrowser(r *http.Request) bool {
+	return r.Header.Get("Sec-Fetch-Mode") != "" || strings.HasPrefix(r.UserAgent(), "Mozilla/")
 }
 
 func (m *Manager) redirectToRouteForbidden(w http.ResponseWriter, r *http.Request, route Route) {
 	location := m.auth.BuildRouteForbiddenURL(r.Context(), route.ServiceID, m.requestURL(r))
 	w.Header().Set("Location", location)
 	w.WriteHeader(http.StatusFound)
-}
-
-// enforceLimits refuses the visitor and returns the limit that did it.
-func (m *Manager) enforceLimits(w http.ResponseWriter, r *http.Request, route Route) limits.Reason {
-	clientIP, err := m.realClientIP(r)
-	if err != nil {
-		writeProxyError(w, http.StatusForbidden, "forbidden", "unable to determine client ip")
-		return "client_address_unknown"
-	}
-	reason := m.limits.Check(route.limits(), clientIP)
-	switch reason {
-	case "":
-		return ""
-	case limits.CrowdSecUnavailable:
-		refuse(w, r, http.StatusServiceUnavailable, "reputation_unavailable", "reputation cannot be evaluated", notAvailable(route))
-	case limits.NoDatabase:
-		refuse(w, r, http.StatusServiceUnavailable, "geoip_unavailable", "geo restriction cannot be evaluated", notAvailable(route))
-	default:
-		if reason == limits.CrowdSec && m.metrics != nil {
-			m.metrics.ObserveReputationBlock()
-		}
-		refuse(w, r, http.StatusForbidden, "forbidden", "client address is refused: "+string(reason), notFromHere(route, clientIP.String()))
-	}
-	return reason
-}
-
-func (r Route) limits() limits.Rules {
-	return limits.Rules{
-		Allow:            r.AllowPrefixes,
-		Block:            r.BlockPrefixes,
-		AllowedCountries: r.AllowedCountries,
-		BlockedCountries: r.BlockedCountries,
-		BlockedASNs:      r.BlockedASNs,
-	}
-}
-
-func (m *Manager) enforceAccessWindows(w http.ResponseWriter, r *http.Request, route Route) bool {
-	if len(route.CompiledWindows) == 0 {
-		return true
-	}
-	now := time.Now().UTC()
-	for _, window := range route.CompiledWindows {
-		if accessWindowMatches(window, now) {
-			return true
-		}
-	}
-	refuse(w, r, http.StatusForbidden, "outside_access_window", "service is outside its configured access window", closedPage(route, now))
-	return false
-}
-
-func EffectiveAccessForService(service domain.Service) (domain.AccessPolicy, string, domain.JSONObject, *domain.ServiceGroup) {
-	sort.Slice(service.ServiceGroups, func(i, j int) bool {
-		return service.ServiceGroups[i].ID < service.ServiceGroups[j].ID
-	})
-	serviceMethod := strings.TrimSpace(service.AccessMethod)
-	if !service.UseGroupPolicy {
-		return normalizedPolicy(domain.AccessPolicy{
-				AccessMode:           service.AccessMode,
-				AllowedRoles:         service.AllowedRoles,
-				AllowedGroups:        service.AllowedGroups,
-				AllowedServiceGroups: service.AllowedServiceGroups,
-			}, service.AuthPolicy),
-			normalizedAccessMethod(serviceMethod),
-			cloneJSONObject(service.AccessMethodConfig),
-			nil
-	}
-	for _, group := range service.ServiceGroups {
-		if strings.TrimSpace(group.DefaultAccessPolicy.AccessMode) != "" || strings.TrimSpace(group.AccessMethod) != "" {
-			copyGroup := group
-			method := strings.TrimSpace(group.AccessMethod)
-			config := cloneJSONObject(group.AccessMethodConfig)
-			if serviceMethod != "" {
-				method = serviceMethod
-				config = cloneJSONObject(service.AccessMethodConfig)
-			}
-			return normalizedPolicy(group.DefaultAccessPolicy, service.AuthPolicy), normalizedAccessMethod(method), config, &copyGroup
-		}
-	}
-	return normalizedPolicy(domain.AccessPolicy{}, service.AuthPolicy), normalizedAccessMethod(serviceMethod), cloneJSONObject(service.AccessMethodConfig), nil
-}
-
-func effectiveAccessForService(service domain.Service) (domain.AccessPolicy, string, domain.JSONObject, *domain.ServiceGroup) {
-	return EffectiveAccessForService(service)
-}
-
-func normalizedPolicy(policy domain.AccessPolicy, legacy string) domain.AccessPolicy {
-	if strings.TrimSpace(policy.AccessMode) == "" {
-		switch legacy {
-		case domain.AuthPolicyPublic:
-			policy.AccessMode = domain.AccessModePublic
-		case domain.AuthPolicyAdminOnly:
-			policy.AccessMode = domain.AccessModeRestricted
-			policy.AllowedRoles = domain.JSONStringSlice{domain.RoleAdmin}
-		default:
-			policy.AccessMode = domain.AccessModeAuthenticated
-		}
-	}
-	return policy
-}
-
-func normalizedAccessMethod(value string) string {
-	switch strings.TrimSpace(value) {
-	case "", domain.AccessMethodSession:
-		return domain.AccessMethodSession
-	case domain.AccessMethodOIDCOnly:
-		return domain.AccessMethodOIDCOnly
-	case domain.AccessMethodPIN:
-		return domain.AccessMethodPIN
-	case domain.AccessMethodEmailCode:
-		return domain.AccessMethodEmailCode
-	default:
-		return domain.AccessMethodSession
-	}
-}
-
-func cloneJSONObject(value domain.JSONObject) domain.JSONObject {
-	if len(value) == 0 {
-		return domain.JSONObject{}
-	}
-	out := make(domain.JSONObject, len(value))
-	for key, item := range value {
-		out[key] = item
-	}
-	return out
-}
-
-// AllowedByRestrictedPolicy refuses everybody while no role and no group is chosen.
-func AllowedByRestrictedPolicy(user *domain.User, groupIDs []uint, policy domain.AccessPolicy) bool {
-	if user == nil {
-		return false
-	}
-	for _, role := range policy.AllowedRoles {
-		if role == user.Role {
-			return true
-		}
-	}
-	groupSet := make(map[uint]struct{}, len(groupIDs))
-	for _, id := range groupIDs {
-		groupSet[id] = struct{}{}
-	}
-	for _, groupID := range policy.AllowedGroups {
-		if _, ok := groupSet[groupID]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 func accessWindowMatches(window compiledAccessWindow, now time.Time) bool {
@@ -332,10 +123,8 @@ func AccessWindowsOpen(windows []domain.AccessWindow, at time.Time) (bool, error
 
 // ValidateService finds settings that the proxy could not work with.
 func ValidateService(service domain.Service) error {
-	for name, networks := range map[string][]string{"allowed networks": service.IPAllowlist, "blocked networks": service.IPBlocklist} {
-		if _, err := compileCIDRs(networks); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
+	if err := checkAddressLists(service.IPAllowlist, service.IPBlocklist); err != nil {
+		return err
 	}
 	if _, err := compileAccessWindows(service.AccessWindows); err != nil {
 		return fmt.Errorf("hours: %w", err)
@@ -343,7 +132,7 @@ func ValidateService(service domain.Service) error {
 	if _, err := compileAccessRules(service.AccessRules); err != nil {
 		return fmt.Errorf("access rules: %w", err)
 	}
-	return nil
+	return validateDelivery(service)
 }
 
 func parseClientIP(remoteAddr string) (netip.Addr, error) {
@@ -373,13 +162,7 @@ func (m *Manager) forwardedClientIP(r *http.Request) (netip.Addr, bool) {
 	if !m.requestFromTrustedProxy(r) {
 		return netip.Addr{}, false
 	}
-	// HAProxy adds a line of its own after the one the visitor sent.
-	chain := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
-	if addr, ok := clientIPFromForwardedChain(chain, m.trustedProxyCIDRs); ok {
-		return addr, true
-	}
-	addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-Ip")))
-	return addr, err == nil
+	return forwarded.ClientIP(r.Header, m.trustedProxyCIDRs)
 }
 
 // adminClientIP is empty when a front proxy does not say who is behind it, or

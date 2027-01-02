@@ -23,14 +23,25 @@ System, then Backup, then Download. Or on the server:
 sudo portlyn backup hub.backup
 ```
 
-With Docker:
+With one container:
 
 ```bash
-docker compose --env-file .env.docker exec portlyn /app/server backup /data/hub.backup
+docker exec -it portlyn portlyn backup /data/hub.backup
+docker cp portlyn:/data/hub.backup .
+```
+
+With the Compose stack:
+
+```bash
+docker compose --env-file .env.docker exec portlyn portlyn backup /data/hub.backup
 docker compose --env-file .env.docker cp portlyn:/data/hub.backup .
 ```
 
+The request log is not in the backup. Copy the folder `requests` of the data directory if you want to keep it.
+
 ## Restore
+
+A new hub without an account can restore on its [setup page](/start/install/#first-start) and needs none of this. Sign-in providers come with the backup, but they lead to the address of the dashboard. If that address does not reach the new hub yet and passwords are turned off, sign in with [`portlyn rescue`](/operations/break-glass/).
 
 Stop the hub, restore, start it again. The data that was there before is kept as `before-restore-<time>.backup`.
 
@@ -40,9 +51,20 @@ sudo portlyn restore hub.backup
 sudo systemctl start portlyn
 ```
 
-With Docker:
+With one container. The hub in the container has to be able to read the file:
 
 ```bash
+chmod a+r hub.backup
+docker stop portlyn
+docker run --rm -it -v portlyn:/data -v "$PWD/hub.backup:/hub.backup:ro" \
+  ghcr.io/portlyn/portlyn:1 restore /hub.backup
+docker start portlyn
+```
+
+With the Compose stack:
+
+```bash
+chmod a+r hub.backup
 docker compose --env-file .env.docker stop portlyn
 docker compose --env-file .env.docker run --rm -v "$PWD/hub.backup:/hub.backup:ro" portlyn restore /hub.backup
 docker compose --env-file .env.docker up -d
@@ -54,4 +76,8 @@ The passphrase is asked for, or taken from `PORTLYN_BACKUP_PASSPHRASE`.
 
 ## Updates
 
-Before an update changes a SQLite database, the hub keeps a copy as `portlyn.db.before-<time>`. When `portlyn update` installs a version that does not start, the old version and that copy come back by themselves. With Docker, set the previous image tag, stop the hub, move the copy to `portlyn.db` and start it again.
+Before an update changes a SQLite database, the hub keeps a copy as `portlyn.db.before-<time>`. When `portlyn update` installs a version that does not start, the old version and that copy come back by themselves.
+
+To go back by hand, stop the hub, delete `portlyn.db-wal` and `portlyn.db-shm`, move the copy to `portlyn.db` and start the previous version. With Docker that is the previous image tag. Never start an old version with the database of a newer one. It does not know the newer limits and can let in people whom they keep out.
+
+PostgreSQL has no such copy. Make a [backup](#download-a-backup) or a dump before an update.

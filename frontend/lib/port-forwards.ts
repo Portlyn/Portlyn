@@ -1,7 +1,10 @@
+import { type Game, sidePorts } from "@/lib/games";
 import { limitFields, type Limits, limitsOf } from "@/lib/limits";
+import { type StartPageDraft, startPageFields, startPageOf } from "@/lib/start-page";
 import type { PortForward, PortForwardPayload, PortProtocol } from "@/lib/types";
 
 export const MAX_PORTS = 100;
+export const MINECRAFT = "minecraft-java";
 
 export interface PortRange {
   start: number;
@@ -41,22 +44,6 @@ export function formatBytes(bytes: number) {
   return `${value.toFixed(unit === 0 || value >= 100 ? 0 : 1)} ${units[unit]}`;
 }
 
-export interface PortPreset {
-  label: string;
-  protocol: PortProtocol;
-  ports: string;
-}
-
-export const portPresets: PortPreset[] = [
-  { label: "Minecraft Java", protocol: "tcp", ports: "25565" },
-  { label: "Minecraft Bedrock", protocol: "udp", ports: "19132" },
-  { label: "Valheim", protocol: "udp", ports: "2456-2457" },
-  { label: "Factorio", protocol: "udp", ports: "34197" },
-  { label: "Palworld", protocol: "udp", ports: "8211" },
-  { label: "Terraria", protocol: "tcp", ports: "7777" },
-  { label: "Counter-Strike 2", protocol: "udp", ports: "27015" }
-];
-
 export interface PortForwardDraft {
   name: string;
   protocol: PortProtocol;
@@ -64,8 +51,15 @@ export interface PortForwardDraft {
   targetHost: string;
   targetPort: string;
   nodeID: string | null;
-  proxyProtocol: boolean;
+  /** Version of the PROXY protocol header, null to send none. */
+  proxyProtocol: "1" | "2" | null;
+  game: string | null;
+  hostname: string;
+  /** Missing while the port is open to others, a link may close it before the form is saved. */
+  joinRequired?: boolean;
+  startPage: StartPageDraft;
   limits: Limits;
+  staysOpen: boolean;
 }
 
 export function draftFrom(item?: PortForward | null): PortForwardDraft {
@@ -76,8 +70,13 @@ export function draftFrom(item?: PortForward | null): PortForwardDraft {
     targetHost: item?.target_host ?? "",
     targetPort: item && item.target_port !== item.listen_port ? String(item.target_port) : "",
     nodeID: item?.node_id ? String(item.node_id) : null,
-    proxyProtocol: item?.proxy_protocol ?? false,
-    limits: limitsOf(item)
+    proxyProtocol: item?.proxy_protocol ? (item.proxy_protocol_version === 1 ? "1" : "2") : null,
+    game: item?.game || null,
+    hostname: item?.hostname ?? "",
+    joinRequired: item?.join_required || undefined,
+    startPage: startPageOf(item),
+    limits: limitsOf(item),
+    staysOpen: item?.stays_open ?? false
   };
 }
 
@@ -95,7 +94,36 @@ export function payloadFrom(draft: PortForwardDraft, isEdit: boolean): PortForwa
     target_host: draft.targetHost.trim(),
     target_port: target.start,
     ...(draft.nodeID ? { node_id: Number(draft.nodeID) } : isEdit ? { clear_node_id: true } : {}),
-    proxy_protocol: draft.protocol !== "udp" && draft.proxyProtocol,
-    ...limitFields(draft.limits)
+    proxy_protocol: draft.protocol !== "udp" && draft.proxyProtocol !== null,
+    ...(draft.proxyProtocol ? { proxy_protocol_version: Number(draft.proxyProtocol) } : {}),
+    game: draft.game ?? "",
+    hostname: draft.game === MINECRAFT ? draft.hostname.trim() : "",
+    join_required: draft.joinRequired,
+    ...startPageFields(draft.startPage),
+    ...limitFields(draft.limits),
+    stays_open: draft.staysOpen
   };
+}
+
+/** A new game server may need more than one forward. The one players type comes first. */
+export function payloadsFrom(draft: PortForwardDraft, games: Game[], isEdit: boolean): PortForwardPayload[] | null {
+  const main = payloadFrom(draft, isEdit);
+  if (!main) {
+    return null;
+  }
+  const game = isEdit ? undefined : games.find((entry) => entry.id === draft.game);
+  const others = game ? sidePorts(game) : [];
+  return [
+    main,
+    ...others.map((ports) => ({
+      ...main,
+      name: `${main.name} ${formatPortRange(ports.first, ports.count)}`,
+      protocol: ports.protocol,
+      listen_port: ports.first,
+      port_count: ports.count,
+      target_port: ports.first,
+      proxy_protocol: ports.protocol !== "udp" && main.proxy_protocol,
+      ...startPageFields(startPageOf())
+    }))
+  ];
 }

@@ -22,10 +22,12 @@ import { usePathname } from "next/navigation";
 import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { PlainShell } from "@/components/shell/plain-shell";
+import { LockdownBanner } from "@/components/lockdown/lockdown-banner";
 import { Search, useSearchShortcut } from "@/components/shell/search";
 import { UpdateNotice, useUpdateStatus } from "@/components/shell/update-notice";
 import { Button } from "@/components/ui/button";
 import { Menu, type MenuEntry } from "@/components/ui/menu";
+import { useT } from "@/lib/language";
 import { homeFor, normalizePath, type Section, sectionOf, sections } from "@/lib/navigation";
 import { applyTheme, readTheme, type ThemeChoice } from "@/lib/theme";
 import type { User } from "@/lib/types";
@@ -44,12 +46,13 @@ const icons: Record<Section["icon"], ReactElement> = {
 function useAccountMenu(logout: () => void, isAdmin: boolean): MenuEntry[] {
   const [theme, setTheme] = useState<ThemeChoice>("dark");
   useEffect(() => setTheme(readTheme()), []);
+  const t = useT();
   const next = theme === "light" ? "dark" : "light";
   return [
     isAdmin && { label: "Your apps", icon: <IconLayoutGrid />, href: "/apps" },
-    { label: "Account and security", icon: <IconShieldLock />, href: "/security" },
+    { label: t("account.title"), icon: <IconShieldLock />, href: "/security" },
     {
-      label: next === "light" ? "Light theme" : "Dark theme",
+      label: next === "light" ? t("account.light") : t("account.dark"),
       icon: next === "light" ? <IconSun /> : <IconMoon />,
       onSelect: () => {
         applyTheme(next);
@@ -57,7 +60,7 @@ function useAccountMenu(logout: () => void, isAdmin: boolean): MenuEntry[] {
       }
     },
     "line",
-    { label: "Sign out", icon: <IconLogout />, onSelect: logout }
+    { label: t("account.signOut"), icon: <IconLogout />, onSelect: logout }
   ];
 }
 
@@ -67,6 +70,7 @@ function initials(user: User) {
 
 export function Shell({ children, user, logout }: { children: ReactNode; user: User; logout: () => void }) {
   const pathname = usePathname();
+  const t = useT();
   const path = normalizePath(pathname);
   const current = sectionOf(pathname);
   const isAdmin = user.role === "admin";
@@ -75,7 +79,8 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
   const [updateOpen, setUpdateOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const search = useCallback(() => setSearching(true), []);
-  useSearchShortcut(search, isAdmin);
+  // The start page has a search of its own.
+  useSearchShortcut(search, isAdmin && path !== "/apps");
   const tabs = current?.pages.some((page) => page.href === path) ? current.pages : [];
 
   const link = (section: Section) => (
@@ -98,11 +103,11 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
     <Menu
       side={side}
       trigger={
-        <button type="button" className={styles.user} aria-label="Account">
+        <button type="button" className={styles.user} aria-label={t("account.menu")}>
           <span className={styles.avatar}>{initials(user)}</span>
           <span>
             <span>{user.display_name || user.email}</span>
-            <small>{isAdmin ? "Admin" : "Viewer"}</small>
+            <small>{isAdmin ? "Admin" : t("account.role")}</small>
           </span>
         </button>
       }
@@ -152,6 +157,7 @@ export function Shell({ children, user, logout }: { children: ReactNode; user: U
             </nav>
           </div>
         ) : null}
+        {isAdmin ? <LockdownBanner /> : null}
         <div className={styles.content}>{children}</div>
       </main>
 

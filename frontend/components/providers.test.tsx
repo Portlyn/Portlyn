@@ -78,3 +78,11 @@ it("leaves for the sign-in page only after the session has ended", async () => {
   await waitFor(() => expect(router.push).toHaveBeenCalledWith("/login"));
   await waitFor(() => expect(screen.queryByText("lena@example.com")).toBeNull());
 });
+
+it("opens a rescue link also while the account setup is not finished", async () => {
+  globalThis.fetch = vi
+    .fn()
+    .mockImplementation(async () => new Response(JSON.stringify({ email: "lena@example.com", role: "admin", must_change_password: true })));
+  open("/rescue#token");
+  expect(await screen.findByText("lena@example.com")).toBeInTheDocument();
+});

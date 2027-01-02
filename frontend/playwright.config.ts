@@ -10,10 +10,11 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   workers: 1,
   reporter: process.env.CI ? "github" : "list",
+  expect: { timeout: 10_000 },
   use: {
     baseURL,
+    actionTimeout: 10_000,
     trace: "retain-on-failure",
-    video: "retain-on-failure",
     screenshot: "only-on-failure",
     ignoreHTTPSErrors: true,
   },

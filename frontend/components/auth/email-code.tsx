@@ -8,6 +8,7 @@ import { useSubmit } from "@/components/auth/use-submit";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { toast } from "@/components/ui/toast";
+import { useT } from "@/lib/language";
 
 /** Second step of signing in with a code by email. Must not tell whether the address has access. */
 export function EmailCode({
@@ -28,33 +29,34 @@ export function EmailCode({
   verify: (code: string) => Promise<unknown>;
   onBack: () => void;
 }) {
+  const t = useT();
   const { busy, error, run } = useSubmit();
   const [shownCode, setShownCode] = useState(sentCode);
 
   const again = async () => {
-    if (await run("request", async () => setShownCode(await request()), "The code could not be requested.")) {
-      toast.success("Requested again");
+    if (await run("request", async () => setShownCode(await request()), t("code.requestFailed"))) {
+      toast.success(t("code.requestedAgain"));
     }
   };
 
   return (
-    <AuthFrame {...look} title="Check your email" note={`If ${email} has access, a code is on its way.`}>
-      {shownCode ? <Notice tone="plain">Development code: {shownCode}</Notice> : null}
+    <AuthFrame {...look} title={t("code.title")} note={t("code.note", { email })}>
+      {shownCode ? <Notice tone="plain">{t("code.development", { code: shownCode })}</Notice> : null}
       <CodeForm
         length={8}
         letters
-        label="Code"
+        label={t("code.label")}
         submitLabel={submitLabel}
         busy={busy === "verify"}
         error={error}
-        onSubmit={(code) => run("verify", () => verify(code), "The code could not be checked.")}
+        onSubmit={(code) => run("verify", () => verify(code), t("code.checkFailed"))}
       >
         <Links>
           <Button variant="link" onClick={() => void again()} disabled={busy !== null}>
-            Send again
+            {t("code.again")}
           </Button>
           <Button variant="link" onClick={onBack}>
-            Change address
+            {t("code.changeAddress")}
           </Button>
         </Links>
       </CodeForm>

@@ -2,28 +2,35 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
 
+	"portlyn/internal/access"
 	"portlyn/internal/accesslog"
 	"portlyn/internal/audit"
 	"portlyn/internal/auth"
 	"portlyn/internal/clientcert"
 	"portlyn/internal/domain"
+	"portlyn/internal/forwarded"
 	"portlyn/internal/geoip"
 	"portlyn/internal/limits"
+	"portlyn/internal/lockdown"
 	"portlyn/internal/observability"
+	"portlyn/internal/webterm"
 )
 
 type Manager struct {
@@ -32,6 +39,7 @@ type Manager struct {
 	cache                     ConfigCache
 	bus                       ConfigBus
 	auth                      *auth.Service
+	connections               connections
 	audit                     *audit.Logger
 	logger                    *slog.Logger
 	transport                 *http.Transport
@@ -52,11 +60,22 @@ type Manager struct {
 	tunnelTransport           *http.Transport
 	tunnelDialer              TunnelDialer
 	limits                    limits.Checker
+	lockdown                  *lockdown.Switch
 	clientCertHeaderSecret    string
 	accessLog                 *accesslog.Recorder
 	deniedAudit               *denialThrottle
 	forwarders                *forwarderDetector
+	terminals                 *webterm.Gateway
+	hidden                    hiddenVisitors
 	forwarderHook             func(context.Context, domain.ForwarderReport)
+	visits                    *visitTracker
+	clientCerts               ClientCertChecker
+	targets                   *targetBook
+	wakes                     wakeBook
+	look                      lookSource
+	dashboardHosts            atomic.Pointer[[]string]
+	changes                   ChangeSource
+	changeListeners           []func(context.Context)
 }
 
 type RuntimeRoute struct {
@@ -77,27 +96,25 @@ type RuntimeRoute struct {
 type Route struct {
 	// Broken services answer with an error, so that a service with a shorter path
 	// on the same host does not take over their requests.
-	Broken                bool
-	ServiceID             uint
-	ServiceName           string
-	Host                  string
-	Path                  string
-	TargetURL             string
-	TLSMode               string
-	Service               domain.Service
-	EffectivePolicy       domain.AccessPolicy
-	EffectiveMethod       string
-	EffectiveMethodConfig domain.JSONObject
-	InheritedFromGroup    *domain.ServiceGroup
-	AllowPrefixes         []netip.Prefix
-	BlockPrefixes         []netip.Prefix
-	AllowedCountries      []string
-	BlockedCountries      []string
-	BlockedASNs           []uint
-	CompiledWindows       []compiledAccessWindow
-	AccessRules           []compiledAccessRule
-	DeploymentRevision    uint64
-	ReverseProxyHandler   http.Handler
+	Broken              bool
+	ServiceID           uint
+	ServiceName         string
+	Host                string
+	Path                string
+	TargetURL           string
+	TLSMode             string
+	Service             domain.Service
+	Terms               access.Terms
+	InheritedFromGroup  *domain.ServiceGroup
+	Limits              limits.Rules
+	CompiledWindows     []compiledAccessWindow
+	AccessRules         []compiledAccessRule
+	DeploymentRevision  uint64
+	Standby             standby
+	ReverseProxyHandler http.Handler
+	OpenedByKey         *domain.ServiceKey
+	// Targets replaces the handler for services with several targets.
+	Targets []RouteTarget
 }
 
 type compiledAccessWindow struct {
@@ -109,18 +126,22 @@ type compiledAccessWindow struct {
 }
 
 type ManagerOptions struct {
-	LocalCacheTTL               time.Duration
-	LocalCacheCapacity          int
-	AdminHost                   string
-	TrustedProxyCIDRs           []string
-	BootstrapAdminEnabled       bool
-	BootstrapAdminAllowRemote   bool
-	AdminUITargetURL            string
-	AdminAPITargetURL           string
-	EmbeddedAdminUI             http.Handler
-	EmbeddedAdminUIScriptHashes []string
+	LocalCacheTTL             time.Duration
+	LocalCacheCapacity        int
+	AdminHost                 string
+	TrustedProxyCIDRs         []string
+	BootstrapAdminEnabled     bool
+	BootstrapAdminAllowRemote bool
+	AdminUITargetURL          string
+	AdminAPITargetURL         string
+	EmbeddedAdminUI           http.Handler
+	// EmbeddedAdminUIScriptHashes gives the hashes of the inline scripts of a page.
+	EmbeddedAdminUIScriptHashes func(address string) []string
 	TunnelDialer                TunnelDialer
 	Limits                      limits.Checker
+	Lockdown                    *lockdown.Switch
+	Changes                     ChangeSource
+	ContainerGateway            netip.Addr
 	ServiceDeploymentStore      ServiceDeploymentStore
 	BlockPrivateUpstreams       bool
 	ClientCertHeaderSecret      string
@@ -161,11 +182,10 @@ func ownAPITransport() *http.Transport {
 func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, authService *auth.Service, auditLogger *audit.Logger, logger *slog.Logger, metrics *observability.Metrics, options ManagerOptions) *Manager {
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   10 * time.Second,
+		DialContext: quickWhenSeveral((&net.Dialer{
 			KeepAlive: 30 * time.Second,
 			Control:   makeDialControl(options.BlockPrivateUpstreams),
-		}).DialContext,
+		}).DialContext),
 		MaxIdleConns:          512,
 		MaxIdleConnsPerHost:   128,
 		MaxConnsPerHost:       0,
@@ -175,6 +195,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		ResponseHeaderTimeout: responseTimeout,
 		ForceAttemptHTTP2:     true,
 	}
+	noticeSilence(transport, silentTarget)
 	if options.LocalCacheTTL <= 0 {
 		options.LocalCacheTTL = 5 * time.Second
 	}
@@ -186,7 +207,7 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 	if options.TunnelDialer != nil {
 		dialer := options.TunnelDialer
 		tunnelTransport = &http.Transport{
-			DialContext:           dialer.DialContext,
+			DialContext:           quickWhenSeveral(dialer.DialContext),
 			MaxIdleConns:          128,
 			MaxIdleConnsPerHost:   32,
 			IdleConnTimeout:       90 * time.Second,
@@ -194,10 +215,13 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 			ExpectContinueTimeout: 1 * time.Second,
 			ResponseHeaderTimeout: responseTimeout,
 		}
+		noticeSilence(tunnelTransport, silentTarget)
 	}
 
 	manager := &Manager{
 		forwarders:                newForwarderDetector(),
+		hidden:                    hiddenVisitors{gateway: options.ContainerGateway},
+		targets:                   newTargetBook(),
 		routes:                    routingStore,
 		services:                  options.ServiceDeploymentStore,
 		cache:                     cache,
@@ -217,15 +241,20 @@ func NewManager(routingStore RoutingStore, cache ConfigCache, bus ConfigBus, aut
 		tunnelTransport:           tunnelTransport,
 		tunnelDialer:              options.TunnelDialer,
 		limits:                    options.Limits,
+		lockdown:                  options.Lockdown,
 		clientCertHeaderSecret:    options.ClientCertHeaderSecret,
 		accessLog:                 options.AccessLog,
 		deniedAudit:               newDenialThrottle(time.Minute, 60),
+		visits:                    newVisitTracker(),
+		changes:                   options.Changes,
+		look:                      lookSource{auth: authService},
 	}
 	if options.EmbeddedAdminUI != nil {
 		manager.adminUI = withStaticSecurityHeaders(options.EmbeddedAdminUI, options.EmbeddedAdminUIScriptHashes)
 	} else {
 		manager.adminUI = manager.adminProxy(options.AdminUITargetURL, transport)
 	}
+	manager.adminUI = withOfflinePage(manager.adminUI)
 	manager.adminAPI = manager.adminProxy(options.AdminAPITargetURL, ownAPITransport())
 	return manager
 }
@@ -242,6 +271,10 @@ func (m *Manager) Start(ctx context.Context) {
 	m.startOnce.Do(func() {
 		if m.forwarders != nil {
 			go m.runForwarderDetection(ctx)
+		}
+		go m.watchVisits(ctx)
+		if m.changes != nil {
+			go m.watchChanges(ctx)
 		}
 		if m.bus == nil {
 			return
@@ -287,12 +320,12 @@ func (m *Manager) InvalidateHost(ctx context.Context, host string) error {
 			invalidate = func() error { return m.cache.InvalidateAll(ctx) }
 		}
 		if err := invalidate(); err != nil {
-			return err
+			m.sharedCacheFailed(err)
 		}
 	}
 	if m.bus != nil {
 		if err := m.bus.PublishRouteChanged(ctx, host); err != nil {
-			return err
+			m.sharedCacheFailed(err)
 		}
 	}
 	if m.metrics != nil {
@@ -378,22 +411,25 @@ func (m *Manager) RuntimeRoutes() []RuntimeRoute {
 func (m *Manager) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		startedAt := time.Now()
-		writer := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		r = m.look.attach(r)
+		meter := &requestMeter{}
+		writer := middleware.NewWrapResponseWriter(meter.wrap(w, r), r.ProtoMajor)
 		var matchedRoute *Route
 		var matchedRule *compiledAccessRule
 		var user *domain.User
+		var way string
 		outcome := "proxied"
 		reason := "upstream"
 
 		defer func() {
-			m.logAccess(r, writer, startedAt, matchedRoute, matchedRule, user, outcome, reason)
+			m.logAccess(r, writer, meter, startedAt, matchedRoute, matchedRule, user, way, outcome, reason)
 		}()
 
 		canonicalPath, ok := canonicalRequestPath(r.URL.Path)
 		if !ok {
 			outcome = "denied"
 			reason = "non_canonical_path"
-			writeProxyError(writer, http.StatusBadRequest, "invalid_path", "request path must not contain dot segments")
+			writeProxyError(writer, http.StatusBadRequest, "invalid_path", "request path must not contain dot segments or control characters")
 			return
 		}
 
@@ -407,9 +443,12 @@ func (m *Manager) Handler() http.Handler {
 			reason = "route_access_bridge"
 			return
 		}
-		if m.handleMagicLink(writer, r) {
+		if handled, refused := m.handleMagicLink(writer, r); handled {
 			outcome = "magic_link"
 			reason = "magic_link"
+			if refused != "" {
+				outcome, reason = refusalOutcome(refused), refused
+			}
 			return
 		}
 
@@ -418,6 +457,7 @@ func (m *Manager) Handler() http.Handler {
 
 		if m.allowAdminHost(host, r) {
 			sanitizePortlynIdentityHeaders(r.Header)
+			m.markUnknownClient(r)
 			if fingerprint := clientCertSHA256(r); fingerprint != "" {
 				r.Header.Set(clientcert.FingerprintHeader, fingerprint)
 				if m.clientCertHeaderSecret != "" {
@@ -438,7 +478,14 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 
-		route, ok := m.matchRoute(r.Context(), host, path)
+		route, ok, err := m.findRoute(r.Context(), host, path)
+		if err != nil && !errors.Is(err, errInvalidRouteHost) {
+			outcome = "degraded"
+			reason = "routes_unavailable"
+			refuse(writer, r, http.StatusServiceUnavailable, "routes_unavailable", "services cannot be looked up right now",
+				visitorPage{Title: say("page.notAnswering", "service", host), Text: say("page.retryLater"), Retry: true})
+			return
+		}
 		if !ok {
 			outcome = "not_found"
 			reason = "route_miss"
@@ -455,81 +502,35 @@ func (m *Manager) Handler() http.Handler {
 			}
 		}
 		matchedRoute = &route
+		key := takeServiceKey(r, route.ServiceID)
 		sanitizePortlynIdentityHeaders(r.Header)
-		if route.Broken {
-			outcome = "denied"
-			reason = "invalid_configuration"
-			refuse(writer, r, http.StatusServiceUnavailable, "invalid_configuration", "the settings of this service are not valid", notAvailable(route))
+		gate := m.passBeforeSignIn(writer, r, &route, path, requestMethods(r))
+		matchedRule = gate.Rule
+		if gate.Refused != "" {
+			outcome, reason = refusalOutcome(gate.Refused), gate.Refused
 			return
 		}
-
-		if refused := m.enforceLimits(writer, r, route); refused != "" {
-			outcome = "denied"
-			reason = string(refused)
-			return
-		}
-
-		if len(route.AccessRules) > 0 {
-			if clientIP, err := m.realClientIP(r); err == nil {
-				matchedRule = matchAccessRule(route.AccessRules, clientIP, path)
-			}
-		}
-		if matchedRule != nil {
-			switch matchedRule.Action {
-			case domain.AccessRuleDeny:
-				outcome = "denied"
-				reason = "access_rule_deny"
-				refuse(writer, r, http.StatusForbidden, "forbidden", "access denied", visitorPage{Title: "Access denied", Text: "You are not allowed to open this page."})
-				return
-			case domain.AccessRuleAuthenticate:
-				if route.EffectivePolicy.AccessMode == "" || route.EffectivePolicy.AccessMode == domain.AccessModePublic {
-					route.EffectivePolicy.AccessMode = domain.AccessModeAuthenticated
-				}
-			}
-		}
-		allowedByRule := matchedRule != nil && matchedRule.Action == domain.AccessRuleAllow
-		preflight := !allowedByRule && !openToEverybody(route) && isCORSPreflight(r)
-
-		var groupIDs []uint
-		sharedLink := !allowedByRule && !preflight && m.openedBySharedLink(r, route)
+		preflight := !route.Terms.SkipsSignIn && !route.Terms.AccountsOnly && !openToEverybody(route) && answersPreflight(route) && isCORSPreflight(r)
 		if preflight {
-			r, ok = asPreflight(r), true
-		} else if allowedByRule {
-			ok = true
-		} else if sharedLink {
-			user, groupIDs, _, _ = m.authenticateProxyRequest(r)
-			ok = true
+			r = asPreflight(r)
 		} else {
-			user, groupIDs, ok = m.authorizeRequest(writer, r, route)
-		}
-		if !ok {
-			outcome = "denied"
-			reason = "authz"
-			if status := writer.Status(); status == http.StatusFound || (status == http.StatusUnauthorized && !m.sentPortlynCredential(r)) {
-				reason = "login_required"
-			}
-			return
-		}
-
-		if ok := m.enforceAccessWindows(writer, r, route); !ok {
-			outcome = "denied"
-			reason = "access_window"
-			return
-		}
-
-		if route.EffectivePolicy.AccessMode == domain.AccessModeRestricted && !allowedByRule && !preflight && !sharedLink {
-			if !AllowedByRestrictedPolicy(user, groupIDs, route.EffectivePolicy) {
-				outcome = "denied"
-				reason = "restricted_policy"
-				if !wantsHTML(r) {
-					writeProxyError(writer, http.StatusForbidden, "forbidden", "restricted service policy denied access")
-				} else {
-					m.redirectToRouteForbidden(writer, r, route)
-				}
+			entry, refused, why := m.letIn(writer, &r, &route, key, path, gate.Closed)
+			user = entry.Person.User
+			if refused != "" {
+				outcome, reason = refused, why
 				return
 			}
+			way = entry.Way
+			tracked, done := m.connections.track(r, route, key, path, user)
+			defer done()
+			tied, leave := m.followVisit(tracked, route, user, way)
+			defer leave()
+			r = tied
 		}
-
+		if route.Service.IsTerminal() {
+			m.serveTerminal(writer, r, route, user)
+			return
+		}
 		if user != nil {
 			r.Header.Set("X-Portlyn-User-Email", user.Email)
 			r.Header.Set("X-Portlyn-User-Role", user.Role)
@@ -540,15 +541,29 @@ func (m *Manager) Handler() http.Handler {
 		} else {
 			r.Header.Del("X-Portlyn-Client-Cert-SHA256")
 		}
-		if degraded, degradedReason := m.isTargetDegraded(route.TargetURL); degraded {
+		if degraded, degradedReason := m.isTargetDegraded(route.TargetURL); degraded && route.Targets == nil {
 			outcome = "degraded"
 			reason = degradedReason
+			if route.Standby.WhenDown {
+				refuseForMaintenance(writer, r, route)
+				return
+			}
 			refuse(writer, r, http.StatusServiceUnavailable, "target_degraded", "target temporarily degraded after repeated upstream failures", notAnswering(route))
 			return
 		}
+		if way != access.WayAccount && !route.Service.StaysOpen {
+			ctx, done := m.lockdown.WhileOpen(r.Context())
+			defer done()
+			r = r.WithContext(ctx)
+		}
+		sticky := stickyTarget(r, route)
 		m.stripPortlynCredentials(r)
 		if strings.HasPrefix(r.URL.Path, "/") && canonicalPath != r.URL.Path {
 			setCanonicalPath(r.URL, canonicalPath)
+		}
+		if route.Targets != nil {
+			outcome, reason = m.serveTargets(writer, r, &route, sticky, !preflight)
+			return
 		}
 		route.ReverseProxyHandler.ServeHTTP(writer, r)
 	})
@@ -556,7 +571,7 @@ func (m *Manager) Handler() http.Handler {
 
 func (m *Manager) isAdminHost(host string) bool {
 	normalized := normalizeHost(host)
-	if m.adminHost != "" && normalized == m.adminHost {
+	if m.isDashboardHost(normalized) {
 		return true
 	}
 	return m.bootstrapAdminEnabled && isBootstrapAdminHost(normalized)
@@ -564,7 +579,7 @@ func (m *Manager) isAdminHost(host string) bool {
 
 func (m *Manager) allowAdminHost(host string, r *http.Request) bool {
 	normalized := normalizeHost(host)
-	if m.adminHost != "" && normalized == m.adminHost {
+	if m.isDashboardHost(normalized) {
 		return true
 	}
 	if !m.bootstrapAdminEnabled || !isBootstrapAdminHost(normalized) {
@@ -598,20 +613,20 @@ func (m *Manager) handleSessionBridge(w http.ResponseWriter, r *http.Request) bo
 	}
 	token := strings.TrimSpace(r.URL.Query().Get("token"))
 	if token == "" {
-		writeProxyError(w, http.StatusBadRequest, "invalid_token", "missing session bridge token")
+		refuse(w, r, http.StatusBadRequest, "invalid_token", "missing session bridge token", expiredBridge(r))
 		return true
 	}
 	claims, err := m.auth.ParseSessionBridgeToken(token)
 	if err != nil {
-		writeProxyError(w, http.StatusUnauthorized, "invalid_token", "invalid session bridge token")
+		refuse(w, r, http.StatusUnauthorized, "invalid_token", "invalid session bridge token", expiredBridge(r))
 		return true
 	}
 	if normalizeHost(claims.Host) != normalizeHost(r.Host) {
-		writeProxyError(w, http.StatusForbidden, "forbidden", "session bridge host mismatch")
+		refuse(w, r, http.StatusForbidden, "forbidden", "session bridge host mismatch", expiredBridge(r))
 		return true
 	}
 	if !m.auth.ConsumeBridgeToken(r.Context(), claims.ID) {
-		writeProxyError(w, http.StatusUnauthorized, "invalid_token", "session bridge token already used")
+		refuse(w, r, http.StatusUnauthorized, "invalid_token", "session bridge token already used", expiredBridge(r))
 		return true
 	}
 	hostToken, err := m.auth.IssueHostSessionToken(claims)
@@ -624,7 +639,7 @@ func (m *Manager) handleSessionBridge(w http.ResponseWriter, r *http.Request) bo
 	return true
 }
 
-func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWriter, startedAt time.Time, route *Route, rule *compiledAccessRule, user *domain.User, outcome, reason string) {
+func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWriter, meter *requestMeter, startedAt time.Time, route *Route, rule *compiledAccessRule, user *domain.User, way, outcome, reason string) {
 	if writer == nil {
 		return
 	}
@@ -653,7 +668,7 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		"trace_id", requestID,
 		"method", r.Method,
 		"host", normalizeHost(r.Host),
-		"path", r.URL.Path,
+		"path", accesslog.WithoutToken(r.URL.Path),
 		"status", statusCode,
 		"latency_ms", latency.Milliseconds(),
 		"bytes", writer.BytesWritten(),
@@ -663,6 +678,11 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		"peer_addr", peerAddr,
 		"client_ip_trusted", clientIPTrusted,
 		"user_agent", r.UserAgent(),
+		"way", way,
+	}
+
+	if outcome != "admin" {
+		m.observeVisitor(r)
 	}
 
 	var userID *uint
@@ -692,8 +712,8 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 			"target_host", targetHostForLogs(route.TargetURL),
 			"route_host", route.Host,
 			"route_path", route.Path,
-			"access_mode", route.EffectivePolicy.AccessMode,
-			"access_method", route.EffectiveMethod,
+			"access_mode", route.Terms.Policy.AccessMode,
+			"access_method", route.Terms.Method,
 			"deployment_revision", route.DeploymentRevision,
 		)
 		m.observeForwarder(r, normalizeHost(r.Host))
@@ -702,51 +722,80 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		details["service_name"] = route.ServiceName
 		details["target_host"] = targetHostForLogs(route.TargetURL)
 		details["route_path"] = route.Path
+		if route.OpenedByKey != nil {
+			args = append(args, "service_key", route.OpenedByKey.Name)
+		}
+	}
+	if name := clientCertName(r); name != "" {
+		details["client_cert"] = name
 	}
 	if rule != nil {
 		args = append(args, "access_rule", rule.Index, "access_rule_name", rule.Name, "access_rule_action", rule.Action)
 		details["access_rule"] = rule.Index
 		details["access_rule_name"] = rule.Name
 		details["access_rule_action"] = rule.Action
+		if rule.Group != "" {
+			details["access_rule_group"] = rule.Group
+		}
 	}
 	if user != nil {
 		userID = &user.ID
 		args = append(args, "user_id", user.ID, "user_role", user.Role)
 		details["user_id"] = user.ID
 	}
+	device, _ := deviceOf(r)
+	if device != nil {
+		args = append(args, "device_id", device.ID, "device", device.Name)
+		details["device"] = device.Name
+	}
 	if m.logger != nil {
 		m.logger.Info("proxy request completed", args...)
 	}
 	if m.accessLog != nil && outcome != "admin" {
 		entry := accesslog.Entry{
-			Time:       startedAt.UTC(),
+			Time:       startedAt.Add(latency).UTC(),
 			RequestID:  requestID,
 			Method:     r.Method,
 			Host:       normalizeHost(r.Host),
 			Path:       r.URL.Path,
 			Status:     statusCode,
 			LatencyMs:  latency.Milliseconds(),
-			Bytes:      writer.BytesWritten(),
+			Bytes:      writer.BytesWritten() + int(meter.out.Load()),
+			BytesIn:    meter.in.Load(),
 			RemoteAddr: remoteAddr,
 			PeerAddr:   peerAddr,
 			UserAgent:  r.UserAgent(),
 			Referer:    r.Referer(),
 			Outcome:    outcome,
 			Reason:     reason,
+			Way:        way,
 			Country:    place.Country,
 			ASN:        place.ASN,
 			Operator:   place.Operator,
+			ClientCert: clientCertName(r),
 		}
 		if route != nil {
 			entry.ServiceID = route.ServiceID
 			entry.ServiceName = route.ServiceName
+			if route.OpenedByKey != nil {
+				entry.KeyName = route.OpenedByKey.Name
+			}
 		}
 		if user != nil {
 			entry.UserID = &user.ID
 			entry.UserEmail = user.Email
 		}
+		if device != nil {
+			entry.Device, entry.DeviceID = device.Name, device.ID
+			if device.UserID != nil {
+				entry.DeviceUserID = *device.UserID
+			}
+		}
 		if rule != nil {
 			entry.AccessRule = "#" + strconv.Itoa(rule.Index)
+			if rule.Group != "" {
+				entry.AccessRule += " (" + rule.Group + ")"
+			}
 			if rule.Name != "" {
 				entry.AccessRule += " " + rule.Name
 			}
@@ -760,7 +809,7 @@ func (m *Manager) logAccess(r *http.Request, writer middleware.WrapResponseWrite
 		}
 		m.metrics.ObserveProxyRequest(serviceName, outcome, statusCode, latency)
 	}
-	if m.audit != nil && outcome == "denied" && reason != "login_required" {
+	if m.audit != nil && outcome == "denied" && reason != "login_required" && reason != misdirected {
 		key := remoteAddr + "|" + normalizeHost(r.Host) + "|" + reason
 		allowed, suppressed := m.deniedAudit.allow(key, time.Now())
 		if !allowed {
@@ -793,19 +842,22 @@ func (m *Manager) placeOf(address string) geoip.Place {
 
 // Without hashes the policy falls back to 'unsafe-inline' rather than serving a
 // UI that cannot boot.
-func withStaticSecurityHeaders(next http.Handler, scriptHashes []string) http.Handler {
-	scriptSrc := "script-src 'self' 'unsafe-inline'"
-	if len(scriptHashes) > 0 {
-		scriptSrc = "script-src 'self' " + strings.Join(scriptHashes, " ")
-	}
-	csp := "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; " + scriptSrc + "; connect-src 'self'"
+func withStaticSecurityHeaders(next http.Handler, scriptHashes func(address string) []string) http.Handler {
+	const before = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scripts := " 'unsafe-inline'"
+		if scriptHashes != nil {
+			scripts = ""
+			for _, hash := range scriptHashes(r.URL.Path) {
+				scripts += " " + hash
+			}
+		}
 		h := w.Header()
-		h.Set("Content-Security-Policy", csp)
+		h.Set("Content-Security-Policy", before+scripts+"; connect-src 'self'")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		h.Set("Strict-Transport-Security", "max-age=63072000")
 		next.ServeHTTP(w, r)
 	})
@@ -864,6 +916,9 @@ func isLocalRequestSource(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
+	if _, inTunnel := deviceOf(r); inTunnel {
+		return false
+	}
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err != nil {
 		host = strings.TrimSpace(r.RemoteAddr)
@@ -894,6 +949,9 @@ func normalizePath(value string) string {
 }
 
 func canonicalRequestPath(value string) (string, bool) {
+	if strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+		return "", false
+	}
 	cleaned := strings.ReplaceAll(value, `\`, "/")
 	segments := make([]string, 0, 8)
 	for _, segment := range strings.Split(cleaned, "/") {
@@ -944,7 +1002,7 @@ func (m *Manager) forwardedProto(r *http.Request) string {
 		return "https"
 	}
 	if m.requestFromTrustedProxy(r) {
-		if proto := firstForwardedValue(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+		if proto := forwarded.First(r.Header.Get("X-Forwarded-Proto")); proto != "" {
 			return strings.ToLower(proto)
 		}
 	}
@@ -959,92 +1017,24 @@ func (m *Manager) requestFromTrustedProxy(r *http.Request) bool {
 	if r == nil || len(m.trustedProxyCIDRs) == 0 {
 		return false
 	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err != nil {
-		host = strings.TrimSpace(r.RemoteAddr)
-	}
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
+	if _, inTunnel := deviceOf(r); inTunnel {
 		return false
 	}
-	return addrInTrustedCIDRs(addr, m.trustedProxyCIDRs)
-}
-
-func firstForwardedValue(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return ""
-	}
-	parts := strings.Split(value, ",")
-	return strings.TrimSpace(parts[0])
-}
-
-func addrInTrustedCIDRs(addr netip.Addr, cidrs []string) bool {
-	for _, raw := range cidrs {
-		prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))
-		if err == nil && prefix.Contains(addr) {
-			return true
-		}
-	}
-	return false
-}
-
-func clientIPFromForwardedChain(header string, trustedCIDRs []string) (netip.Addr, bool) {
-	header = strings.TrimSpace(header)
-	if header == "" {
-		return netip.Addr{}, false
-	}
-	parts := strings.Split(header, ",")
-	for i := len(parts) - 1; i >= 0; i-- {
-		addr, err := parseForwardedAddr(parts[i])
-		if err != nil {
-			// Everything further left was written by somebody unknown.
-			return netip.Addr{}, false
-		}
-		if !addrInTrustedCIDRs(addr, trustedCIDRs) {
-			return addr, true
-		}
-	}
-	return netip.Addr{}, false
-}
-
-// parseForwardedAddr also reads 192.0.2.1:4711 and ::ffff:192.0.2.1, some
-// proxies write them like that.
-func parseForwardedAddr(value string) (netip.Addr, error) {
-	value = strings.TrimSpace(value)
-	if withPort, err := netip.ParseAddrPort(value); err == nil {
-		return withPort.Addr().Unmap(), nil
-	}
-	addr, err := netip.ParseAddr(value)
-	return addr.Unmap(), err
+	addr, ok := forwarded.Peer(r)
+	return ok && forwarded.Trusted(addr, m.trustedProxyCIDRs)
 }
 
 func wantsHTML(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
-func compileCIDRs(values []string) ([]netip.Prefix, error) {
-	prefixes := make([]netip.Prefix, 0, len(values))
-	for _, value := range values {
-		trimmed := strings.TrimSpace(value)
-		if trimmed == "" {
-			continue
+func checkAddressLists(lists ...[]string) error {
+	for _, value := range slices.Concat(lists...) {
+		if strings.TrimSpace(value) != "" && !limits.ValidEntry(value) {
+			return fmt.Errorf("%q is not an address or network", value)
 		}
-		if strings.Contains(trimmed, "/") {
-			prefix, err := netip.ParsePrefix(trimmed)
-			if err != nil {
-				return nil, err
-			}
-			prefixes = append(prefixes, prefix.Masked())
-			continue
-		}
-		addr, err := netip.ParseAddr(trimmed)
-		if err != nil {
-			return nil, err
-		}
-		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
 	}
-	return prefixes, nil
+	return nil
 }
 
 func compileAccessWindows(values []domain.AccessWindow) ([]compiledAccessWindow, error) {

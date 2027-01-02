@@ -1,0 +1,13 @@
+.banner {
+  padding: 16px 16px 0;
+}
+
+.banner strong {
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .banner {
+    padding: 10px 10px 0;
+  }
+}

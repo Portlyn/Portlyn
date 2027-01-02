@@ -26,39 +26,24 @@ func embeddedFrontendHandler() http.Handler {
 		return nil
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		clean := strings.TrimPrefix(r.URL.Path, "/")
-		if clean == "" {
-			if serveEmbeddedFile(w, r, sub, "index.html") {
-				return
-			}
+		if !serveEmbeddedFile(w, r, sub, embeddedFileFor(sub, r.URL.Path)) {
 			http.NotFound(w, r)
-			return
 		}
-		if strings.HasSuffix(clean, "/") {
-			if serveEmbeddedFile(w, r, sub, clean+"index.html") {
-				return
-			}
-		}
-		if info, err := fs.Stat(sub, clean); err == nil {
-			if info.IsDir() {
-				if serveEmbeddedFile(w, r, sub, clean+"/index.html") {
-					return
-				}
-			} else {
-				if serveEmbeddedFile(w, r, sub, clean) {
-					return
-				}
-			}
-		}
-		trimmed := strings.TrimSuffix(clean, "/")
-		if serveEmbeddedFile(w, r, sub, trimmed+".html") {
-			return
-		}
-		if serveEmbeddedFile(w, r, sub, trimmed+"/index.html") {
-			return
-		}
-		serveEmbeddedFile(w, r, sub, "index.html")
 	})
+}
+
+// embeddedFileFor finds the file of an address, the start page for unknown ones.
+func embeddedFileFor(sub fs.FS, address string) string {
+	clean := strings.TrimPrefix(address, "/")
+	trimmed := strings.TrimSuffix(clean, "/")
+	if clean != "" {
+		for _, name := range []string{clean, trimmed + "/index.html", trimmed + ".html"} {
+			if info, err := fs.Stat(sub, name); err == nil && !info.IsDir() {
+				return name
+			}
+		}
+	}
+	return "index.html"
 }
 
 func serveEmbeddedFile(w http.ResponseWriter, r *http.Request, sub fs.FS, name string) bool {

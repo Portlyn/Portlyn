@@ -132,11 +132,16 @@ func lookupNames(names []string) []string {
 func wantedNames(item domain.Domain, services []domain.Service) ([]string, map[string]bool) {
 	names := []string{item.Name, "*." + item.Name}
 	needed := map[string]bool{}
+	hosts := []string{}
+	if host := item.RedirectedHost(); host != "" {
+		hosts = append(hosts, host)
+	}
 	for _, service := range services {
-		if service.DomainID != item.ID {
-			continue
+		if service.DomainID == item.ID {
+			hosts = append(hosts, domain.ServiceHost(service))
 		}
-		host := domain.ServiceHost(service)
+	}
+	for _, host := range hosts {
 		needed[host] = true
 		if !slices.Contains(names, host) {
 			names = append(names, host)

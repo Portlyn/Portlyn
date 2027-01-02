@@ -135,7 +135,7 @@ func (m *Manager) observeForwarder(r *http.Request, host string) {
 		return
 	}
 	peer, err := parseClientIP(r.RemoteAddr)
-	if err != nil {
+	if _, inTunnel := deviceOf(r); err != nil || inTunnel {
 		return
 	}
 	m.forwarders.observe(host, peer, m.requestFromTrustedProxy(r), forwardingHeader(r))

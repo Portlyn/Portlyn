@@ -1,8 +1,6 @@
 ---
 title: Expose a service behind your firewall
 description: A full walkthrough. Put a service running at home online with TLS and a PIN, without opening a port.
-sidebar:
-  order: 0
 ---
 
 import { Steps } from "@astrojs/starlight/components";
@@ -55,7 +53,7 @@ This is the reason Portlyn exists. You have something running at home, say a das
    - **Subdomain** and **Domain**: `app` and `example.com`, so the public URL is `app.example.com`.
    - **Host** and **Port**: `192.168.1.20` and `8096`, the address of the service on your home LAN.
    - **Runs on**: pick the node you just enrolled. This is what sends the upstream traffic back through the tunnel, so the hub can reach a LAN address it otherwise couldn't.
-   - **Who gets in**: pick **People who know a PIN** and set one. A shared PIN is the least friction for handing a link to someone.
+   - **Who gets in**: pick **People who know a PIN** and set one. To let somebody in without a PIN, [share a link](/guides/share-a-service/) later.
 
    <img src={serviceDetail.src} alt="A service configured in Portlyn" style="border-radius:10px;width:100%;margin:0.5rem 0;" />
 

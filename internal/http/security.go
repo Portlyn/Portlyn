@@ -1,6 +1,7 @@
 package http
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"portlyn/internal/auth"
+	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
 )
 
@@ -171,7 +173,18 @@ func (s *Server) requestBodyLimitMiddleware(next http.Handler) http.Handler {
 }
 func decodeStrictJSON(r *http.Request, target any) error {
 	defer r.Body.Close()
-	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	// What a node reports about its containers was not typed by anybody.
+	if _, reported := target.(*domain.ContainerReport); !reported && json.Valid(body) {
+		var problem textError
+		if errors.As(checkText(json.NewDecoder(bytes.NewReader(body)), ""), &problem) {
+			return problem
+		}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err
@@ -183,6 +196,10 @@ func decodeStrictJSON(r *http.Request, target any) error {
 }
 
 func describeJSONError(err error) string {
+	var text textError
+	if errors.As(err, &text) {
+		return text.Error()
+	}
 	var typeErr *json.UnmarshalTypeError
 	if errors.As(err, &typeErr) {
 		if typeErr.Field != "" {

@@ -28,6 +28,9 @@ import (
 	"portlyn/internal/config"
 	"portlyn/internal/domain"
 	"portlyn/internal/geoip"
+	"portlyn/internal/locale"
+	"portlyn/internal/lockdown"
+	"portlyn/internal/networks"
 	"portlyn/internal/observability"
 	"portlyn/internal/portforward"
 	"portlyn/internal/proxy"
@@ -37,6 +40,7 @@ import (
 	"portlyn/internal/store"
 	"portlyn/internal/tunnel"
 	"portlyn/internal/updatecheck"
+	"portlyn/internal/wake"
 )
 
 type Server struct {
@@ -84,14 +88,29 @@ type Server struct {
 	bootWarnings     []StatusCondition
 	breakGlass       breakGlassState
 	portForwards     *store.PortForwardStore
+	terminals        *store.TerminalStore
 	portForwarder    *portforward.Manager
 	nodePolls        nodePolls
+	joins            *store.JoinStore
+	playNames        nameCache
 	monitoring       *store.MonitorStore
 	routes           sync.Mutex
 	openDNSProvider  func(name string, config map[string]string) (dnsClient, error)
 	nodeChanges      nodeChanges
 	inContainer      bool
 	lookupHost       func(ctx context.Context, host string) ([]netip.Addr, error)
+	clientCerts      *store.ClientCertificateStore
+	namedNetworks    *store.NamedNetworkStore
+	networks         *networks.Book
+	lockdown         *lockdown.Switch
+	wakeSender       func(context.Context, wake.Order) (wake.Answer, error)
+	containers       *containerBook
+	invitations      *store.InvitationStore
+	accessRequests   *store.AccessRequestStore
+	dashboard        dashboardAddress
+	traffic          *store.TrafficStore
+	blocking         sync.Mutex
+	setup            setupControl
 }
 
 func (s *Server) SetNetworkSecurity(ctx context.Context, crowdsec *security.CrowdSec) {
@@ -169,7 +188,14 @@ func NewServer(
 		apiTokens:        store.NewAPITokenStore(db),
 		portForwards:     store.NewPortForwardStore(db),
 		appShortcuts:     store.NewAppShortcutStore(db),
+		namedNetworks:    store.NewNamedNetworkStore(db),
+		joins:            store.NewJoinStore(db),
+		containers:       newContainerBook(store.NewContainerStore(db)),
+		terminals:        store.NewTerminalStore(db),
+		traffic:          store.NewTrafficStore(db),
 		countryUploads:   store.NewCountryDatabaseStore(db),
+		invitations:      store.NewInvitationStore(db),
+		accessRequests:   store.NewAccessRequestStore(db),
 		geoip:            geoip.NewLookup(),
 		groups:           groupStore,
 		nodes:            nodeStore,
@@ -194,6 +220,7 @@ func NewServer(
 		bootWarnings:     append([]StatusCondition(nil), bootWarnings...),
 		nodeChanges:      nodeChanges{trigger: make(chan struct{}, 1)},
 		inContainer:      updatecheck.InContainer(),
+		clientCerts:      store.NewClientCertificateStore(db, cfg.DataEncryptionSecrets()),
 		lookupHost: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		},
@@ -203,6 +230,7 @@ func NewServer(
 			expiresAt: time.Now().UTC().Add(cfg.BreakGlassTTL),
 		},
 	}
+	server.networks = networks.NewBook(server.namedNetworks, logger)
 	if auditLogger != nil {
 		auditLogger.SetClientIPResolver(server.clientIPForRequest)
 	}
@@ -261,6 +289,7 @@ func (s *Server) Router() stdhttp.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Post("/auth/login", s.handleLogin)
 		r.Post("/auth/break-glass/login", s.handleBreakGlassLogin)
+		r.Post("/auth/rescue", s.handleRescue)
 		r.Post("/auth/request-otp", s.handleRequestOTP)
 		r.Post("/auth/verify-otp", s.handleVerifyOTP)
 		r.Post("/auth/verify-mfa", s.handleVerifyMFA)
@@ -271,11 +300,18 @@ func (s *Server) Router() stdhttp.Handler {
 		r.Get("/auth/oidc/start", s.handleOIDCStart)
 		r.Get("/auth/oidc/callback", s.handleOIDCCallback)
 		r.Get("/auth/config", s.handleAuthConfig)
+		r.Get("/client-certificates/file", s.handleClientCertificateFile)
+		r.Post("/auth/invitation/open", s.handleOpenInvitation)
+		r.Post("/auth/invitation/accept", s.handleAcceptInvitation)
+		r.Post("/auth/invitation/passkey/begin", s.handleBeginInvitationPasskey)
+		r.Post("/auth/invitation/passkey/finish", s.handleFinishInvitationPasskey)
 		r.Post("/nodes/enroll", s.handleEnrollNode)
 		r.Post("/nodes/{id}/heartbeat", s.handleHeartbeatNode)
 		r.Post("/nodes/{id}/wg-bootstrap", s.handleNodeSelfBootstrap)
 		r.Get("/nodes/{id}/tunnel-targets", s.handleNodeTunnelTargets)
+		r.Post("/nodes/{id}/containers", s.handleReportContainers)
 		r.Get("/route-auth/service/{id}", s.handleGetRouteAuthService)
+		r.Post("/join", s.handleJoin)
 		r.Post("/route-auth/pin", s.handleRoutePIN)
 		r.Post("/route-auth/request-email-code", s.handleRouteRequestEmailCode)
 		r.Post("/route-auth/verify-email-code", s.handleRouteVerifyEmailCode)
@@ -289,10 +325,16 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Use(auth.RejectAPIToken)
 				r.Post("/me/account-setup", s.handleCompleteAccountSetup)
 				r.Post("/me/password", s.handleChangeOwnPassword)
+				r.Put("/me/language", s.handleSetMyLanguage)
 				r.Get("/me/apps", s.handleMyApps)
 				r.Put("/me/apps/{id}/pin", s.handlePinMyApp)
 				r.Post("/me/apps/{id}/opened", s.handleOpenedMyApp)
+				r.Get("/me/ports", s.handleMyPorts)
+				r.Post("/me/ports/{id}/join", s.handleJoinMyPort)
 				r.Get("/me/mfa", s.handleGetMyMFAStatus)
+				r.Get("/me/connections", s.handleListMyConnections)
+				r.Post("/me/connections/{id}", s.handleConnectProvider)
+				r.Delete("/me/connections/{id}", s.handleDisconnectProvider)
 				r.Post("/me/mfa/setup", s.handleBeginMyMFASetup)
 				r.Post("/me/mfa/enable", s.handleEnableMyMFA)
 				r.Post("/me/mfa/disable", s.handleDisableMyMFA)
@@ -307,13 +349,25 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/me/passkeys/begin-registration", s.handleBeginPasskeyRegistration)
 				r.Post("/me/passkeys/finish-registration", s.handleFinishPasskeyRegistration)
 				r.Delete("/me/passkeys/{id}", s.handleDeletePasskey)
+
+				r.Get("/me/access-requests", s.handleListOwnAccessRequests)
+				r.Post("/me/access-requests", s.handleAskForAccess)
+				r.Get("/me/devices", s.handleListMyDevices)
+				r.Post("/me/devices", s.handleAddMyDevice)
+				r.Patch("/me/devices/{id}", s.handleRenameMyDevice)
+				r.Post("/me/devices/{id}/rotate", s.handleRotateMyDevice)
+				r.Delete("/me/devices/{id}", s.handleRemoveMyDevice)
 			})
 
 			r.Get("/services", s.handleListServices)
 
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRole(domain.RoleAdmin))
+				r.Use(s.setupLockMiddleware)
 				r.Use(s.nodeChangeMiddleware)
+				r.Get("/setup-file", s.handleGetSetup)
+				r.Get("/setup-file/export", s.handleExportSetup)
+				r.Post("/setup-file/apply", s.handleApplySetup)
 				r.Get("/nodes", s.handleListNodes)
 				r.Get("/nodes/{id}", s.handleGetNode)
 				r.Get("/domains", s.handleListDomains)
@@ -330,6 +384,13 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/services/{id}/uptime", s.handleServiceUptime)
 				r.Post("/services/{id}/explain", s.handleExplainServiceAccess)
 				r.Get("/access-logs", s.handleListAccessLogs)
+				r.Get("/access-logs/export", s.handleExportAccessLogs)
+				r.Get("/traffic", s.handleTraffic)
+				r.Get("/traffic/refused", s.handleTrafficRefused)
+				r.Post("/blocked-addresses", s.handleBlockAddress)
+				r.Delete("/blocked-addresses", s.handleUnblockAddress)
+				r.Get("/settings/request-log", s.handleGetRequestLogSettings)
+				r.Patch("/settings/request-log", s.handleUpdateRequestLogSettings)
 				r.Get("/audit-logs", s.handleListAuditLogs)
 				r.Get("/audit-logs/verify", s.handleVerifyAuditChain)
 				r.Get("/settings/auth", s.handleGetAuthSettings)
@@ -348,6 +409,12 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/geo/check", s.handleGeoCheck)
 				r.Get("/settings/https", s.handleGetHTTPSSettings)
 				r.Patch("/settings/https", s.handleUpdateHTTPSSettings)
+				r.Get("/networks", s.handleListNamedNetworks)
+				r.Post("/networks", s.handleCreateNamedNetwork)
+				r.Patch("/networks/{id}", s.handleUpdateNamedNetwork)
+				r.Delete("/networks/{id}", s.handleDeleteNamedNetwork)
+				r.Get("/system/lockdown", s.handleGetLockdown)
+				r.Put("/system/lockdown", s.handleSetLockdown)
 				r.Get("/system/overview", s.handleSystemOverview)
 				r.Get("/system/update", s.handleUpdateStatus)
 				r.Get("/system/backups", s.handleListBackups)
@@ -367,6 +434,16 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Get("/users/{id}/sessions", s.handleListUserSessions)
 				r.Delete("/users/{id}/sessions/{sessionId}", s.handleRevokeUserSession)
 				r.Post("/users/{id}/sessions/revoke-all", s.handleRevokeAllUserSessions)
+				r.Get("/users/{id}/services", s.handleListUserServices)
+				r.Put("/services/{id}/people/{userId}", s.handleAddServicePerson)
+				r.Delete("/services/{id}/people/{userId}", s.handleRemoveServicePerson)
+				r.Get("/invitations", s.handleListInvitations)
+				r.Post("/invitations", s.handleCreateInvitation)
+				r.Post("/invitations/{id}/renew", s.handleRenewInvitation)
+				r.Delete("/invitations/{id}", s.handleDeleteInvitation)
+				r.Get("/access-requests", s.handleListAccessRequests)
+				r.Post("/access-requests/{id}/allow", s.handleAllowAccessRequest)
+				r.Post("/access-requests/{id}/refuse", s.handleRefuseAccessRequest)
 				r.Get("/groups", s.handleListGroups)
 				r.Get("/groups/{id}", s.handleGetGroup)
 				r.Post("/groups", s.handleCreateGroup)
@@ -408,6 +485,9 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Put("/services", s.handleUpsertService)
 				r.Patch("/services/{id}", s.handleUpdateService)
 				r.Delete("/services/{id}", s.handleDeleteService)
+				r.Get("/containers", s.handleListContainers)
+				r.Put("/containers/hidden", s.handleHideContainer)
+				r.Put("/containers/labels", s.handleAllowContainerLabels)
 				r.Get("/node-enrollment-tokens", s.handleListNodeEnrollmentTokens)
 				r.Post("/node-enrollment-tokens", s.handleCreateNodeEnrollmentToken)
 				r.Delete("/node-enrollment-tokens/{id}", s.handleDeleteNodeEnrollmentToken)
@@ -422,13 +502,47 @@ func (s *Server) Router() stdhttp.Handler {
 				r.Post("/clients/{id}/rotate", s.handleRotateClient)
 				r.Delete("/clients/{id}", s.handleDeleteClient)
 
+				r.Get("/terminal-sessions", s.handleListTerminalSessions)
+				r.Delete("/terminal-sessions/{id}", s.handleEndTerminalSession)
+				r.Get("/services/{id}/host-keys", s.handleListHostKeys)
+				r.Delete("/services/{id}/host-keys", s.handleForgetHostKeys)
 				r.Get("/port-forwards", s.handleListPortForwards)
 				r.Post("/port-forwards", s.handleCreatePortForward)
 				r.Get("/port-forwards/{id}", s.handleGetPortForward)
 				r.Patch("/port-forwards/{id}", s.handleUpdatePortForward)
 				r.Delete("/port-forwards/{id}", s.handleDeletePortForward)
+				r.Get("/port-forwards/games", s.handleListGames)
+				r.Get("/join-links", s.handleListJoinLinks)
+				r.Post("/join-links", s.handleCreateJoinLink)
+				r.Patch("/join-links/{id}", s.handleUpdateJoinLink)
+				r.Delete("/join-links/{id}", s.handleDeleteJoinLink)
+				r.Patch("/join-links/{id}/guests/{guestId}", s.handleUpdateJoinGuest)
 
 				r.Post("/services/{id}/magic-link", s.handleIssueMagicLink)
+				r.Get("/services/{id}/links", s.handleListSharedLinks)
+				r.Post("/services/{id}/links", s.handleCreateSharedLink)
+				r.Delete("/services/{id}/links/{linkId}", s.handleEndSharedLink)
+				r.Get("/services/{id}/visits", s.handleListVisits)
+				r.Delete("/services/{id}/visits/{visitId}", s.handleEndVisit)
+
+				r.Get("/services/{id}/keys", s.handleListServiceKeys)
+				r.Post("/services/{id}/keys", s.handleCreateServiceKey)
+				r.Delete("/services/{id}/keys/{keyId}", s.handleDeleteServiceKey)
+
+				r.Get("/client-certificates", s.handleListClientCertificates)
+				r.Post("/client-certificates", s.handleCreateClientCertificate)
+				r.Post("/client-certificates/{id}/revoke", s.handleRevokeClientCertificate)
+				r.Get("/client-authorities", s.handleListClientAuthorities)
+				r.Post("/client-authorities", s.handleCreateClientAuthority)
+				r.Delete("/client-authorities/{id}", s.handleDeleteClientAuthority)
+				r.Post("/services/{id}/targets/{targetId}/wake", s.handleWakeTarget)
+				r.Get("/mac-address", s.handleFindMAC)
+
+				r.Get("/sign-in-providers", s.handleListSignInProviders)
+				r.Post("/sign-in-providers", s.handleCreateSignInProvider)
+				r.Put("/sign-in-providers/{id}", s.handleUpdateSignInProvider)
+				r.Delete("/sign-in-providers/{id}", s.handleDeleteSignInProvider)
+				r.Post("/sign-in-providers/{id}/test", s.handleTestSignInProvider)
 
 				r.Get("/audit-webhooks", s.handleListAuditWebhooks)
 				r.Post("/audit-webhooks", s.handleCreateAuditWebhook)
@@ -490,20 +604,25 @@ func (s *Server) handleMe(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		writeErrorRequest(w, r, stdhttp.StatusUnauthorized, "unauthorized", "missing auth context")
 		return
 	}
+	s.closeTemporaryHost(r, user)
 	dismissed := false
+	var providerID *uint
 	if session, ok := auth.SessionFromContext(r.Context()); ok && session != nil {
-		dismissed = session.BootstrapDismissed
+		dismissed = s.auth.BootstrapDismissed(r.Context(), user, session)
+		providerID = session.ProviderID
 	}
 	response := struct {
 		*domain.User
-		BootstrapRequired  bool `json:"bootstrap_required"`
-		BootstrapDismissed bool `json:"bootstrap_dismissed"`
-		MFARequiredForRole bool `json:"mfa_required_for_role"`
+		BootstrapRequired  bool  `json:"bootstrap_required"`
+		BootstrapDismissed bool  `json:"bootstrap_dismissed"`
+		MFARequiredForRole bool  `json:"mfa_required_for_role"`
+		SignInProviderID   *uint `json:"sign_in_provider_id"`
 	}{
-		User:               user,
+		User:               s.withFreshLanguage(r.Context(), user),
 		BootstrapRequired:  s.auth.BootstrapRequired(r.Context(), user),
 		BootstrapDismissed: dismissed,
 		MFARequiredForRole: s.auth.MFARequiredForUser(r.Context(), user),
+		SignInProviderID:   providerID,
 	}
 	writeJSON(w, stdhttp.StatusOK, response)
 }
@@ -519,7 +638,7 @@ func (s *Server) handleDismissBootstrap(w stdhttp.ResponseWriter, r *stdhttp.Req
 		writeErrorRequest(w, r, stdhttp.StatusUnauthorized, "unauthorized", "missing auth context")
 		return
 	}
-	if !user.MustChangePassword && s.auth.MFARequiredForUser(r.Context(), user) && !user.MFAEnabled && !s.auth.UserHasPasskey(r.Context(), user.ID) {
+	if !s.auth.BootstrapDismissAllowed(r.Context(), user) {
 		writeErrorRequest(w, r, stdhttp.StatusForbidden, "mfa_required", "mfa enrollment is required and cannot be dismissed")
 		return
 	}
@@ -534,7 +653,11 @@ func (s *Server) handleDismissBootstrap(w stdhttp.ResponseWriter, r *stdhttp.Req
 
 func (s *Server) decodeAndValidate(w stdhttp.ResponseWriter, r *stdhttp.Request, target any) bool {
 	if err := decodeStrictJSON(r, target); err != nil {
-		writeErrorRequest(w, r, stdhttp.StatusBadRequest, "invalid_json", describeJSONError(err))
+		code := "invalid_json"
+		if errors.As(err, new(textError)) {
+			code = "validation_error"
+		}
+		writeErrorRequest(w, r, stdhttp.StatusBadRequest, code, describeJSONError(err))
 		return false
 	}
 	if err := s.validate.Struct(target); err != nil {
@@ -604,15 +727,11 @@ func (s *Server) handleWriteError(w stdhttp.ResponseWriter, err error, taken str
 
 func (s *Server) internalError(w stdhttp.ResponseWriter, err error) {
 	s.logger.Error("request failed", "error", err)
-	writeError(w, stdhttp.StatusInternalServerError, "internal_error", "an internal error occurred")
-}
-
-func (s *Server) pingDB(ctx context.Context) error {
-	sqlDB, err := s.db.DB()
-	if err != nil {
-		return err
+	if trouble := store.Trouble(err); trouble != "" {
+		writeError(w, stdhttp.StatusServiceUnavailable, "database_unavailable", trouble)
+		return
 	}
-	return sqlDB.PingContext(ctx)
+	writeError(w, stdhttp.StatusInternalServerError, "internal_error", "an internal error occurred")
 }
 
 func (s *Server) loadNode(w stdhttp.ResponseWriter, r *stdhttp.Request) (*domain.Node, bool) {
@@ -629,13 +748,16 @@ func (s *Server) loadNode(w stdhttp.ResponseWriter, r *stdhttp.Request) (*domain
 }
 
 func (s *Server) handleAuthConfig(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	writeJSON(w, stdhttp.StatusOK, s.auth.CurrentAuthConfig(r.Context()))
+	config := s.auth.CurrentAuthConfig(r.Context())
+	config["passkeys_here"] = s.passkeysHere(r)
+	writeJSON(w, stdhttp.StatusOK, config)
 }
 
 func (s *Server) requestMeta(r *stdhttp.Request) auth.RequestMetadata {
 	return auth.RequestMetadata{
 		RemoteAddr: s.clientIPForRequest(r),
 		UserAgent:  r.UserAgent(),
+		Language:   locale.Of(r),
 	}
 }
 

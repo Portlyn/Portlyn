@@ -2,8 +2,6 @@ package auth
 
 import (
 	"net/http"
-
-	"portlyn/internal/domain"
 )
 
 func (s *Service) RequireAuth(next http.Handler) http.Handler {
@@ -31,6 +29,7 @@ func (s *Service) RequireAuth(next http.Handler) http.Handler {
 var bootstrapAllowedPaths = map[string]struct{}{
 	"/api/v1/me":                              {},
 	"/api/v1/me/account-setup":                {},
+	"/api/v1/me/language":                     {},
 	"/api/v1/me/password":                     {},
 	"/api/v1/me/mfa":                          {},
 	"/api/v1/me/mfa/setup":                    {},
@@ -114,8 +113,4 @@ func RequireRole(roles ...string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-func CanRead(role string) bool {
-	return role == domain.RoleAdmin || role == domain.RoleViewer
 }

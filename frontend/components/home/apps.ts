@@ -1,4 +1,6 @@
+import { t } from "@/lib/language";
 import { servicePublicURL } from "@/lib/service-host";
+import type { ServiceKind } from "@/lib/types";
 
 export interface MyApp {
   id: number;
@@ -7,6 +9,10 @@ export interface MyApp {
   path: string;
   section?: string;
   down: boolean;
+  /** Opening it wakes the machine up. */
+  asleep?: boolean;
+  needs?: "device" | "certificate";
+  kind?: ServiceKind;
   pinned: boolean;
   opened_at?: string;
 }
@@ -16,6 +22,13 @@ const RECENT = 4;
 
 export function appURL(app: MyApp) {
   return servicePublicURL({ hostname: app.host, path: app.path });
+}
+
+/** The line below the name. Only what is wrong stands out. */
+export function noteOf(app: MyApp): { text: string; tone?: "wrong" | "wrap" } {
+  if (app.needs) return { text: t(app.needs === "device" ? "home.needsDevice" : "home.needsCertificate"), tone: "wrap" };
+  if (app.asleep) return { text: t("home.asleep") };
+  return app.down ? { text: t("home.down"), tone: "wrong" } : { text: app.host };
 }
 
 function recentlyOpened(apps: MyApp[]) {
@@ -34,7 +47,7 @@ export function arrange(apps: MyApp[]) {
     }
   }
   const rest = [...sections].map(([label, items]) => ({ label, apps: items })).sort((a, b) => Number(!a.label) - Number(!b.label) || a.label.localeCompare(b.label));
-  const single = rest.length === 1 ? "All apps" : "Other apps";
+  const single = rest.length === 1 ? t("home.all") : t("home.other");
   return { top, rest: rest.map((section) => ({ ...section, label: section.label || single })) };
 }
 

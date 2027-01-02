@@ -3,9 +3,8 @@ package proxy
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
-
-	"portlyn/internal/domain"
 )
 
 type preflightKey struct{}
@@ -19,9 +18,21 @@ func isMarkedPreflight(r *http.Request) bool {
 	return r != nil && r.Context().Value(preflightKey{}) != nil
 }
 
+// answersPreflight is false where nothing but Portlyn would answer. A redirect
+// would tell strangers where it leads.
+func answersPreflight(route Route) bool {
+	return route.Service.Delivery.Redirect == nil && !route.Service.IsTerminal()
+}
+
 func openToEverybody(route Route) bool {
-	mode := route.EffectivePolicy.AccessMode
-	return (mode == "" || mode == domain.AccessModePublic) && normalizedAccessMethod(route.EffectiveMethod) == domain.AccessMethodSession
+	return !route.Terms.AsksToSignIn() && route.Terms.CertificateDemand() == ""
+}
+
+var methodOverrideHeaders = []string{"x-http-method", "x-http-method-override", "x-method-override"}
+
+// dashed is the name an app may see: many servers read an underscore as a dash.
+func dashed(header string) string {
+	return strings.ReplaceAll(strings.ToLower(header), "_", "-")
 }
 
 // isCORSPreflight only accepts what a browser sends by itself: a preflight has
@@ -31,9 +42,7 @@ func isCORSPreflight(r *http.Request) bool {
 		return false
 	}
 	for name := range r.Header {
-		// Many app servers read an underscore as a dash.
-		switch strings.ReplaceAll(strings.ToLower(name), "_", "-") {
-		case "authorization", "cookie", "upgrade", "x-http-method", "x-http-method-override", "x-method-override":
+		if name = dashed(name); name == "authorization" || name == "cookie" || name == "upgrade" || slices.Contains(methodOverrideHeaders, name) {
 			return false
 		}
 	}

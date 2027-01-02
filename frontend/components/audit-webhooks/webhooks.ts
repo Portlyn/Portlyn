@@ -12,11 +12,19 @@ export const eventLabels: Record<string, string> = {
   update_available: "New version of Portlyn",
   backup_failed: "Backup failed",
   backup_recovered: "Backup works again",
+  traffic_limit_near: "Monthly traffic limit is close",
+  traffic_limit_reached: "Monthly traffic limit reached",
+  lockdown_started: "Lockdown started",
+  lockdown_ended: "Lockdown ended",
+  target_down: "Service moved to another target",
+  target_up: "Target answers again",
   login_succeeded: "Sign-in",
   login_failed: "Failed sign-in",
   break_glass_login_succeeded: "Emergency sign-in",
   break_glass_login_failed: "Failed emergency sign-in",
   magic_link_issued: "Link shared",
+  terminal_session_started: "SSH or VNC session started",
+  terminal_session_ended: "SSH or VNC session ended",
   passkey_registered: "Passkey added",
   passkey_deleted: "Passkey removed",
   route_pin_failed: "Wrong PIN",
@@ -37,7 +45,7 @@ export const formatLabels: Record<AuditWebhook["format"], string> = {
   ntfy: "ntfy"
 };
 
-const outages = Object.keys(eventLabels).slice(0, 9);
+const outages = Object.keys(eventLabels).slice(0, 11);
 
 export type Topic = "outages" | "usual" | "all" | "own";
 

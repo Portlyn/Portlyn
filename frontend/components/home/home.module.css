@@ -92,7 +92,7 @@
   line-height: 18px;
 }
 
-:is(.tile, .row) small.down {
+:is(.tile, .row) small.wrong {
   color: var(--warn-text);
 }
 
@@ -154,5 +154,11 @@
     width: 40px;
     height: 40px;
     inset: 4px 4px auto auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .home input[type="search"] {
+    width: 100%;
   }
 }

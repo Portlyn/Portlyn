@@ -11,6 +11,10 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// maxCachedHosts is for visitors who make up names. Every one of them is looked
+// up and remembered, also when there is no service behind it.
+const maxCachedHosts = 4096
+
 type InMemoryConfigCache struct {
 	mu    sync.RWMutex
 	items map[string]memoryCacheEntry
@@ -49,6 +53,9 @@ func (c *InMemoryConfigCache) SetRoutesForHost(_ context.Context, host string, r
 		return c.InvalidateHost(context.Background(), host)
 	}
 	c.mu.Lock()
+	if len(c.items) >= maxCachedHosts {
+		c.items = make(map[string]memoryCacheEntry)
+	}
 	c.items[normalizeHost(host)] = memoryCacheEntry{
 		routes:    cloneRouteConfigs(routes),
 		expiresAt: time.Now().UTC().Add(ttl),
@@ -109,7 +116,7 @@ func (c *RedisConfigCache) SetRoutesForHost(ctx context.Context, host string, ro
 }
 
 func (c *RedisConfigCache) InvalidateHost(ctx context.Context, host string) error {
-	return c.client.Del(ctx, c.key(host)).Err()
+	return c.client.Del(ctx, c.key(host), c.prefix+":"+normalizeHost(host)).Err()
 }
 
 func (c *RedisConfigCache) InvalidateAll(ctx context.Context) error {
@@ -133,8 +140,10 @@ func (c *RedisConfigCache) InvalidateAll(ctx context.Context) error {
 	return c.client.Del(ctx, keys...).Err()
 }
 
+// The number changes when older hubs must not use the entries. They would serve
+// a paused service.
 func (c *RedisConfigCache) key(host string) string {
-	return c.prefix + ":" + normalizeHost(host)
+	return c.prefix + ":2:" + normalizeHost(host)
 }
 
 func cloneRouteConfigs(in []RouteConfig) []RouteConfig {

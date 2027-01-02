@@ -6,6 +6,7 @@ import (
 	"fmt"
 	stdhttp "net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,33 +26,32 @@ const (
 
 func (s *Server) StartMonitoring(ctx context.Context, states *store.MonitorStore) {
 	s.monitoring = states
+	s.proxy.SetWaker(s.wakeForVisitor)
+	go s.followTargets(ctx, states)
 	monitor.New(monitor.Options{Store: states, Checks: s.monitorChecks, Tell: s.tellAlerts, Logger: s.logger}).Start(ctx)
 }
 
 // lastServicesHealth answers from the latest round of checks. Only services that
 // it does not cover yet are asked right away.
 func (s *Server) lastServicesHealth(ctx context.Context, items []domain.Service) map[uint]serviceHealthInfo {
-	known := make(map[uint]domain.MonitorState)
-	if s.monitoring != nil {
-		if states, err := s.monitoring.States(ctx); err == nil {
-			for _, state := range states {
-				if state.Kind == domain.MonitorKindService && time.Since(state.CheckedAt) < stateFreshFor {
-					known[state.TargetID] = state
-				}
-			}
-		}
-	}
+	known := s.knownStates(ctx)
 	results := make(map[uint]serviceHealthInfo, len(items))
 	unknown := make([]domain.Service, 0, len(items))
 	for _, item := range items {
-		state, ok := known[item.ID]
-		if !ok || !item.Enabled || item.LastDeployedAt == nil || state.CheckedAt.Before(*item.LastDeployedAt) || state.CheckedAt.Before(item.UpdatedAt) {
+		state, ok := known[stateKey{domain.MonitorKindService, item.ID}]
+		ok = ok && time.Since(state.CheckedAt) < stateFreshFor+time.Duration(item.HealthInterval)*time.Second
+		if !ok || item.Resting() != "" || item.LastDeployedAt == nil || state.CheckedAt.Before(*item.LastDeployedAt) || state.CheckedAt.Before(item.UpdatedAt) {
 			unknown = append(unknown, item)
 			continue
 		}
-		info := serviceHealthInfo{Status: "healthy", Reason: "target_reachable", CheckedAt: state.CheckedAt, Since: &state.Since}
-		if !state.OK {
-			info.Status, info.Reason, info.Error = "unhealthy", state.Reason, state.Detail
+		info := infoFromState(state)
+		for _, target := range item.Targets {
+			if state, ok := known[stateKey{domain.MonitorKindTarget, target.ID}]; ok {
+				if info.Targets == nil {
+					info.Targets = make(map[uint]serviceHealthInfo, len(item.Targets))
+				}
+				info.Targets[target.ID] = infoFromState(state)
+			}
 		}
 		results[item.ID] = info
 	}
@@ -76,19 +76,33 @@ func (s *Server) monitorChecks(ctx context.Context) ([]monitor.Check, error) {
 	}
 
 	checks := make([]monitor.Check, 0, len(services)+len(nodes)+len(certificates)+1)
-	health := s.evaluateServicesHealth(ctx, services)
+	known := s.knownStates(ctx)
+	due := make([]domain.Service, 0, len(services))
 	for _, item := range services {
+		if checkIsDue(item, known, time.Now()) {
+			due = append(due, item)
+		} else {
+			checks = append(checks, keptChecks(item)...)
+		}
+	}
+	health := s.evaluateServicesHealth(ctx, due)
+	for _, item := range due {
 		info := health[item.ID]
-		if info.Status != "healthy" && info.Status != "unhealthy" {
+		if info.Status != "healthy" && info.Status != "unhealthy" && info.Status != healthAsleep {
 			continue
 		}
 		check := monitor.Check{Kind: domain.MonitorKindService, ID: item.ID, Name: item.Name, OK: info.Status == "healthy", Reason: info.Reason, Detail: info.Error, Latency: info.Latency}
 		settle := settleHere
-		if item.NodeID != nil {
-			check.Node, settle = *item.NodeID, settleBehindNode
+		if slices.ContainsFunc(item.AllTargets(), func(target domain.ServiceTarget) bool { return target.NodeID != nil }) {
+			settle = settleBehindNode
 		}
-		check.Settling = !check.OK && time.Since(*item.LastDeployedAt) < settle
+		if node := item.OnlyNode(); node != nil {
+			check.Node = *node
+		}
+		settling := time.Since(*item.LastDeployedAt) < settle
+		check.Settling = !check.OK && (settling || info.Status == healthAsleep)
 		checks = append(checks, check)
+		checks = append(checks, targetChecks(item, info, settling)...)
 	}
 	view := s.tunnelView(ctx)
 	for i := range nodes {
@@ -121,7 +135,11 @@ func (s *Server) monitorChecks(ctx context.Context) ([]monitor.Check, error) {
 			checks = append(checks, monitor.Check{Kind: domain.MonitorKindBackup, ID: 1, Name: "backup", OK: failure == "", Reason: "failed", Detail: failure})
 		}
 	}
-	return checks, nil
+	limits, err := s.trafficChecks(ctx, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	return append(checks, limits...), nil
 }
 
 var statusInError = regexp.MustCompile(`returned status (\d{3})`)
@@ -163,6 +181,11 @@ func alert(event monitor.Event, behindNode int) (action, message string) {
 			return "service_up", event.Name + " answers again" + duration + "."
 		}
 		return "service_down", event.Name + " does not answer. " + plainServiceError(event.Detail)
+	case domain.MonitorKindTarget:
+		if event.OK {
+			return "target_up", event.Name + " answers again for " + event.Service + duration + "."
+		}
+		return "target_down", event.Name + " does not answer. " + event.Service + " runs on another target."
 	case domain.MonitorKindNode:
 		if event.OK {
 			return "node_up", "The node " + event.Name + " is back" + duration + "."
@@ -186,6 +209,8 @@ func alert(event monitor.Event, behindNode int) (action, message string) {
 			return "backup_recovered", "The nightly backup works again."
 		}
 		return "backup_failed", "The nightly backup could not be written: " + event.Detail
+	case domain.MonitorKindTraffic:
+		return trafficAlert(event)
 	default:
 		return "update_available", "Portlyn " + strings.TrimPrefix(event.Name, "v") + " is available."
 	}
@@ -215,14 +240,14 @@ func (s *Server) tellAlerts(ctx context.Context, events []monitor.Event) {
 	behind := make(map[uint]int)
 	if services, err := s.services.List(ctx); err == nil {
 		for _, item := range services {
-			if item.NodeID != nil && item.Enabled {
-				behind[*item.NodeID]++
+			if node := item.OnlyNode(); node != nil && item.Resting() == "" {
+				behind[*node]++
 			}
 		}
 	}
 	messages := make([]string, 0, len(events))
 	for _, event := range events {
-		if event.Kind == domain.MonitorKindUpdate && event.OK {
+		if (event.Kind == domain.MonitorKindUpdate || event.Kind == domain.MonitorKindTraffic) && event.OK {
 			continue
 		}
 		affected := 0
@@ -236,7 +261,11 @@ func (s *Server) tellAlerts(ctx context.Context, events []monitor.Event) {
 		if !event.OK && event.Detail != "" {
 			details["reason"] = event.Detail
 		}
-		if err := s.audit.Log(ctx, nil, action, event.Kind, &id, details); err != nil {
+		kind := event.Kind
+		if kind == domain.MonitorKindTarget {
+			kind, id = domain.MonitorKindService, event.ServiceID
+		}
+		if err := s.audit.Log(ctx, nil, action, kind, &id, details); err != nil {
 			s.logger.Warn("alert could not be recorded", "action", action, "error", err)
 		}
 	}

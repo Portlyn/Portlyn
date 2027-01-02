@@ -14,8 +14,10 @@ import { Form, TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { requestRouteEmailCode, verifyRouteEmailCode } from "@/lib/auth";
 import { ownText } from "@/lib/auth-ui";
+import { useT } from "@/lib/language";
 
 export function RouteEmail({ look, service, returnTo, title, note, message }: RouteViewProps) {
+  const t = useT();
   const { busy, error, run } = useSubmit();
   const [email, setEmail] = useState("");
   const [checked, setChecked] = useState(false);
@@ -30,7 +32,7 @@ export function RouteEmail({ look, service, returnTo, title, note, message }: Ro
         look={look}
         email={address}
         sentCode={sent.code}
-        submitLabel={ownText(look.ui, "route_email_verify_label", "Open")}
+        submitLabel={ownText(look.ui, "route_email_verify_label", t("service.open"))}
         request={request}
         verify={async (code) => {
           const target = requireReturnTarget(service, returnTo).toString();
@@ -47,7 +49,7 @@ export function RouteEmail({ look, service, returnTo, title, note, message }: Ro
       setChecked(true);
       return;
     }
-    void run("request", async () => setSent({ code: await request() }), "The code could not be requested. Try again.");
+    void run("request", async () => setSent({ code: await request() }), t("code.requestFailed"));
   };
 
   return (
@@ -55,7 +57,7 @@ export function RouteEmail({ look, service, returnTo, title, note, message }: Ro
       {message}
       <Form onSubmit={submit}>
         <TextField
-          label="Email"
+          label={t("signIn.email")}
           type="email"
           name="email"
           autoComplete="email"
@@ -68,7 +70,7 @@ export function RouteEmail({ look, service, returnTo, title, note, message }: Ro
         />
         {error ? <Notice>{error}</Notice> : null}
         <Button type="submit" variant="primary" wide busy={busy !== null}>
-          {ownText(look.ui, "route_email_send_label", "Send code")}
+          {ownText(look.ui, "route_email_send_label", t("code.send"))}
         </Button>
       </Form>
     </AuthFrame>

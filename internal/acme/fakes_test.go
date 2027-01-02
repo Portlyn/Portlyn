@@ -15,6 +15,7 @@ import (
 	"portlyn/internal/dnscheck"
 	"portlyn/internal/domain"
 	"portlyn/internal/store"
+	"portlyn/internal/store/storetest"
 )
 
 type fakeNames struct {
@@ -109,6 +110,7 @@ func newTestHub(t *testing.T, change ...func(*config.Config)) *testHub {
 	for _, fn := range change {
 		fn(&cfg)
 	}
+	storetest.Migrated(t, cfg.DatabasePath)
 	db, err := store.NewDatabase(cfg)
 	if err != nil {
 		t.Fatalf("new database: %v", err)

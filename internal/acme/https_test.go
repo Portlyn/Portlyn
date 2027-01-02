@@ -73,6 +73,36 @@ func TestRedirectFollowsTheSetting(t *testing.T) {
 	}
 }
 
+func TestTheRedirectLeavesOutHostsWithoutACertificate(t *testing.T) {
+	hub := newTestHub(t)
+	hub.SetServing()
+	hub.storeCertificate(t, "portlyn.example.com")
+	if err := hub.settings.SetDashboardTemporaryHost(t.Context(), "203.0.113.9"); err != nil {
+		t.Fatal(err)
+	}
+	hub.setRedirect(t, true)
+	for target, redirected := range map[string]bool{
+		"http://203.0.113.9:8000/login": false,
+		"http://localhost:8000/login":   false,
+		"http://203.0.113.10/":          true,
+		"http://portlyn.example.com/":   true,
+	} {
+		hub.ReloadSettings()
+		for _, step := range []string{"fresh", "remembered"} {
+			if got := redirectOf(hub, target, "198.51.100.20:4711", nil); (got != "") != redirected {
+				t.Errorf("%s, %s: %q", target, step, got)
+			}
+		}
+	}
+	if err := hub.settings.SetDashboardTemporaryHost(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	hub.ReloadSettings()
+	if got := redirectOf(hub, "http://203.0.113.9/", "198.51.100.20:4711", nil); got == "" {
+		t.Error("still open after the address works")
+	}
+}
+
 func TestEnvironmentFixesTheRedirect(t *testing.T) {
 	off := false
 	hub := newTestHub(t, func(cfg *config.Config) {

@@ -1,6 +1,9 @@
 "use client";
 
+import { useState } from "react";
+
 import { FieldRow, TextField } from "@/components/ui/field";
+import { More } from "@/components/ui/more";
 import { Select, TagsField } from "@/components/ui/select";
 import type { TagParseResult } from "@/lib/access-rules";
 import { buildServiceHostname } from "@/lib/service-host";
@@ -30,14 +33,17 @@ export function AddressFields({
   draft,
   onChange,
   domains,
-  checked
+  checked,
+  noPath
 }: {
   draft: AddressDraft;
   onChange: (next: Partial<AddressDraft>) => void;
   domains: Domain[];
   checked: boolean;
+  noPath?: boolean;
 }) {
   const problems = addressProblem(draft);
+  const [pathOpen] = useState(draft.path.trim().length > 1);
   const domain = domains.find((item) => String(item.id) === draft.domainID);
   const host = buildServiceHostname(domain?.name, draft.subdomain);
   return (
@@ -60,15 +66,19 @@ export function AddressFields({
           error={checked && problems.domain}
         />
       </FieldRow>
-      <TextField
-        label="Path"
-        value={draft.path}
-        onChange={(path) => onChange({ path })}
-        placeholder="/"
-        hint={host ? `${host}${draft.path.trim() === "/" ? "" : draft.path.trim()}` : undefined}
-        autoCapitalize="none"
-        spellCheck={false}
-      />
+      {noPath ? null : (
+        <More open={pathOpen}>
+          <TextField
+            label="Path"
+            value={draft.path}
+            onChange={(path) => onChange({ path })}
+            placeholder="/"
+            hint={host ? `${host}${draft.path.trim() === "/" ? "" : draft.path.trim()}` : undefined}
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+        </More>
+      )}
       {draft.subdomain.trim().startsWith("*") ? (
         <TagsField
           label="Subdomains that may ask for a login"

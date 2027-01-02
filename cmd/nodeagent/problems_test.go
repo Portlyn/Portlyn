@@ -44,8 +44,12 @@ func TestDescribe(t *testing.T) {
 		answer(http.StatusTooManyRequests, "rate_limited").URL:  "too many requests",
 		answer(http.StatusConflict, "pool_exhausted").URL:       "no free address",
 	} {
-		client := &hubClient{http: &http.Client{Timeout: 300 * time.Millisecond}, api: api}
-		err := client.heartbeat(context.Background(), &agentState{NodeID: 1}, heartbeatPayload{})
+		timeout := 10 * time.Second
+		if want == "no answer" {
+			timeout = 300 * time.Millisecond
+		}
+		client := &hubClient{http: &http.Client{Timeout: timeout}, api: api}
+		err := client.heartbeat(context.Background(), &agentState{NodeID: 1}, heartbeatPayload{}, false)
 		if err == nil || !strings.Contains(describe(err), want) {
 			t.Errorf("%s: %q does not contain %q", api, describe(err), want)
 		}

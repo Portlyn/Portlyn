@@ -95,6 +95,27 @@ func TestDomainWithoutProviderIsOnlyRequestedWhenItLeadsHere(t *testing.T) {
 	}
 }
 
+func TestNamesThatRedirectGetACertificate(t *testing.T) {
+	hub := newTestHub(t)
+	ctx := context.Background()
+	base := hub.domain(t, "example.com")
+	base.WWWRedirect = domain.WWWToBare
+	if err := hub.domains.Update(ctx, &base); err != nil {
+		t.Fatal(err)
+	}
+	created, err := hub.EnsureDomain(ctx, base)
+	if err != nil || len(created) != 1 || created[0].PrimaryDomain != "www.example.com" {
+		t.Fatalf("got %v %v", namesOf(created), err)
+	}
+	if err := hub.certificates.Delete(ctx, created[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := hub.EnsureAll(ctx); err != nil || hub.only(t).PrimaryDomain != "www.example.com" {
+		t.Fatalf("not requested after a start: %v", err)
+	}
+	hub.settle()
+}
+
 func TestProviderThatComesLaterReplacesFailedRequests(t *testing.T) {
 	hub := newTestHub(t)
 	ctx := context.Background()
@@ -174,6 +195,25 @@ func TestStartCoversTheDashboardAndServices(t *testing.T) {
 	}
 	if base, err := hub.domains.GetByName(ctx, "portlyn.example.com"); err != nil || base.Type != "subdomain" {
 		t.Fatalf("the domain of the dashboard is missing: %v", err)
+	}
+}
+
+func TestAMovedDashboardGetsACertificate(t *testing.T) {
+	hub := newTestHub(t)
+	ctx := context.Background()
+	hub.service(t, hub.domain(t, "example.org"), "blog")
+	settings, err := hub.settings.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.FrontendBaseURL = "https://new.example.com"
+	if err := hub.settings.Upsert(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	created, err := hub.EnsureDashboard(ctx)
+	if err != nil || !slices.ContainsFunc(created, func(item domain.Certificate) bool { return item.PrimaryDomain == "new.example.com" }) ||
+		slices.ContainsFunc(created, func(item domain.Certificate) bool { return item.PrimaryDomain == "blog.example.org" }) {
+		t.Fatalf("got %v %v", namesOf(created), err)
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -127,9 +126,4 @@ func VerifyCosignBundle(payload []byte, bundleJSON string, identity CosignIdenti
 		return fmt.Errorf("sigstore verification failed: %w", err)
 	}
 	return nil
-}
-
-func ChecksumHex(payload []byte) string {
-	sum := sha256.Sum256(payload)
-	return hex.EncodeToString(sum[:])
 }

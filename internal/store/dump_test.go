@@ -208,3 +208,28 @@ func TestPutBackSnapshot(t *testing.T) {
 		t.Errorf("an old copy was used: %q", content)
 	}
 }
+
+// The hub has a single connection to SQLite. A slow download must not keep it.
+func TestADumpDoesNotHoldUpTheHub(t *testing.T) {
+	db := newMigrationTestDB(t)
+	if err := Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	mustCreate(t, db, &domain.Group{Name: "family"})
+	rows := 0
+	err := Dump(t.Context(), db, func(table string, _ Row) error {
+		if table != "groups" {
+			return nil
+		}
+		rows++
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		return db.WithContext(ctx).Create(&domain.Group{Name: "friends"}).Error
+	})
+	if err != nil {
+		t.Fatalf("writing during a dump: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("%d groups in the dump, want the one from its beginning", rows)
+	}
+}

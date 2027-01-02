@@ -30,7 +30,7 @@ func mayReach(t *testing.T, manager *Manager, from, to string) bool {
 	}
 	server := &Server{}
 	server.SetForwardRules(rules)
-	return server.forwardAllowed(netip.MustParseAddr(from), netip.MustParseAddr(to))
+	return server.forwardAllowed(Flow{Src: netip.MustParseAddr(from), Dst: netip.MustParseAddr(to)})
 }
 
 func TestDeviceReachesOnlyChosenNetworks(t *testing.T) {
@@ -44,7 +44,7 @@ func TestDeviceReachesOnlyChosenNetworks(t *testing.T) {
 		t.Fatal(err)
 	}
 	clients.clients[0].ID = 1
-	if !slices.Equal(bundle.AllowedIPs, []string{"192.168.5.0/24"}) {
+	if !slices.Equal(bundle.AllowedIPs, []string{"192.168.5.0/24", "10.42.0.1/32"}) {
 		t.Fatalf("config has %v", bundle.AllowedIPs)
 	}
 	if !mayReach(t, manager, client.WGTunnelIP, "192.168.5.7") || mayReach(t, manager, client.WGTunnelIP, "192.168.1.7") {
@@ -63,7 +63,7 @@ func TestDeviceReachesOnlyChosenNetworks(t *testing.T) {
 		t.Fatalf("the config lacks a network but is not marked, %v", err)
 	}
 	bundle, rotated, err := manager.RotateClient(ctx, 1)
-	if err != nil || !slices.Equal(bundle.AllowedIPs, []string{"192.168.1.0/24", "192.168.5.0/24"}) {
+	if err != nil || !slices.Equal(bundle.AllowedIPs, []string{"192.168.1.0/24", "192.168.5.0/24", "10.42.0.1/32"}) {
 		t.Fatalf("new config has %v, %v", bundle, err)
 	}
 	narrowed, err := manager.UpdateClient(ctx, 1, DeviceChange{Access: &DeviceAccess{NodeIDs: []uint{1}, Networks: []string{"192.168.1.0/24"}}})
@@ -85,7 +85,7 @@ func TestDevicesFollowTheEndpoint(t *testing.T) {
 	if _, _, err := manager.ProvisionClient(ctx, "Phone", "", DeviceAccess{NodeIDs: []uint{1}}); err != nil {
 		t.Fatal(err)
 	}
-	clients.clients = append(clients.clients, domain.Client{ID: 9, Name: "from before", WGTunnelIP: "10.42.0.9", WGAllowedIPs: "192.168.1.0/24,192.168.5.0/24", AllowedNodeIDs: "1"})
+	clients.clients = append(clients.clients, domain.Client{ID: 9, Name: "from before", WGPublicKey: "old", WGTunnelIP: "10.42.0.9", WGAllowedIPs: "192.168.1.0/24,192.168.5.0/24", AllowedNodeIDs: "1"})
 	if _, err := manager.UpdateSettings(ctx, SettingsChange{Endpoint: new("new.example.com")}); err != nil {
 		t.Fatal(err)
 	}

@@ -20,6 +20,7 @@ import (
 	"portlyn/internal/domain"
 	"portlyn/internal/routing"
 	"portlyn/internal/store"
+	"portlyn/internal/store/storetest"
 )
 
 // gate is a proxy with real accounts. Access tokens are expired as soon as they
@@ -33,7 +34,9 @@ type gate struct {
 
 func newGate(t *testing.T, options ManagerOptions, routes ...routing.RouteConfig) *gate {
 	t.Helper()
-	db, err := store.NewDatabase(config.Config{DatabaseDriver: "sqlite", DatabasePath: filepath.Join(t.TempDir(), "portlyn.db")})
+	path := filepath.Join(t.TempDir(), "portlyn.db")
+	storetest.Migrated(t, path)
+	db, err := store.NewDatabase(config.Config{DatabaseDriver: "sqlite", DatabasePath: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +55,7 @@ func newGate(t *testing.T, options ManagerOptions, routes ...routing.RouteConfig
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.SetVisitStore(store.NewVisitStore(db))
 	options.LocalCacheTTL, options.LocalCacheCapacity = time.Hour, 16
 	manager := NewManager(newFakeRoutingStore(routes...), NewInMemoryConfigCache(), NewInMemoryConfigBus(), service, nil, nil, nil, options)
 	return &gate{manager: manager, auth: service, db: db, users: users}

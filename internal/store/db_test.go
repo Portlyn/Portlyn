@@ -41,3 +41,14 @@ func TestParallelQueriesDoNotBlockATransaction(t *testing.T) {
 		t.Fatal("the transaction never ends")
 	}
 }
+
+func TestTheLogOfTheDatabaseHasNoValues(t *testing.T) {
+	db := newMigrationTestDB(t)
+	filter, ok := db.Logger.(gorm.ParamsFilter)
+	if !ok {
+		t.Fatal("the logger does not filter")
+	}
+	if _, values := filter.ParamsFilter(context.Background(), "INSERT INTO users (password_hash) VALUES (?)", "secret-hash"); len(values) != 0 {
+		t.Fatalf("the log would show %v", values)
+	}
+}
